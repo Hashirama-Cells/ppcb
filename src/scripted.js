@@ -9,7 +9,7 @@ import { besidesPick, isSalesPitch, readQuestions } from "./answers.js";
 import { chooseSlot, copiedFromMenu, wantsEarlier, wantsOtherTimes } from "./timing.js";
 import {
   normalize, bare, tapback, isYes, isNo, isThanks, isUnclearStop, isContactPreference, isCorrection, isWrongNumber, asksWho, asksIfBot, isClearNo,
-  agreesTo, refusedPick, urgency, urgentAdvice, isComplaint, wantsPerson, isSpanish, sentences, readPick, mentionsPick, isQuestion, isFlexible, wantsChange, cancelsVisit, findAddress,
+  agreesTo, questionsTime, refusedPick, urgency, urgentAdvice, isComplaint, wantsPerson, isSpanish, sentences, readPick, mentionsPick, isQuestion, isFlexible, wantsChange, cancelsVisit, findAddress,
 } from "./reading.js";
 
 const FORM = "[Form submission]";
@@ -65,6 +65,7 @@ export class ScriptedAgent {
       const answer = t.replace(/\b(?:it is )?(?:not|no) (?:an |a )?(?:emergency|rush|hurry)\b/, "");
       if ((isYes(answer) || agreesTo(answer, waysToSay(pending))) && !found) return this.#book(ctx, pending, say);
       if (isNo(t)) return say("No problem. What day would suit you better?");
+      if (questionsTime(answer, waysToSay(pending)) && !found) return this.#askToConfirm(ctx, pending, say);
       if (yesWithMore(answer)) {
         if (bare(answer).split(" ").length > 1) this.#keep(ctx, visit, said);
         return this.#askToConfirm(ctx, pending, say, this.#answer(ctx, t, pass)); // "yes, and are you licensed?"
@@ -209,7 +210,9 @@ export class ScriptedAgent {
       return say(`Thanks, I've passed that on to ${business.name.replace(/\.$/, "")}. If you'd like another visit, tell me what day suits you.`);
     }
     this.#keep(ctx, visit, said);
-    return this.#offer(ctx, null, say, intro ? "" : "Thanks, I've added that to your request.");
+    // Nothing above could read this one, so the number goes with it: no list of words covers every emergency.
+    const ifUrgent = urgent ? "" : ` If it's urgent, call ${business.phone}.`;
+    return this.#offer(ctx, null, say, intro ? "" : `Thanks, I've added that to your request.${ifUrgent}`);
   }
 
   // R10: the sentences on file that answer them, and the owner is told about anything else they asked.
@@ -262,7 +265,7 @@ export class ScriptedAgent {
       return say(thanks, ...this.#answer(ctx, { ...asked, times: false }, pass), `You're booked for ${when}.`);
     }
     this.#keep(ctx, visit, said);
-    return say(thanks, "Thanks, I've added that to the notes for your visit.", askAddress);
+    return say(thanks, `Thanks, I've added that to the notes for your visit. If it's urgent, call ${business.phone}.`, askAddress);
   }
 
   // Saves something the customer mentioned where the owner sees it: with the request, and on the visit.

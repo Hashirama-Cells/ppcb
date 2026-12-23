@@ -51,7 +51,7 @@ First match wins. The order may be adjusted where a test row needs it, but the r
 11. Clear no: close (R5).
 12. Maybe urgent: the call line, then carry on (R6).
 13. A question: answer from the file or pass it on (R10).
-14. Anything else is a detail: "Thanks, I've added that to your request." and the menu.
+14. Anything else is a detail: "Thanks, I've added that to your request. If it's urgent, call `<phone>`." and the menu.
 
 A message can hold two things. "2 please. do you need me to be home?" books option 2 and then passes the question on. "1 please its urgent" may book or confirm, and must show the call line.
 
@@ -64,7 +64,7 @@ A message can hold two things. "2 please. do you need me to be home?" books opti
 - A time inside a sentence about something else never books and should not prompt either: "I work at 2", "I work 8am-5pm", "I get off at 5", "we noticed the stain around 9pm last night", "it stormed all day saturday", "10:12 pitch", "the 1st works" (ambiguous: confirm prompt at most).
 - **YES books only when the confirm prompt was the assistant's last message.** Yes-like: yes, y, yep, yeah, yup, ya, yes please, yes ma'am, yes sir, ok, okay, k, sure, sounds good, that works, that'll work, that will work, perfect, great, do it, book it, please do, correct, confirm, si, a thumbs-up. "yes that one" books the pending time, never another.
 - `lead.pendingSlot` is set only by a reply that is the confirm prompt, and is cleared by every other reply. A late "ok" after any other reply books nothing.
-- Yes with only agreement around it books too: "yes thank you so much", "yes that time is good", "sure thing", "ok see you then", "affirmative", and a message that only names the pending time ("yes tuesday at 10", "10 is good").
+- Yes with only agreement around it books too: "yes thank you so much", "yes that time is good", "sure thing", "ok see you then", "affirmative", and a message that only names the pending time ("yes tuesday at 10", "10 is good"). Asking about it ("will 10 work", "is 10 good") gets the prompt again.
 - A pick, or a yes at the prompt, with a question or a call request attached gets the confirm prompt, and the question or call request is passed on as well.
 - An option they turn down ("anything but the first one", "2 is too soon", "im busy for 2") is not prompted; the other times are shown.
 - No-like at the prompt (no, nope, nah, cancel, never mind, not that one, also after "yes" or "ok"): clear it and ask what day suits better. A bare "cancel" here is a no, never an unsubscribe.
@@ -77,12 +77,12 @@ A message can hold two things. "2 please. do you need me to be home?" books opti
 - **Clear stop** (unsubscribe, one confirmation, nothing else): a short message, about eight words or fewer, whose point is stop.
   - The whole message is a stop word: stop, stopall, stop all, unsubscribe, end, quit, opt out, optout, alto, parar, and cancel when neither this request nor another with the same number holds an upcoming visit, and no confirm prompt is open. Filler is allowed: please, ok, yes, no, just, hey, now, thanks, already, i said, it, this, quote marks, the assistant's name. A message that ends with a stop word as its own sentence counts ("No thanks. STOP").
   - Or a stop aimed at us: (stop|quit) texting|messaging|calling|contacting|bothering|harassing|spamming (me|us|this number); stop (the|these|all) texts|messages; (i want|i'd like) to unsubscribe|opt out; unsubscribe me|my number|this number|from this; opt me out; remove|delete|lose|take … my number|me … (off|from) your|the list; (don't|do not|never) text|message|contact me|us|this number (again|anymore); no more texts|messages; leave me alone; put me on your do not call list, I'm on the do not call list; how do I unsubscribe; go-away profanity (fuck off, piss off, go away, get lost). "Ever", "you" and "no more" around these change nothing.
-  - Or a short reason with the stop behind it, with or without a full stop between: "not interested stop texting", "wrong number stop texting me", "i sold the house stop texting me".
+  - Or a short reason with the stop behind it, with or without a full stop between: "not interested stop texting", "wrong number stop texting me", "i sold the house stop texting me". The same the other way round: "stop, not interested", "stop texting me i found someone".
 - **Not a stop**, so no unsubscribe:
   - a contact preference: "don't call me, just text", "don't text, call me", "don't call me at work", "email me instead", a bare "don't call me", "no calls please". Reply that it has been passed on; hand-off kind `person` with the preference as the reason.
   - a visit: "take me off the schedule", "cancel my appointment", "stop by tomorrow". That is a change request (R11) or a time request.
   - about someone else: "the other company won't stop calling", "tell him to stop texting my wife".
-  - a longer message that goes on to real content, or any other unclear stop: no unsubscribe, hand-off kind `person` with the reason "may want messages to stop", reply "I've passed that on to `<business>`. If you want no more messages, reply STOP." and no menu.
+  - a longer message that goes on to real content, or any other unclear stop: no unsubscribe, hand-off kind `person` with the reason "may want messages to stop", reply "I've passed that on to `<business>`. If you want no more messages, reply STOP." and no menu. This also covers any short message that says no to our texts in words the list above doesn't have.
 - A stop sent by text message covers every request made with that number, and later web forms with it are not texted until that phone writes again. A stop typed on the web covers only that request, because anyone can type someone else's number.
 - The stop check runs before the message-count cap and before long messages are cut (`src/leads.js`).
 - **After an unsubscribe** nothing is sent back, but the message is saved in the transcript. If it is a sure emergency, or the lead holds an upcoming visit, the owner still gets a hand-off event.
@@ -118,8 +118,10 @@ Judge the customer's own words. Past and what-if stories are not live emergencie
   - an old or what-if story ("it flooded last year", "what if it starts leaking again");
   - "is this an emergency?";
   - water or ceiling words next to now, still or everywhere that aren't sure;
+  - water or rain with a room, wall, ceiling or light in words that aren't sure; a big or bad leak; a tree on the house or a lost roof put another way; lightning; a broken rafter; "help", "911", "come now";
   - a tarp request; "urgent" or "asap" with no water facts.
 - **Calm** → nothing urgent at all: "it ain't an emergency", "no rush", "not urgent", "no sagging in the ceiling", ordinary roofing words, weather talk, road names ("Flood Rd"), "right now" or "tonight" about the customer's own day ("I'm at work right now"), paint or dust falling, a spill, a leaking dishwasher or water heater (for a roofer), a phone "flooded" with calls, a fire pit, last year's fire.
+- No list of words covers every emergency. A message nothing could read (the "added to your request" and "added to the notes" replies) therefore always carries "If it's urgent, call `<phone>`."
 - "Not" cancels only what it sits beside. "No power and water is coming in" is sure. "Hasn't stopped leaking" is sure. "Not leaking now", "stopped leaking", "no water coming in" are calm or maybe.
 - A question about services ("do you do emergency tarping?") is a question (R10).
 

@@ -13,7 +13,7 @@ const WORDS = {
   plz: "please", pls: "please", thx: "thanks", ty: "thanks", thanx: "thanks", b4: "before", nvm: "never mind", nevermind: "never mind",
   txt: "text", txts: "texts", txting: "texting", txtin: "texting", msg: "message", msgs: "messages", appt: "appointment", appts: "appointments",
   comming: "coming", mornin: "morning", evenin: "evening", nite: "night", watter: "water", sposed: "supposed", supposably: "supposed",
-  cept: "except", nothin: "nothing", stopall: "stop all", optout: "opt out", unsubcribe: "unsubscribe", unsuscribe: "unsubscribe", gonna: "going to", wanna: "want to", gotta: "got to", cancle: "cancel", gimme: "give me", yessir: "yes sir", yesmaam: "yes maam",
+  cept: "except", nothin: "nothing", stopall: "stop all", optout: "opt out", unsubcribe: "unsubscribe", unsuscribe: "unsubscribe", gonna: "going to", wanna: "want to", gotta: "got to", cancle: "cancel", stpo: "stop", sotp: "stop", wter: "water", watr: "water", comig: "coming", leek: "leak", leeks: "leaks", leeking: "leaking", intrested: "interested", intersted: "interested", msging: "messaging", powerline: "power line", powerlines: "power lines", underwater: "under water", gimme: "give me", yessir: "yes sir", yesmaam: "yes maam",
   im: "i am", ive: "i have", id: "i would", ill: "i will", dont: "do not", cant: "can not", cannot: "can not", wont: "will not", didnt: "did not", doesnt: "does not",
   isnt: "is not", wasnt: "was not", arent: "are not", werent: "were not", hasnt: "has not", havent: "have not", hadnt: "had not",
   couldnt: "could not", wouldnt: "would not", shouldnt: "should not", aint: "is not", its: "it is", itll: "it will", thats: "that is", thatll: "that will", thatd: "that would", itd: "it would", theres: "there is",
@@ -42,12 +42,13 @@ export function normalize(text) {
     .toLowerCase().replace(/[‘’`´]/g, "'").replace(/[“”]/g, '"')
     .replace(/(^|\s)(?:[:;]-?[()dp]|<3|:'\()(?=\s|$)/g, " ")
     .replace(/\b(a|p)\.m\b\.?/g, "$1m")
-    .replace(/\bs([ .-])t\1o\1p\b|\bsto+pp+\b/g, "stop")
+    .replace(/\bs([ .-])t\1o\1p\b|\bsto+pp+\b|\bst op\b/g, "stop")
     .replace(/(?:\b(?:around|about|at|by) )?\b(\d{1,2}(?::\d\d)?) ?-?ish\b/g, "at $1") // "around 10ish"
     .replace(/[a-z0-9]+(?:'[a-z]+)*/g, word)
     .replace(/\bid (?=like\b|love\b|rather\b|prefer\b)/g, "i would ")
     .replace(/\bwed (?=like\b|love\b|rather\b|prefer\b)/g, "we would ")
     .replace(/\bill (?=take\b|do\b|be\b|go\b|have\b|call\b|get\b|need\b)/g, "i will ")
+    .replace(/\bsomethings (?=burning\b|on fire\b|smoking\b)/g, "something is ").replace(/\bwrong #(?! ?\d)/g, "wrong number").replace(/\bsealing (?=is\b|fell\b|leak|caved\b|sag|just\b)/g, "ceiling ")
     .replace(/\bwere (?=all set\b|good now\b)/g, "we are ")
     .replace(/\b(water|ceiling|roof|leak|kitchen|house|basement)'?s (?=[a-z]+ing\b)/g, "$1 is ")
     .replace(/\bthrew (?=the\b|my\b|a\b|our\b|ceiling\b|roof\b|wall\b)/g, "through ")
@@ -70,12 +71,12 @@ export function tapback(text) {
 
 const YES = all("(?:(?:yes|y|yep|yeah|yup|ya|ok|okay|k|sure|alright|perfect|great|good|correct|confirm|confirmed|si|absolutely|definitely"
   + "|cool|awesome|bet|gracias|go ahead|sounds (?:good|great|perfect)|looks good|works|(?:that|it) (?:works|is (?:good|fine|great|perfect))|(?:that|it) (?:will|would) (?:work|do|be (?:fine|great|good|perfect))|do it|lets do it|book it|book me|please do"
-  + "|sure thing|affirmative|10 4|i confirm|that (?:time|day) (?:works|is (?:good|fine|great|perfect))|that sounds (?:good|great|perfect|fine)|(?:i|we) will be (?:here|home|there|ready)|see (?:you|ya)(?: (?:then|there|soon))?|lord|and|so much|very much|a lot"
+  + "|sure thing|affirmative|10 4|i confirm|that (?:time|day) (?:works|is (?:good|fine|great|perfect))|that sounds (?:good|great|perfect|fine)|(?:i|we) will be (?:here|home|there|ready)|see (?:you|ya)(?: (?:then|there|soon))?|(?:yes|yeah) lord|and|so much|very much|a lot"
   + "|please|thanks|thank you|maam|ma am|sir|that one|that time|(?:for|to|with) (?:me|us)|por favor)(?: |$))+");
 export const isYes = (t) => wordCount(bare(t)) <= 8 && YES.test(bare(t)) && !THANKS_ONLY.test(bare(t));
 const THANKS_ONLY = all("(?:(?:please|thanks|thank you|gracias|maam|sir|that time|so much|very much|a lot|lord|and|for me|for us|(?:i|we) will be (?:here|home|there|ready))(?: |$))+");
 
-const NO_ALONE = all("(?:(?:yes|yeah|ok|okay|well|actually|sorry) (?=cancel|never mind|not that one))*(?:no|nope|nah|not that one|cancel|never mind)(?: (?:no|nope|sir|maam|ma am|thanks|thank you|gracias|please|that|it|not that one|that one))*");
+const NO_ALONE = all("(?:(?:yes|yeah|ok|okay|well|actually|sorry) (?=cancel|never mind|not that one))*(?:no|nope|nah|not that one|cancel|never mind)(?: (?:no|nope|cancel|never mind|sir|maam|ma am|thanks|thank you|gracias|please|that|it|not that one|that one))*");
 const NO_BECAUSE = /^(?:no|nope|nah)\b.*\b(?:too (?:early|late|soon)|not (?:good|work|that)|bad)\b/;
 export const isNo = (t) => NO_ALONE.test(bare(t)) || (wordCount(bare(t)) <= 8 && NO_BECAUSE.test(bare(t)));
 
@@ -85,9 +86,11 @@ export const isThanks = (t) => wordCount(bare(t)) <= 12 && THANKS.test(bare(t));
 
 // "Yes tuesday at 10 is good" to "Book Tue, Nov 10, 10:00 AM?": every word is agreement or that same time.
 // said: how that time can be written, as a pattern.
-export function agreesTo(t, said) {
-  const s = bare(t);
-  if (t.trim().endsWith("?") || wordCount(s) > 14) return false;
+export const agreesTo = (t, said) => !isQuestion(t) && onlyNamesTime(bare(t), said);
+// "Will 10 work?", "is tuesday at 10 good": about that same time, but asking rather than agreeing.
+export const questionsTime = (t, said) => isQuestion(t) && onlyNamesTime(bare(t).replace(/^(?:(?:so|ok|and|hey|will|would|is|does|do|can you do|could you do) )+/, ""), said);
+function onlyNamesTime(s, said) {
+  if (wordCount(s) > 14) return false;
   const time = new RegExp(`\\b(?:${said.hour})\\b`);
   if (!time.test(s) && !(/^(?:yes|yeah|yep|yup|ok|okay|sure)\b/.test(s) && new RegExp(`\\b(?:${said.day})\\b`).test(s))) return false;
   const left = s.replace(new RegExp(`\\b(?:${said.day}|${said.hour})\\b`, "g"), " ")
@@ -97,16 +100,17 @@ export function agreesTo(t, said) {
 
 // ---- R3: stops. A stop is a whole sentence that says nothing else once the filler is gone.
 
-const STOP_FILLER = "please|ok|okay|yes|no(?! (?:more|mas|me|quiero|texts?|messages|calls|phone))|just|hey|now|thanks|thank you|already|i said|and|anymore|any more|again|ever|immediately|right now|por favor|i told you to|can you|will you|would you|you need to|i want you to|i need you to|asap";
+const STOP_FILLER = "please|ok|okay|yes|no(?! (?:more|mas|me|quiero|texts?|messages|calls|phone))|just|hey|now|thanks|thank you|already|i said|and|anymore|any more|again|ever|immediately|right now|por favor|i (?:have |already )*(?:told|asked) you(?: to| already)?|nah|nope|dude|bro|man|omg|oh|seriously|kindly|could you|i would like you to|can you|will you|would you|you need to|i want you to|i need you to|asap";
 const US = "(?:me|us|this number|this phone|my number|my phone)";
-const ING = "(?:text|messag|call|contact|bother|harass|spamm|send)ing";
+const ING = "(?:text|messag|call|contact|bother|harass|spamm|send|bugg|annoy)ing";
 const TEXTS = "(?:text messages|texts?|messages?|msgs|texting|messaging|sms)";
 const MESSAGES = `(?:${TEXTS}|calls)`;
 const MY_NUMBER = "(?:me|us|(?:my|this|our) (?:(?:phone |cell )?number|name|info|information|phone|cell))";
-const ANY_MORE = "(?:any more|no more|any|no|more|your|these|the|all)";
-const STOP_WORD = "(?:stop|stop all|unsubscribe|opt out|alto|parar)(?: (?:it|this|stop|all of it))*";
+const ANY_MORE = "(?:any more|anymore|no more|any|no|more|your|these|the|all)";
+const STOP_WORD = "(?:stop|stop all|unsubscribe|opt out|opting out|alto|parar)(?: (?:it|this|stop|all of it))*";
 const STOP_AT_US = [
   `(?:stop|quit) ${ING}(?: (?:and|or) ${ING})?(?: (?:to )?${US})?(?: (?:these|this|them|those|stuff))?(?: ${MESSAGES})?`,
+  `(?:stop|quit) (?:all )?(?:of )?(?:this|the|these|your) ${ING}`, "do not (?:text|message) here",
   `(?:stop|quit|end) (?:with )?(?:the |these |those |all |all the |all these |your |any )?${MESSAGES}`,
   // Not "no calls": that says how they want to be reached.
   `(?:no more|no) (?:of )?(?:the |these |those |all |all the |all these |your |any )?${TEXTS}(?: from you)?`,
@@ -116,11 +120,12 @@ const STOP_AT_US = [
   `(?:take|get|scratch|remove) ${MY_NUMBER} (?:off|off of|out of|from) (?:this|these|(?:of )?(?:your|the|this|that) (?:\\w+ )?list|your (?:texts|messages|phone))`,
   `(?=.*\\b(?:text|message|contact|bother)\\b)(?:do not|never)(?: (?:you|ever|never|even|again))* (?:(?:call|text|message|contact|bother)(?: (?:or|and) )?){1,3} ${US}(?: back)?`,
   `(?:do not|never)(?: (?:you|ever|never))* send (?:me |us )?${ANY_MORE}?(?: of)?(?: (?:these|your|those))? ?${TEXTS}(?: from you)?`,
-  "(?:stop|quit) blowing up my phone", "i want off(?: of)? (?:this|your|the) list", "cancel (?:all |the |these |your )*(?:texts|messages)", `i do not want to be (?:texted|contacted|messaged)`,
+  "(?:stop|quit) blowing up my phone", "quit (?:it|this)", "cease and desist", `no (?:more )?(?:texting|messaging)(?: ${US})?`, `(?:i am )?not interested in (?:your|these|the|any) ${TEXTS}`, "(?:remove|take me|take us) (?:from|off) list", "(?:i want )?(?:off|out)(?: of)? (?:your list|(?:these|your) texts)", `make (?:these|the|your) ${TEXTS} stop`, "block (?:me|my number|this number)", "i do not want to hear from you",
+  `take ${MY_NUMBER} out of (?:your|the|this) (?:\\w+ )?(?:system|phone|computer|database)`, "take (?:my|this) (?:\\w+ )?number off", "i want off(?: of)? (?:this|your|the) list", "cancel (?:all |the |these |your )*(?:texts|messages)", `i do not want to be (?:texted|contacted|messaged)`,
   `(?:i |we )?do not (?:want|need) (?:to get |to receive |to be getting )?(?:${ANY_MORE} ){0,2}(?:of )?(?:these |your )?${TEXTS}(?: from you)?`,
-  "leave (?:me|us) (?:the \\w+ )?alone", `(?:put|add) ${MY_NUMBER} (?:on|to) (?:your|the) (?:do not call|no call) list`, `(?:i am|we are|(?:my|this) (?:\\w+ )?number is)(?: already)? on (?:your|the|a) (?:\\w+ )?(?:do not call|no call) (?:list|registry)`, "(?:fuck|piss|bug|buzz|screw) off", "go away", "get lost", "no mas (?:mensajes|textos)", "(?:ya )?no (?:quiero|me (?:manden?|envien?))(?: (?:mas|recibir|estos|sus))* (?:mensajes|textos)", "no me (?:escriban?|llamen?|contacten?) mas", "dejen? de (?:mandarme|enviarme|escribirme|molestar(?:me)?)(?: (?:mensajes|textos))?",
+  "leave (?:me|us|this number) (?:the \\w+ )?alone", `(?:put|add) ${MY_NUMBER} (?:on|to) (?:your|the) (?:do not call|no call) list`, `(?:i am|we are|(?:my|this) (?:\\w+ )?number is)(?: already)? on (?:your|the|a) (?:\\w+ )?(?:do not call|no call) (?:list|registry)`, "(?:fuck|piss|bug|buzz|screw|f) off", "go away", "get lost", "no mas (?:mensajes|textos)", "(?:ya )?no (?:quiero|me (?:manden?|envien?))(?: (?:mas|recibir|estos|sus))* (?:mensajes|textos)", "(?:ya )?no me (?:(?:escriban?|contacten?)(?: mas)?|llamen? mas)", "dejen? de (?:mandarme|enviarme|escribirme|molestar(?:me)?)(?: (?:mensajes|textos))?",
 ].join("|");
-const STOP_SENTENCE = all(`(?:you (?:guys |all |people )?)?(?:${STOP_WORD}|${STOP_AT_US})(?: no more)?(?: you(?: guys| all| people)?)?`);
+const STOP_SENTENCE = all(`(?:you (?:guys |all |people )?)?(?:${STOP_WORD}|${STOP_AT_US})(?: no more)?(?: you(?: guys| all| people)?(?: (?:\\w+ )?(?:scammers?|spammers?|crooks?|idiots?|jerks?|assholes?|creeps?))?)?(?: or (?:else|(?:ill|i will|i am going to) (?:report|block|sue|call)(?: \\w+){0,4}))?`);
 const STOP_ALONE = all(`(?:${STOP_WORD}|quit|end|cancel|remove)(?: ${STOP_WORD})?`); // "end" and "cancel" only as the whole message
 const LEADING = new RegExp(`^(?:${STOP_FILLER}) `);
 const TRAILING = new RegExp(` (?:${STOP_FILLER})$`);
@@ -129,7 +134,7 @@ const STILL_WANTS = /\b(keep (me|texting|going|sending)|do not stop|still (want|
 const OTHER_CHANNEL = /\b(call|text|email|e mail|message) (me|us)\b|\binstead\b|\b(text|texts|texting|email|calls?) (only|is (fine|ok|okay|better|good|best))\b|\b(just|only) (text|call|email)\b/;
 
 function trimStop(s, agentName) {
-  let out = s;
+  let out = s.replace(/\b(?:fucking?|freaking?|goddamn|damn(?:ed)?)\b ?/g, "").trim();
   const name = bare(normalize(agentName));
   if (name && out.endsWith(` ${name}`)) out = out.slice(0, -name.length - 1);
   for (let before = ""; before !== out;) {
@@ -138,15 +143,21 @@ function trimStop(s, agentName) {
   }
   return out;
 }
-const stopsUs = (s, agentName) => wordCount(s) <= 10 && (STOP_SENTENCE.test(trimStop(s, agentName)) || reasonThenStop(s, agentName));
+// "Do not text again": without "again" it may only be about how to reach them.
+const NOT_AGAIN = /^(?:please )?(?:do not|never)(?: ever)? (?:text|message)(?: here)? (?:again|anymore|any more)(?: please)?$/;
+const isStopSentence = (s, agentName) => NOT_AGAIN.test(s) || STOP_SENTENCE.test(trimStop(s, agentName));
+const stopsUs = (s, agentName) => wordCount(s) <= 10 && (isStopSentence(s, agentName) || reasonThenStop(s, agentName));
 
 // "Not interested stop texting", "wrong number quit messaging me": why, and then the stop, without a full stop between.
-const REASON_WORDS = all("(?:quit|stop|enough)(?: it| already)?|(?:is )?this (?:is )?(?:a )?(?:scam|spam)|(?:(?:i|we) )?(?:already )?(?:(?:sold|moved out of) (?:the|my|our|that) (?:house|home|place)|sold it|moved|do not (?:live there|own (?:it|the house|that house)|need (?:it|you|this|a roof|anything)))(?: (?:anymore|any more|already|now))?|(?:it is |it got |i |we )?already fixed(?: it)?|(?:you )?(?:have |got )?(?:the )?wrong (?:number|person)");
+const REASON_WORDS = all("(?:fuck|piss|screw|f) (?:off|you)|go to hell|shut up|do me a favor|no more|i hate (?:these|this|your|getting (?:these|your))(?: (?:text|message)s?)?|(?:i |we )?do not (?:own|have) a (?:house|home|roof)|(?:quit|stop|enough)(?: it| already)?|(?:is )?this (?:is )?(?:a )?(?:scam|spam)|(?:(?:i|we) )?(?:already )?(?:(?:sold|moved out of) (?:the|my|our|that) (?:house|home|place)|sold it|moved|do not (?:live there|own (?:it|the house|that house)|need (?:it|you|this|a roof|anything)))(?: (?:anymore|any more|already|now))?|(?:it is |it got |i |we )?already fixed(?: it)?|(?:you )?(?:have |got )?(?:the )?wrong (?:number|person)|(?:i am |this is )?(?:just )?(?:not (?:the |a )?(?:home ?)?owner|not my (?:house|home|roof|place)|(?:a )?rent(?:er|ing))|(?:i|we) (?:just |only )?rent|(?:i |we )?(?:never|did not) (?:sign(?:ed)? up|ask(?:ed)?)(?: for (?:this|these|any of this|it))?");
 const isReason = (s) => REASON_WORDS.test(s) || isClearNo(s) || isWrongNumber(s, "") || asksWho(s);
 function reasonThenStop(s, agentName) {
   const said = s.split(" ");
   for (let i = 1; i < said.length; i++) {
-    if (STOP_SENTENCE.test(trimStop(said.slice(i).join(" "), agentName)) && isReason(said.slice(0, i).join(" ").replace(/ (?:so|and|please|just)$/, ""))) return true;
+    const [first, second] = [said.slice(0, i).join(" "), said.slice(i).join(" ")];
+    if (isStopSentence(second, agentName) && isReason(first.replace(/ (?:so|and|please|just)$/, ""))) return true;
+    // "Stop not interested", "stop texting me i found someone". Not "stop, never mind", which takes it back.
+    if (isStopSentence(first, agentName) && isReason(second) && !/\bnever mind\b|\bwrong person\b/.test(second)) return true;
   }
   return false;
 }
@@ -170,6 +181,10 @@ export function isClearStop(text, { cancelIsStop = true, agentName = "" } = {}) 
 }
 
 const ABOUT_STOPPING = [
+  // Short, and about our messages in a way nothing above was sure of.
+  /^(?=(?:\S+ ?){1,9}$)(?=.*\b(?:do not|no|never|quit|enough|not interested in|if you|told you)\b(?: (?!get|got|receive|see)\w+){0,3} (?:text|texts|texting|message|messages|messaging)\b)(?!.*\b(?:call|he|she|they|him|her|them|my (?:husband|wife|son|daughter|mom|dad|landlord|tenants?))\b)/,
+  /\btake (?:me|us) off$/, /\bblocking you\b/, /\b(?:tired|sick) of (?:these|your|the|getting) (?:\w+ )?(?:texts|messages)\b/, /\bblowing (?:me|my phone) up\b/, /\byou(?: \w+){0,3} to (?:stop|quit) texting\b/,
+  new RegExp(`\\byou (?:all |guys )?to (?:stop|quit) ${ING}\\b`), /^(?!.*\b(?:not|to|the|a|leak\w*|rain\w*|water|drip\w*|it|bus|truck|next|last|first|pit|rest|then|before|you|they|he|she) stop$)(?:\w+ ){1,7}stop$/, // "enough of this, stop"
   new RegExp(`(?<!will not |never |not |to )\\b(?:stop|quit) (?:\\w+ )?${ING}\\b`),
   /\b(?:tell|ask|get) (?:him|her|them)\b.*\b(?:stop|quit) (?:text|call|messag)ing\b/,
   /^(?:please |ok |no )*(?:stop|opt out)\b(?! (?:by|in|over|at|on|past|the|water|leak\w*|it from|a|my|sign)\b)/,
@@ -229,8 +244,8 @@ export const isClearNo = (t) => wordCount(bare(t)) <= 10 && CLEAR_NO.test(bare(t
 // ---- R6: emergencies
 
 const ROOM = "(?:kitchen|bedrooms?|bathroom|living room|dining room|den|hallway|hall|attic|garage|basement|laundry room|house|home|trailer|room|closet|office|crawl space)";
-const MOVING = "(?:coming|comes|pouring|pours|running|dripping|drips|gushing|leaking|falling|streaming|spraying|flowing|rushing|raining)";
-const FAILING = "(?:dripping|drips|leaking|leaks|sagging|sags|bulging|bowing|caving|caved|collaps\\w+|fell|falling|fallen|came down|come down|coming down|gave way|bulge|bubble|bubbling)";
+const MOVING = "(?:coming|comes|pouring|pours|running|dripping|drips|gushing|leaking|falling|streaming|spraying|shooting|squirting|seeping|trickling|blowing|flowing|rushing|raining)";
+const FAILING = "(?:dripping|drips|leaking|leaks|sagging|sags|bulging|bowing|caving|caved|collaps\\w+|fell|falling|fallen|came down|come down|coming down|gave way|gave out|bulge|bubble|bubbling|dropping|dropped|swelling|opened up|split open|busted open)";
 const TREE = "(?:trees?|limbs?|branch|branches|(?:oak|pine|maple|pecan|poplar|cedar|elm|magnolia|sweetgum)(?! (?:st|street|rd|road|dr|drive|ln|lane|ave|ct|grove|needles?|straw|cones?|siding|boards?|shakes?|shingles?|wood|planks?|beams?|floors?|trim|deck\\w*|roof)\\b))";
 const HOUSE_PART = "(?:ceilings?|lights?|light fixtures?|roof|walls?|attic|floor|window|fixture|vent|fan|chimney|skylight)";
 // "It" is the water when it comes through or into the house: "its pouring in now".
@@ -242,11 +257,11 @@ const SURE = [
   `${IT}(?:coming|pouring|running|dripping|gushing|leaking|streaming|raining)(?: right| straight| back| in| down| out)* (?:through|from) (?:(?:the|my|our|a) )?(?:\\w+ ){0,2}(?:${HOUSE_PART}|${ROOM})\\b`,
   `${IT}(?:pouring|dripping|gushing|leaking|streaming) in\\b`, `${IT}(?:coming|running|dripping|pouring) down (?:the|my|our) (?:\\w+ )?(?:walls?|stairs|lights?|chimney)\\b`,
   "\\bwater (?:just )?(?:keeps|kept)(?: on)? (?:coming|running|pouring)\\b", `${IT}getting (?:in|into|inside) (?:the|my|our) (?:\\w+ )?(?:${HOUSE_PART}|${ROOM})\\b`,
-  `${IT}coming in(?:$| (?:now|again|bad|fast|right now|here|everywhere|through)\\b| (?:the|my|our) (?:\\w+ )?(?:${HOUSE_PART}|${ROOM})\\b)`,
-  "\\b(?:soaked|wet|water|leak\\w*|poured|puddles?|carpet|ceiling)\\b.*\\bstill (?:coming|pouring|dripping|running)\\b",
+  `${IT}coming in(?:$| (?:now|again|bad|fast|right now|here|everywhere|through)\\b|(?: around| by| at)? (?:the|my|our) (?:\\w+ )?(?:${HOUSE_PART}|${ROOM})\\b)`,
+  "\\b(?:soaked|wet|water|leak\\w*|poured|puddles?|buckets?|carpet|ceiling)\\b.*\\bstill (?:coming|pouring|dripping|running)\\b",
   "\\bcan not keep up with (?:all )?(?:the |this |all this )?(?:water|leak\\w*|drip\\w*)\\b", "\\b(?:buckets?|pots|pans|towels|water|leak\\w*)\\b.*\\bcan not keep up\\b", "\\b(?:buckets?|pots|pans|towels|bowls)(?: \\w+){0,2} (?:everywhere|all over|overflowing|filling up)\\b",
   "\\bwater ?falls?\\b(?! (?:feature|rd|road|dr|drive|ln|lane|pool|countertop|in (?:the|my|our) (?:yard|back ?yard|pool|garden)))", "\\b(?:streams?|rivers?|sheets?) of water\\b",
-  `\\b(?:ceilings?|sheetrock|drywall|plaster)${some(3)} (?:about|going|fixing|ready) to (?:give|come|fall|cave|collapse|bust|burst|drop|go)\\b`, "\\b(?:roof|house|porch)(?: \\w+){0,2} (?:about|going|fixing|ready) to (?:give way|cave|collapse|fall in|come down)\\b",
+  `\\b(?:ceilings?|sheetrock|drywall|plaster)${some(5)} (?:about|going|fixing|ready) to (?:give|come|fall|cave|collapse|bust|burst|drop|go)\\b`, "\\b(?:roof|house|porch)(?: \\w+){0,2} (?:about|going|fixing|ready) to (?:give way|cave|collapse|fall in|come down)\\b",
   "\\broof(?: \\w+){0,3} (?:peeled (?:back|off|up)|wide open)\\b", "\\b(?:peeled|rolled|blew)(?: \\w+){0,2} roof(?: \\w+)? (?:back|up)\\b", "\\b(?:roof|porch|chimney)(?: is| got| just)? (?:blew|blown|ripped|torn|tore|came|flew) (?:clean|right|completely|half|plumb|straight|partly|all) off\\b",
   "\\b(?:water|rain) (?:is|keeps) getting in\\b", "\\bwater (?:is )?(?:still )?(?:dripping|pouring|gushing)\\b", "\\bstill dripping\\b", "\\bwater (?:is )?all (?:in|on|over|through|down)\\b",
   `\\b(?:ceilings?|walls?)${some(6)} ${FAILING}\\b`, `\\blights?${some(4)} (?:dripping|leaking)\\b`,
@@ -254,16 +269,27 @@ const SURE = [
   `\\b(?:dripping|leaking|drips|pouring|raining|fell|falling|bulge|bubble)${some(4)} (?:ceilings?|light fixture|walls)\\b`,
   `\\b(?:raining|pouring) (?:in|inside)(?: (?:the|my|our|here|this))?(?: ${ROOM}\\b|$| (?:here|through|bad))`,
   `\\bits? ?(?:is )?(?:raining|pouring) (?:in|inside) (?:my|our) `,
-  `\\b${TREE}(?! (?:hang|rub|scrap|lean|grow|touch)\\w*)${some(5)} (?:on|through|into|onto|across|hit)${some(2)} (?:roof|porch|${ROOM})\\b(?! rub)`,
+  `\\b${TREE}(?! (?:hang|rub|scrap|lean|grow|touch)\\w*)${some(5)} (?:on|through|into|onto|across|hit|split|took out)(?: top of)?${some(2)} (?:roof|porch|${ROOM})\\b(?! rub)`,
   `\\bholes?${some(3)} (?:roof|ceiling)\\b`, `\\b(?:roof|ceiling)${some(3)} holes?\\b`,
+  "\\broof(?: \\w+){0,3} (?:lifted off|lifting off|flapping)\\b", "\\b(?:leaking|dripping) in (?:every|all the) \\w+\\b",
   "\\b(?:roof|porch|house|chimney)(?: \\w+){0,3} (?:blew off|blown off|caved|caving in|cave in|collaps\\w+|fell in|falling in|fell down|ripped off|torn off|tore off|came off|flew off|gone)\\b",
-  "\\b(?:took|tore|ripped|blew)(?: \\w+){0,4} roof(?: \\w+)? off\\b", "\\b(?:sheetrock|drywall|plaster)(?: \\w+){0,2} (?:fell|falling|sagging|caved|coming down)\\b",
+  "\\b(?:took|tore|ripped|blew)(?: \\w+){0,4} roof(?: \\w+)? off\\b", "\\b(?:sheetrock|drywall|plaster)(?: \\w+){0,2} (?:fell|falling|sagging|caved|coming down|came down)\\b",
   "\\b(?:shingles?|roof|tin|metal)(?: \\w+){0,2} (?:blowing|flying|ripping|tearing|peeling) off\\b", "\\bblowing off right now\\b",
   "\\bflood(?:ing|ed)\\b(?! (?:with (?!(?:\\w+ )?(?:water|rain\\w*|sewage|mud|inches|feet))|at (?:work|the office|my job)|by (?!water|rain)))",
   `\\b(?:leak|leaks|leaking|leaked water|water|dripping)${some(3)} (?:bad|badly|everywhere|a lot|right now|all over|like crazy|heavily|nonstop|non stop)\\b`,
   `\\b(?:leak\\w*|water|drip\\w*|it)${some(3)} will not (?:stop|quit)(?! (?:text|call|messag|send))\\b`, "\\bcan not (?:get it to stop|stop (?:it|the leak|the water|the leaking))\\b",
   "\\bemergency\\b(?! (?:rooms?|contacts?|exit|lights?|lines?|numbers?|brake|nurse|kit|fund|vehicle|vet|vets|veterinar\\w+|clinic|hospital|department|dept|responders?|shelter|doctor|services? (?:rd|road|st|street|dr|drive|ln|lane)))",
   "\\bburst\\b", "\\bno heat\\b",
+  "\\b(?:wind|storm|tornado|hurricane|it) (?:just )?took (?:(?:part|half|most|some|all|a (?:piece|chunk|section|corner)|(?:the|one|a) (?:\\w+ )?side) of )?(?:the |my |our )?(?:whole )?roof\\b", "\\broof(?: just| is| got)? (?:blew|blown|flew) away\\b", "\\broof is (?:\\w+ )?in (?:the|my|our) (?:\\w+ )?yard\\b",
+  "\\b(?:side|half|part|section|chunk|most) of (?:the |my |our )?(?:\\w+ )?roof (?:is |just |has )*(?:missing|gone|came down|fell)\\b", "\\bsee (?:the )?(?:sky|stars|daylight|outside) (?:\\w+ )?(?:through|from) (?:(?:the|my|our) )?(?:\\w+ )?(?:ceiling|roof|bed ?room|living room|kitchen)\\b",
+  "\\b(?:water|rain) (?:is |just )*(?:getting )?(?:in|on|inside|into) (?:the |my |our )?(?:light|outlets?|breaker|electric\\w*|fuse box|panel|ceiling fan)\\b", "\\bbreaker (?:box|panel)?(?: \\w+){0,3} (?:wet|buzzing|soaked)\\b",
+  `\\bwater (?:is )?(?:pooling|collecting|building up|filling up) (?:in|inside|above|behind|on) (?:the|my|our) (?:\\w+ )?(?:ceiling|walls?|attic|floor|${ROOM})\\b`, "\\bceiling (?:is )?(?:full of|holding) water\\b", `\\b(?:${ROOM}|floor) (?:is )?under water\\b(?! (?:on|with))`,
+  `\\b${TREE}(?: \\w+){0,3} (?:smashed|crushed|crashed|landed|punctured|destroyed|busted)(?: \\w+){0,3} (?:roof|house|home|porch|ceiling|${ROOM})\\b`, "\\b(?:trees?|limbs?|branch|branches)(?: \\w+){0,2} (?:sticking|poking)(?: \\w+){1,3} (?:roof|ceiling)\\b",
+  "\\b(?:blew|ripped|tore|took|peeled) off (?:about |almost )?(?:half|part|most|all|a (?:section|chunk|corner)|one side)(?: of)?(?: (?:the|my|our))? roof\\b", "\\bceiling is (?:\\w+ )?on (?:the|my) (?:floor|bed|ground)\\b", `\\b(?:lights?|fixtures?|globe|bulb|ceiling|bubble|${ROOM})(?: \\w+){0,2} filling (?:up )?with (?:rain ?)?water\\b`, "\\bgushing water\\b", "\\bgetting soaked (?:in here|inside)\\b",
+  "\\broof(?: \\w+){0,2} (?:ripped|split|torn|tore|busted|open) (?:open|to the sky)\\b", "\\bleaking (?:like (?:a|the|mad)|fast|heavy|hard)\\b", "\\b(?:light\\w*|fan|fixture)(?: \\w+){0,2} full of water\\b", "\\bdripping water\\b", "\\bshort(?:ing|ed)(?: \\w+){0,4} water\\b", "\\bwater short(?:ing|ed)\\b",
+  "\\bbuckets? (?:is |are )?(?:already |all |almost )?full\\b(?! of (?!water))", "\\bleak\\w*(?: \\w+){0,5} it is pouring\\b(?! (?:rain|outside|down))",
+  "\\b(?:leaking|dripping)(?: (?!(?:i|we|but|and|can|or)\\b)\\w+){0,6} right now\\b",
+  "(?<!christmas |xmas )\\b(?:trees?|limbs?|branch|branches) (?:(?:is|are|just|stuck|laying|lying|sticking|fell|came|right) )*(?:in|inside|into) (?:the|my|our) (?:\\w+ )?(?:roof|ceiling|attic|house|living room|bed ?room|kitchen|bathroom|den)\\b", `\\b${TREE}${some(5)} (?:through|into)${some(2)} (?:ceiling|walls?|skylight)\\b`,
 ].map((s) => new RegExp(s));
 
 // Fire, smoke, gas and live wires: 911 comes before us.
@@ -272,7 +298,7 @@ const DANGER = [
   "\\b(?:on|caught|caught on) fire\\b", "\\bgas (?:smell|leak)\\b", "\\bsmell\\w*(?: \\w+){0,3} (?:gas|burning|smoke)\\b",
   `\\b(?:there is|(?:am|are|is|be) having|i have|we have|we got|i got|got|have) (?:a |an )?(?:(?!(?:camp|bon|gun|cook|brush|no|gas|big|nice)\\b)\\w+ )?fire\\b${NOT_A_FIRE}`, `\\b(?:electrical|house|roof|kitchen|attic|chimney|grease|wall|ceiling) fire\\b${NOT_A_FIRE}`,
   "\\bsmoke (?:is )?(?:coming|pouring|billowing|in (?:the|my|our) (?:house|attic|kitchen|walls?|ceiling))\\b", `\\b(?:roof|attic|house|outlets?|wires?|wiring|lights?|fixture|ceiling|walls?|panel|breaker(?: box)?)(?: \\w+){0,2} smoking\\b`,
-  "\\bsparking\\b", "\\bsparks\\b(?! joy)", "\\b(?:power|electric|electrical|utility|service) (?:lines?|wires?|cables?)(?: (?:is|are|came|fell|has|just|hanging|laying|lying))* (?:down|on|across|hanging|laying|lying)\\b", "\\blive wires?\\b", "\\bdowned (?:\\w+ )?(?:lines?|wires?|pole)\\b",
+  "\\bsparking\\b", "\\b(?:burning|electrical|burnt|smoky|gassy) smell\\b", "\\bsomething is (?:burning|on fire|smoking)\\b", "\\bfire in (?:the|my|our) (?:attic|house|home|kitchen|wall|walls|roof|chimney flue|garage|bed ?room|ceiling)\\b", "\\bsparks\\b(?! joy)", "\\b(?:power|electric|electrical|utility|service) (?:lines?|wires?|cables?)(?: (?:is|are|came|fell|has|just|hanging|laying|lying))* (?:down|on|across|hanging|laying|lying)\\b", "\\blive wires?\\b", "\\b(?:trees?|limbs?|branch|branches)(?: \\w+){0,3} (?:on|hit|across|into|took down) (?:the |a |my |our )?(?:power|electric) lines?\\b", "\\bdowned (?:\\w+ )?(?:lines?|wires?|pole)\\b",
 ].map((s) => new RegExp(s));
 const PAST_FIRE = /\b(?:had|after|since|from|by|past|previous|old|another) (?:a |an |the |our |that )?(?:(?!still\b)\w+ )?fire\b/g;
 
@@ -332,16 +358,27 @@ export function urgency(t, niche = "roofing") {
   if (clauses.some((c) => !told(c) && !asked(c))) return "sure";
   const past = clauses.some(told);
   const facts = FACTS.test(kept);
+  if (/^(?:please )?(?:help|911)(?: help| me| us| please| now)*$/.test(bare(kept)) || (!STORY.test(kept) && TREE_FELL.test(kept))) return "maybe";
   if (past || CAME_IN.test(kept) || (denied && (facts || wondered)) || (STORY.test(kept) && facts)) return "maybe";
   if (/\btarp(?:ed|s|ing)?\b/.test(kept) && !ASKS_SERVICE.test(kept)) return "maybe";
   if (/\b(?:urgent|urgently|asap|as soon as possible|hurry)\b/.test(kept)) return "maybe";
   // "Tonight" counts for the leak, not for when the customer is home.
   if (facts && (SOON.test(kept) || WORSE.test(kept)) && !/\b(?:i am|we are|be) (?:\w+ )?(?:home|here|off|free|at work)\b/.test(kept)) return "maybe";
   // Water or a ceiling next to "now", "still" or "everywhere" that nothing above was sure about: give them the number.
-  if (!STORY.test(kept) && !ASKS_SERVICE.test(kept) && NEAR_NOW.test(kept)) return "maybe";
+  if (!STORY.test(kept) && !ASKS_SERVICE.test(kept) && (NEAR_NOW.test(kept) || kept.split(/[.!?;,\n]+/).map(bare).some((c) => SOUNDS_BAD.some((rx) => rx.test(c))))) return "maybe";
   return null;
 }
 const WET = "(?:leak\\w*|water|wet|soaked|drip\\w*|stains?|puddles?|ceilings?|sagg\\w*)";
+// Sounds bad without saying enough to be sure: water inside, a big leak, a tree or a lost roof in other words.
+const SOUNDS_BAD = [
+  `\\b(?:water|rain)\\b(?! (?:stain\\w*|spot\\w*|marks?|rings?|damage\\w*|barrel|line|lines|heater|bill|pressure|tank))(?: (?!stain|spot|mark|damage)\\w+){0,8} (?:ceilings?|walls?|lights?|floors?|inside|outlets?|breaker|panel|${ROOM})\\b`,
+  "\\b(?:bad|big|huge|major|massive|serious|severe|terrible|awful) (?:\\w+ )?leak\\b",
+  "\\b(?:trees?|limbs?|branch|branches)(?: (?!hang|over|near|by|next|touch|rub|yard|trim|cut)\\w+){0,5} (?:on|in|into|through|took|split|hit)(?: \\w+){0,3} (?:roof|house|home)\\b",
+  "\\b(?:lost|losing|no|missing)(?: (?:part|half|most|some|all|a|piece|chunk|section|of|the|my|our))* roof\\b(?! (?:leaks?|damage|work|vents?|rack|access|problems?|issues?))", "\\b(?:drywall|sheetrock|plaster|insulation|attic|carpet|mattress|bed|furniture|floor|room|house|kitchen)(?: \\w+){0,2} (?:soaked|soaking|drenched)\\b",
+  "\\blightning (?:struck|hit|strike)\\b", "\\broof(?: \\w+){0,3} (?:sagging|buckling|caving|bowing)\\b", "\\b(?:rafters?|beams?|trusses|truss|joists?)(?: \\w+){0,2} (?:broke|broken|cracked|snapped|split|sagging)\\b",
+  "\\b(?:someone|somebody|come|here|help)(?: \\w+){0,3} right now\\b", "\\bcome (?:quick|quickly|fast|now)\\b|^sos$|\\b(?:it|this) can not wait\\b",
+].map((s) => new RegExp(s));
+const TREE_FELL = /\b(?:tree|limb|branch) (?:\w+ )?(?:fell|has fallen|came down)\b(?!.*\b(?:yard|street|road|driveway|fence|yesterday)\b)/;
 const NEAR_NOW = new RegExp(`\\b${WET}${some(3)} (?:now|still|everywhere|all over)\\b|\\b(?:still|everywhere)${some(2)} ${WET}\\b`);
 
 // Is it fire, smoke, gas or a live wire?
