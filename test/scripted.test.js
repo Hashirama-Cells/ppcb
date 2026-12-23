@@ -218,7 +218,7 @@ test("next tuesday is next week's, and spans of the day are read", () => {
 });
 
 test("a full calendar gives one clear message with the phone number", async () => {
-  const c = await chat(roofer);
+  const c = await chat({ ...roofer, demo: false }); // a demo's calendar never fills up
   for (const slot of availableSlots(roofer, new Set(), now(), 200)) c.service.store.addBooking({ leadId: "other", slot, service: "x" });
   for (const text of ["tuesday", "after 3", "not mornings", "any day works"]) {
     assert.match(await c.say(text), /^We're fully booked right now; someone from .* will call you to find a time\. You can also call \(910\) 483-7663\.$/, text);

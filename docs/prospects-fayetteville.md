@@ -2,7 +2,7 @@
 
 Demo links work once LeadBot is online (README section 3). Replace `YOUR-APP` with your Render address.
 
-Every demo shows a notice that it's a demo made for that business, not run by them. Nothing on these pages books a real job or sends a real text.
+Every demo shows a notice that it's a demo made for that business, not run by them. Nothing on these pages books a real job or sends a real text. The assistant answers on the page; for a client's own customers it answers by text, once their number is approved.
 
 Details come from public directory listings and press releases (November 2026). **Check each phone number on Google Maps before you call or text.**
 
@@ -44,7 +44,7 @@ Send it by email, through their website contact form, or as a Facebook page mess
 >
 > On [day] I sent a question through your website as a test, and the first reply came [X hours later / the next day]. Most homeowners with a leak call the next roofer on Google if they don't hear back in a few minutes.
 >
-> I set up a tool for local contractors that texts every new enquiry back within seconds, answers basic questions and books the inspection, day or night. I made a version for [business name] you can try as if you were a customer; it takes about a minute:
+> I set up an automated assistant for local contractors that answers every new enquiry within seconds, handles basic questions and books the inspection, day or night. I made a version for [business name] you can try as if you were a customer; it takes about a minute:
 > [demo link]
 >
 > If it looks useful, I'd be glad to show you in 10 minutes, at your office or by phone.
@@ -57,7 +57,7 @@ Send it by email, through their website contact form, or as a Facebook page mess
 
 > Hi, my name is [your name], I'm local from St. Pauls.
 >
-> I set up a tool for local roofers that texts back every website enquiry within seconds, nights and weekends included, answers basic questions and books the inspection. I made a version for [business name] you can try as a customer; it takes about a minute:
+> I set up an automated assistant for local roofers that answers every website enquiry within seconds, nights and weekends included, handles basic questions and books the inspection. I made a version for [business name] you can try as a customer; it takes about a minute:
 > [demo link]
 >
 > Would it be worth a 10-minute look? Happy to stop by or call.

@@ -6,6 +6,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { runTool, flagNeedsYou } from "./tools.js";
 import { ScriptedAgent } from "./scripted.js";
+import { describeError } from "./log.js";
 
 export { ScriptedAgent };
 
@@ -164,7 +165,7 @@ export class FallbackAgent {
     try {
       return await this.primary.respond(ctx, userText);
     } catch (err) {
-      console.error(`[agent] AI reply failed for lead ${lead.id}, sending scripted reply instead: ${err.message}`);
+      console.error(`[agent] AI reply failed for lead ${lead.id}, sending scripted reply instead: ${describeError(err)}`);
       lead.apiMessages.length = saved; // keep the Claude history valid for next time
       store.updateLead(lead.id, { apiMessages: lead.apiMessages, aiError: err.message });
       return this.backup.respond(ctx, userText);

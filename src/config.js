@@ -19,6 +19,9 @@ export const ANSWER_TOPICS = [
   "financing", "howSoon", "officeAddress", "emergencyTarping",
 ];
 
+// The settings stop LeadBot from starting. The message says what to fix.
+export class ConfigError extends Error {}
+
 export function slugify(text) {
   return String(text)
     .toLowerCase()
@@ -117,6 +120,7 @@ function readBusinessFile(file) {
 // A bad file is skipped so it can't take the others down. The returned Map lists what was
 // skipped as businesses.skipped: [{file, problems}].
 export function loadBusinesses({ dir = businessesDir(), file = process.env.BUSINESS_CONFIG } = {}) {
+  if (!file && !fs.existsSync(dir)) throw new ConfigError(`The business folder ${dir} does not exist. Check BUSINESSES_DIR.`);
   const files = file
     ? [file]
     : fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => path.join(dir, f));
@@ -129,11 +133,20 @@ export function loadBusinesses({ dir = businessesDir(), file = process.env.BUSIN
   }
   if (businesses.size === 0) {
     const why = businesses.skipped.map((s) => `\n  ${s.file}: ${s.problems.join(" ")}`).join("");
-    throw new Error(`No usable business file found in ${file || dir}${why}`);
+    throw new ConfigError(`No usable business file found in ${file || dir}${why}`);
   }
   return businesses;
 }
 
+// Who owns the records saved before each one named its business. That stays the configured business
+// even while its file is broken, so one client's leads never show up under another.
+export function legacyOwnerId(businesses, preferred = process.env.DEFAULT_BUSINESS) {
+  if (preferred) return preferred;
+  const files = [...[...businesses.keys()].map((id) => `${id}.json`), ...(businesses.skipped || []).map((s) => s.file)];
+  return files.sort()[0].replace(/\.json$/, "");
+}
+
+// The business shown when a link names none.
 export function defaultBusinessId(businesses, preferred = process.env.DEFAULT_BUSINESS) {
   if (preferred && businesses.has(preferred)) return preferred;
   return businesses.keys().next().value;

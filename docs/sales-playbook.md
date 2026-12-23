@@ -4,7 +4,7 @@ The software is the easy part. Money comes from talking to business owners. Real
 
 ## Your first week
 
-- [ ] Put LeadBot online (README section 3) so you have a link to send. Demos work without an API key, but add one so the demo can answer questions; it costs cents per conversation.
+- [ ] Put LeadBot online (README section 3) so you have a link to send. Demos need no paid accounts: the assistant answers the questions covered in the business's file and passes on the rest.
 - [ ] Pick one niche and one area, e.g. roofers in your city.
 - [ ] List 30 businesses in a spreadsheet (section 2).
 - [ ] Test the response time of 10 of them by filling in their website form.
@@ -53,14 +53,14 @@ If they don't sign up, delete their file after a few weeks.
 >
 > Hi [Name], I filled out the request form on [business] Tuesday at 2pm, as a test, and heard back around 8pm. Most people who fill out a form call the next company on Google if they don't hear back within a few minutes.
 >
-> I set up a system that texts every lead back within seconds, answers their questions and books the appointment, 24/7. I made a version for [business] you can try as a customer, it takes a minute: [their personal demo link]
+> I set up an automated assistant that answers every new request within seconds, handles the common questions and books the appointment, 24/7. I made a version for [business] you can try as a customer, it takes a minute: [their personal demo link]
 >
 > Worth a 10-minute call this week?
 > [Your name], [phone]
 
 **Short version for Facebook/Instagram DMs or text:**
 
-> Hey [Name], quick one. I tested your website form and it took [X hours] to hear back. I build a tool that replies to every lead in seconds and books the job. I made one set up for [business], want the link?
+> Hey [Name], quick one. I tested your website form and it took [X hours] to hear back. I build an automated assistant that answers every lead in seconds and books the visit. I made one set up for [business], want the link?
 
 **Follow up** 3 days later and again a week later. Most replies come from follow-ups.
 
@@ -70,20 +70,23 @@ If they don't sign up, delete their file after a few weeks.
 2. Ask: "Roughly what's one job worth to you?"
 3. Have them open their personal demo **on their own phone** and play the customer.
 4. Do the maths together: "If this saves you one extra job a month, that's $[job value] for $297."
-5. Offer the guarantee and ask: "Want me to set it up this week?"
+5. Say plainly what happens next: the demo answers on the page. For their customers it answers by text message, and that starts once the phone carriers approve their number, which can take a few weeks. You start that the day they sign.
+6. Offer the guarantee and ask: "Want me to start the setup this week?"
+
+If they ask, be straight about it: it's an automated assistant and says so. It keeps its own list of visits and doesn't connect to their calendar yet. It only states facts they've approved.
 
 ## 6. Pricing
 
 - **Setup:** $750, one time. For the first 1–2 clients, consider $0–$300 setup in exchange for a testimonial.
 - **Monthly:** $297. This is where the steady income is: 10 clients is about $3,000 a month.
-- **Guarantee:** "If it doesn't book at least one job you wouldn't have gotten in the first 30 days, the first month is free."
+- **Guarantee:** "If it doesn't book at least one appointment in the first 30 days after going live, I refund the first month." (The agreement says the same.)
 - How to take payment, what to sign and what to set aside for taxes: [`getting-paid.md`](getting-paid.md) and [`service-agreement.md`](service-agreement.md).
 
 These prices are common in the automation-agency guides, not proven numbers. Adjust them after your first few calls.
 
 ## 7. Your costs (estimates, check them yourself)
 
-- AI replies: a lead conversation is a handful of short messages. Expect a few cents to tens of cents per lead, depending on the model and conversation length. Check your real usage on the Anthropic console after the first week.
+- AI replies: nothing, unless you turn them on. The built-in assistant uses no AI. With an API key, expect a few cents to tens of cents per lead; check your real usage on the provider's console after the first week.
 - Hosting: about $5–$20 a month for a small server that can run many clients.
 - SMS through Twilio: about 1¢ per text, plus a number (~$1–2/month) and 10DLC registration fees. You can pass these on or build them into the monthly price.
 
@@ -92,21 +95,23 @@ So most of the $297 is margin. Your real cost is your time on setup and support.
 ## 8. Delivering for a client (checklist)
 
 - [ ] Start Twilio A2P 10DLC registration the day they say yes; approval can take weeks.
-- [ ] Finish their business file: services, prices, area, hours, FAQ and emergency instructions. Then add `smsNumber` (their Twilio number) and `ownerPhone` (their mobile, for booking alerts).
+- [ ] Finish their business file: services, prices, area, hours, approved answers and emergency instructions. Then add `smsNumber` (their Twilio number) and `ownerPhone` (their mobile, for booking and "needs you" alerts). Set `"demo": false` only when they're ready for real customers.
 - [ ] Connect their website form or lead ads (README "Connecting lead sources") and add the consent checkbox wording from the demo form.
 - [ ] Set the Twilio number's incoming-message webhook (README section 4).
-- [ ] Give them their dashboard link: `/dashboard.html?b=their-name&token=...`. Note the token currently opens every business's dashboard. That's fine while you're the only one using it, but don't hand it to clients until per-client logins exist; send them weekly numbers instead.
+- [ ] Keep the dashboard link to yourself: its token opens every business's dashboard. Until clients have their own login, send them their numbers every week.
+- [ ] Until texting is approved, nobody is alerted and website customers get no text. Check the dashboard yourself, or wait to connect their form until the number works.
 - [ ] Submit 5 test leads together, including a fake emergency and "STOP".
 - [ ] Check in after week 1 with their numbers from the dashboard: leads, booked, reply speed.
 
 ## 9. Upsells for later
 
-- **Missed-call text-back:** when the owner misses a call, text the caller "Sorry we missed you, how can we help?" Not built yet; ask Claude to add it when a client wants it.
-- **Review requests:** text customers a review link after the job.
-- **Reviving old leads:** text past leads who never booked.
+- **Missed-call text-back:** when the owner misses a call, text the caller "Sorry we missed you, how can we help?" Not built yet, so don't offer it as included.
+- **Review requests:** text customers a review link after the job. Not built yet.
+- **Reviving old leads:** text past leads who never booked. Not built yet, and only for people who agreed to texts.
 
 ## 10. What not to do
 
+- Don't promise what isn't built: calendar or CRM sync, missed-call replies, instant alerts without texting.
 - Don't promise a number of jobs. Promise speed and follow-up, which you control.
 - Don't text people who didn't ask to be contacted. That's a legal risk under the TCPA, the US texting law, and it can get your number banned.
 - Don't spend weeks improving the code before you've talked to 20 businesses.

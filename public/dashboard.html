@@ -16,23 +16,24 @@
     <ul id="setup-biz" class="checks"></ul>
     <button id="recheck" class="btn secondary" type="button">Check again</button>
   </details>
-  <div class="grid">
+  <div class="grid stats">
     <div class="card"><div class="muted">Leads</div><div class="stat" id="s-leads">–</div></div>
     <div class="card"><div class="muted">Booked</div><div class="stat" id="s-booked">–</div></div>
+    <div class="card"><div class="muted">Needs you</div><div class="stat" id="s-needs">–</div></div>
     <div class="card"><div class="muted">Booking rate</div><div class="stat" id="s-rate">–</div></div>
     <div class="card"><div class="muted">Avg first reply</div><div class="stat" id="s-speed">–</div></div>
   </div>
   <h2>Upcoming bookings</h2>
-  <div class="card table-wrap"><table><thead><tr><th>When</th><th>Service</th><th>Customer</th><th>Notes</th></tr></thead><tbody id="bookings"></tbody></table></div>
+  <div class="card table-wrap"><table class="stack"><thead><tr><th>When</th><th>Service</th><th>Customer</th><th>Notes</th></tr></thead><tbody id="bookings"></tbody></table></div>
   <h2>Leads</h2>
-  <div class="card table-wrap"><table><thead><tr><th>Received</th><th>Name</th><th>Phone</th><th>Service</th><th>Status</th><th>Last message</th></tr></thead><tbody id="leads"></tbody></table></div>
+  <div class="card table-wrap"><table class="stack"><thead><tr><th>Received</th><th>Name</th><th>Phone</th><th>Service</th><th>Status</th><th>Last message</th></tr></thead><tbody id="leads"></tbody></table></div>
 </main>
 <script>
 const params = new URLSearchParams(location.search);
 const token = params.get("token");
 let slug = params.get("b");
 const get = (p) => fetch(p, { headers: token ? { authorization: "Bearer " + token } : {} }).then(r => r.ok ? r.json() : Promise.reject(r.status));
-const esc = (s) => String(s ?? "").replace(/[&<>"]/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" })[c]);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" })[c]);
 async function init() {
   try {
     const [health, list] = await Promise.all([fetch("/api/health").then(r => r.json()), get("/api/admin/businesses")]);
@@ -67,18 +68,21 @@ async function loadSetup(refresh) {
   } catch (e) { document.getElementById("setup").innerHTML = `<li class="muted">Couldn't load checks (${esc(e)}).</li>`; }
 }
 document.getElementById("recheck").addEventListener("click", () => loadSetup(true));
+const PILL = { "Booked": "booked", "Needs you": "needs" };
+const pill = (word) => `<span class="pill ${PILL[word] || ""}">${esc(word)}</span>`;
 async function load() {
   const api = `/api/b/${encodeURIComponent(slug)}/admin`;
   try {
     const [stats, leads, bookings] = await Promise.all([get(`${api}/stats`), get(`${api}/leads`), get(`${api}/bookings`)]);
     document.getElementById("s-leads").textContent = stats.leads;
     document.getElementById("s-booked").textContent = stats.booked;
+    document.getElementById("s-needs").textContent = stats.needsHuman;
     document.getElementById("s-rate").textContent = Math.round(stats.bookingRate * 100) + "%";
     document.getElementById("s-speed").textContent = stats.avgFirstResponseMs == null ? "–" : (stats.avgFirstResponseMs / 1000).toFixed(1) + "s";
     const byId = Object.fromEntries(leads.map(l => [l.id, l]));
-    document.getElementById("bookings").innerHTML = bookings.map(b => `<tr><td>${esc(b.slot)}</td><td>${esc(b.service)}</td><td>${esc(byId[b.leadId]?.name)}<br><span class="muted">${esc(byId[b.leadId]?.phone)}</span></td><td>${esc(b.notes)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No bookings yet.</td></tr>`;
-    document.getElementById("leads").innerHTML = leads.map(l => `<tr><td>${new Date(l.createdAt).toLocaleString()}</td><td>${esc(l.name)}</td><td>${esc(l.phone)}</td><td>${esc(l.service)}</td><td><span class="pill ${l.status === "booked" ? "booked" : ""}">${esc(l.status)}</span></td><td>${esc(l.transcript.at(-1)?.text)}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No leads yet. Try the <a href="/demo.html?b=${encodeURIComponent(slug)}">demo</a>.</td></tr>`;
-  } catch (e) { document.getElementById("leads").innerHTML = `<tr><td colspan="6">Could not load (${e}). Add ?token=YOUR_ADMIN_TOKEN to the URL.</td></tr>`; }
+    document.getElementById("bookings").innerHTML = bookings.map(b => `<tr><td data-label="When">${esc(b.slot)}</td><td data-label="Service">${esc(b.service)}</td><td data-label="Customer">${esc(byId[b.leadId]?.name)}<br><span class="muted">${esc(byId[b.leadId]?.phone)}</span></td><td data-label="Notes">${esc(b.notes)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No bookings yet.</td></tr>`;
+    document.getElementById("leads").innerHTML = leads.map(l => `<tr><td data-label="Received">${new Date(l.createdAt).toLocaleString()}</td><td data-label="Name">${esc(l.name)}</td><td data-label="Phone">${esc(l.phone)}</td><td data-label="Service">${esc(l.service)}</td><td data-label="Status">${l.statusWords.map(pill).join(" ")}${l.waitingFor.map(w => `<br><span class="muted">${esc(w)}</span>`).join("")}</td><td data-label="Last message">${esc(l.transcript.at(-1)?.text)}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No leads yet. Try the <a href="/demo.html?b=${encodeURIComponent(slug)}">demo</a>.</td></tr>`;
+  } catch (e) { document.getElementById("leads").innerHTML = `<tr><td colspan="6">Could not load (${esc(e)}). Add ?token=YOUR_ADMIN_TOKEN to the URL.</td></tr>`; }
 }
 init();
 </script>

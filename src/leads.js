@@ -1,8 +1,10 @@
 // Ties one business's store view, the agent, SMS and notifications together.
 import { formSubmissionText } from "./agent.js";
-import { flagNeedsYou, isActiveBooking, openHandoffs, runTool } from "./tools.js";
+import { describeError } from "./log.js";
+import { flagNeedsYou, isActiveBooking, needsYou, openHandoffs, runTool, statusWords, upcomingBookingFor, visitElsewhere } from "./tools.js";
 import { isClearStop, isThanks, normalize, urgency } from "./reading.js";
 import { normalizePhone, sendSms, smsAllowed, twilioConfigured, ownerAlertText } from "./sms.js";
+import { formatSlot } from "./scheduling.js";
 
 // Abuse limits. Each AI reply costs money and each text goes to a real phone, so cap what
 // strangers on the internet can trigger. A business file can override them under "limits".
@@ -12,6 +14,8 @@ export const DEFAULT_LIMITS = {
   messagesPerLead: 30, // after this many texts from one customer, hand off to a person
   textChars: 1000, // longer customer messages are cut off
 };
+// One person tries a demo many times, and a demo never texts anyone.
+const DEMO_LIMITS = { leadsPerDay: 500 };
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export class LeadService {
@@ -24,7 +28,7 @@ export class LeadService {
     this.smsEnabled = business.demo === true
       ? false
       : smsEnabled ?? (twilioConfigured() && Boolean(normalizePhone(business.smsNumber)));
-    this.limits = { ...DEFAULT_LIMITS, ...(business.limits || {}) };
+    this.limits = { ...DEFAULT_LIMITS, ...(business.demo === true && DEMO_LIMITS), ...(business.limits || {}) };
   }
 
   #recentLeads() {
@@ -36,7 +40,6 @@ export class LeadService {
     const recent = this.#recentLeads();
     const busy = `We're getting a lot of requests right now. Please call ${this.business.phone}.`;
     if (recent.length >= this.limits.leadsPerDay) throw new TooManyRequestsError(busy);
-    // One person tries a demo many times, and a demo never texts anyone.
     if (this.business.demo === true) return;
     if (phoneE164 && recent.filter((l) => l.phoneE164 === phoneE164).length >= this.limits.leadsPerPhonePerDay) {
       throw new TooManyRequestsError(busy);
@@ -66,23 +69,23 @@ export class LeadService {
   }
 
   async #emit(event) {
-    await this.notify(event).catch((err) => console.error("notify failed:", err.message));
+    await this.notify(event).catch((err) => console.error("notify failed:", describeError(err)));
     const text = ownerAlertText(event, this.business);
     if (text && this.smsEnabled && normalizePhone(this.business.ownerPhone)) {
       await this.sms({ to: this.business.ownerPhone, from: this.business.smsNumber, body: text })
-        .catch((err) => console.error("owner alert failed:", err.message));
+        .catch((err) => console.error("owner alert failed:", describeError(err)));
     }
   }
 
   async #deliver(lead, reply) {
     if (!reply || !this.canText(lead)) return;
     const result = await this.sms({ to: lead.phoneE164, from: this.business.smsNumber, body: reply })
-      .catch((err) => ({ sent: false, reason: err.message }));
+      .catch((err) => ({ sent: false, reason: describeError(err) }));
     if (!result.sent) console.error(`reply to lead ${lead.id} not texted: ${result.reason}`);
   }
 
   #holdsVisit(lead) {
-    return this.store.listBookings().some((b) => b.leadId === lead.id && isActiveBooking(b));
+    return Boolean(upcomingBookingFor(this.ctx(lead, []), { leadId: lead.id }));
   }
 
   #isStop(lead, text) {
@@ -110,11 +113,28 @@ export class LeadService {
     else if (this.#holdsVisit(lead) && !isThanks(normalize(text)) && !this.#isStop(lead, text)) await tell("reschedule", `has a visit booked and ${about}`);
   }
 
+  // They already hold a visit from an earlier request, so this one goes to the owner instead of booking
+  // a second. The customer isn't told why: anyone can type someone else's number into the form.
+  #passOn(ctx, held, text) {
+    const { lead, business } = ctx;
+    ctx.store.updateLead(lead.id, { pendingSlot: null });
+    flagNeedsYou(ctx, "other", `new message from someone who already has a visit on ${formatSlot(held.slot)}: "${(text || "(no message)").slice(0, 140)}"`);
+    const note = urgency(normalize(text)) === "maybe" ? `${business.emergencyNote} ` : "";
+    return `${note}Thanks, I've passed that on to ${business.name.replace(/\.$/, "")}. If it's urgent, call ${business.phone}.`;
+  }
+
+  async #reply(ctx, userText, ownWords) {
+    if (this.#isStop(ctx.lead, ownWords)) return this.#unsubscribe(ctx, ownWords);
+    const held = visitElsewhere(ctx);
+    if (held && urgency(normalize(ownWords)) !== "sure") return this.#passOn(ctx, held, ownWords);
+    return this.agent.respond(ctx, userText);
+  }
+
   // Stops are honoured here, before any assistant sees the message.
   async #turn(lead, userText, ownWords = userText) {
     const events = [];
     const ctx = this.ctx(lead, events);
-    const reply = this.#isStop(lead, ownWords) ? this.#unsubscribe(ctx, ownWords) : await this.agent.respond(ctx, userText);
+    const reply = await this.#reply(ctx, userText, ownWords);
     lead.transcript.push({ role: "agent", text: reply, at: new Date().toISOString() });
     this.store.save();
     await this.#deliver(lead, reply);
@@ -182,7 +202,9 @@ export class LeadService {
   async inboundSms({ from, body }) {
     const phoneE164 = normalizePhone(from);
     if (!phoneE164) throw new ValidationError("invalid From number");
-    let lead = this.store.findLeadByPhone(phoneE164);
+    // Their booked visit first: a later form, by them or by someone who typed their number, must not take over the thread.
+    const held = this.business.demo === true ? null : upcomingBookingFor(this.ctx(null, []), { phoneE164 });
+    let lead = held ? this.store.getLead(held.leadId) : this.store.findLeadByPhone(phoneE164);
     if (lead) {
       if (!lead.smsConsent) this.store.updateLead(lead.id, { smsConsent: true });
       return this.message(lead.id, body);
@@ -198,6 +220,16 @@ export class LeadService {
     return { lead: this.store.getLead(lead.id), reply: result.reply };
   }
 
+  // The leads as the dashboard shows them.
+  leadList() {
+    const visits = new Set(this.store.listBookings().filter(isActiveBooking).map((b) => b.leadId));
+    return this.store.listLeads().map(({ apiMessages, ...l }) => ({
+      ...l,
+      statusWords: statusWords(l, visits.has(l.id)),
+      waitingFor: openHandoffs(l).map((h) => h.reason),
+    }));
+  }
+
   stats() {
     const leads = this.store.listLeads();
     const times = leads.map((l) => l.firstResponseMs).filter((n) => typeof n === "number");
@@ -207,7 +239,7 @@ export class LeadService {
     return {
       leads: leads.length,
       booked,
-      needsHuman: leads.filter((l) => l.status === "needs_human").length,
+      needsHuman: leads.filter(needsYou).length,
       bookingRate: leads.length ? booked / leads.length : 0,
       avgFirstResponseMs: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null,
     };

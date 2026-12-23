@@ -3,16 +3,19 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { ROOT, loadBusinesses, defaultBusinessId, publicUrl } from "./config.js";
-import { Store } from "./store.js";
+import { ConfigError, ROOT, loadBusinesses, defaultBusinessId, legacyOwnerId, publicUrl } from "./config.js";
+import { DataFileError, Store } from "./store.js";
 import { createAgent, detectMode } from "./agent.js";
 import { LeadService } from "./leads.js";
-import { availableSlots } from "./scheduling.js";
+import { leadFields, messageText } from "./input.js";
+import { errorTrail } from "./log.js";
+import { openSlots } from "./tools.js";
 import { normalizePhone, twilioConfigured, validateTwilioSignature } from "./sms.js";
 import { createSetupChecker } from "./setup.js";
 
 const PUBLIC = path.join(ROOT, "public");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
+const MAX_BODY = 100_000; // bytes
 const EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
 const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
@@ -37,8 +40,11 @@ export function rateLimiter({ limit, windowMs, now = Date.now }) {
 }
 
 function clientIp(req, env) {
-  // Behind a hosting proxy (Render, Railway, Fly) the visitor's address is in X-Forwarded-For.
+  // Behind a hosting proxy (Render, Railway, Fly) the visitor's address is in a header. Prefer the one
+  // Cloudflare sets in front of Render: a visitor can put anything first in X-Forwarded-For.
   if (env.TRUST_PROXY) {
+    const cloudflare = String(req.headers["cf-connecting-ip"] || "").trim();
+    if (cloudflare) return cloudflare;
     const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
     if (forwarded) return forwarded;
   }
@@ -49,19 +55,23 @@ const isProduction = (env) => env.NODE_ENV === "production" || Boolean(env.RENDE
 
 // Posts events (new lead, booking, needs human) to a webhook: Zapier, Make, n8n, Slack, etc.
 export async function webhookNotify(event) {
-  console.log(`[event] ${event.type}`, JSON.stringify(event.lead ?? {}));
+  console.log(`[event] ${event.type} ${event.lead?.id ?? ""}`.trim()); // no customer details in the log
   const url = process.env.NOTIFY_WEBHOOK_URL;
   if (!url) return;
   await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(event) });
 }
 
 async function readBody(req) {
-  let body = "";
+  const tooLarge = () => Object.assign(new Error("body too large"), { status: 413 });
+  if (Number(req.headers["content-length"]) > MAX_BODY) throw tooLarge();
+  const chunks = [];
+  let size = 0;
   for await (const chunk of req) {
-    body += chunk;
-    if (body.length > 100_000) throw Object.assign(new Error("body too large"), { status: 413 });
+    size += chunk.length;
+    if (size > MAX_BODY) throw tooLarge();
+    chunks.push(chunk);
   }
-  return body;
+  return Buffer.concat(chunks).toString("utf8");
 }
 
 async function readJson(req) {
@@ -71,6 +81,17 @@ async function readJson(req) {
     return Object.fromEntries(new URLSearchParams(body));
   }
   try { return JSON.parse(body); } catch { throw Object.assign(new Error("invalid JSON"), { status: 400 }); }
+}
+
+// The address as a URL, or a 400 when it makes no sense ("GET http://[", "/%zz").
+function readUrl(req) {
+  try {
+    const url = new URL(req.url, "http://localhost");
+    decodeURIComponent(url.pathname);
+    return url;
+  } catch {
+    throw Object.assign(new Error("bad request address"), { status: 400 });
+  }
 }
 
 function send(res, status, data) {
@@ -101,13 +122,15 @@ export function createServer({ services, defaultId, env = process.env, limits = 
   const leadLimit = rateLimiter({ limit: limits.leadsPerIp ?? 5, windowMs: 10 * 60 * 1000 });
   // A roofer trying his demo sends the form again and again, so demos get their own, larger allowance.
   const demoLeadLimit = rateLimiter({ limit: limits.demoLeadsPerIp ?? 20, windowMs: 10 * 60 * 1000 });
+  const demoMessageLimit = rateLimiter({ limit: limits.demoMessagesPerIp ?? 200, windowMs: 10 * 60 * 1000 });
   const messageLimit = rateLimiter({ limit: limits.messagesPerIp ?? 40, windowMs: 10 * 60 * 1000 });
   const tooMany = (res) => send(res, 429, { error: "Too many requests. Please wait a few minutes or call us." });
 
-  const server = http.createServer(async (req, res) => {
-    const url = new URL(req.url, "http://localhost");
-    const p = url.pathname;
+  // Nothing a visitor sends may escape this try: an error outside it would stop the whole server.
+  const server = http.createServer({ connectionsCheckingInterval: 5000 }, async (req, res) => {
     try {
+      const url = readUrl(req);
+      const p = url.pathname;
       if (req.method === "OPTIONS") {
         res.writeHead(204, {
           "access-control-allow-origin": "*",
@@ -145,23 +168,23 @@ export function createServer({ services, defaultId, env = process.env, limits = 
         if (req.method === "POST" && rest === "/leads") {
           const allow = service.business.demo === true ? demoLeadLimit : leadLimit;
           if (!allow(clientIp(req, env))) return tooMany(res);
-          const { lead, reply } = await service.intake(await readJson(req));
+          const { lead, reply } = await service.intake(leadFields(await readJson(req)));
           return send(res, 201, { lead: publicLead(lead), reply });
         }
         const m = rest.match(/^\/leads\/([\w-]+)\/messages$/);
         if (req.method === "POST" && m) {
-          if (!messageLimit(clientIp(req, env))) return tooMany(res);
-          const { text } = await readJson(req);
-          const { lead, reply } = await service.message(m[1], text);
+          const allow = service.business.demo === true ? demoMessageLimit : messageLimit;
+          if (!allow(clientIp(req, env))) return tooMany(res);
+          const { lead, reply } = await service.message(m[1], messageText(await readJson(req)));
           return send(res, 200, { lead: publicLead(lead), reply });
         }
         if (req.method === "GET" && rest.startsWith("/admin/")) {
           const denied = adminDenied(req, url, env);
           if (denied) return send(res, denied[0], { error: denied[1] });
-          if (rest === "/admin/leads") return send(res, 200, service.store.listLeads().map(({ apiMessages, ...l }) => l));
+          if (rest === "/admin/leads") return send(res, 200, service.leadList());
           if (rest === "/admin/bookings") return send(res, 200, service.store.listBookings());
           if (rest === "/admin/stats") return send(res, 200, service.stats());
-          if (rest === "/admin/slots") return send(res, 200, availableSlots(service.business, service.store.bookedSlots(), new Date(), 20));
+          if (rest === "/admin/slots") return send(res, 200, openSlots({ store: service.store, business: service.business, now: service.now }, 20));
         }
         return send(res, 404, { error: "not found" });
       }
@@ -170,13 +193,14 @@ export function createServer({ services, defaultId, env = process.env, limits = 
         const file = path.normalize(path.join(PUBLIC, p === "/" ? "index.html" : p));
         if (file.startsWith(PUBLIC + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
           res.writeHead(200, { ...SECURITY_HEADERS, "content-type": TYPES[path.extname(file)] || "application/octet-stream" });
-          return fs.createReadStream(file).pipe(res);
+          return fs.createReadStream(file).on("error", () => res.destroy()).pipe(res);
         }
       }
       send(res, 404, { error: "not found" });
     } catch (err) {
+      if (req.destroyed && !req.complete) return res.destroy(); // the visitor hung up halfway
       const status = err.status && err.status < 500 ? err.status : 500;
-      if (status === 500) console.error(err);
+      if (status === 500) console.error("[error]", errorTrail(err));
       if (!res.headersSent) send(res, status, { error: status === 500 ? "internal error" : err.message });
     }
   });
@@ -200,11 +224,13 @@ export function createServer({ services, defaultId, env = process.env, limits = 
     res.end(EMPTY_TWIML);
 
     const job = service.inboundSms({ from: params.From, body: params.Body })
-      .catch((err) => console.error("inbound sms failed:", err))
+      .catch((err) => console.error("inbound sms failed:", errorTrail(err)))
       .finally(() => pending.delete(job));
     pending.add(job);
   }
 
+  server.requestTimeout = 15_000; // slow or unfinished requests don't hold a connection open
+  server.headersTimeout = 10_000;
   server.drain = () => Promise.all([...pending]);
   return server;
 }
@@ -217,17 +243,28 @@ export function buildServices({ businesses, store, agent, notify = webhookNotify
   return services;
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+function start() {
   const businesses = loadBusinesses();
   const defaultId = defaultBusinessId(businesses);
+  const legacyId = legacyOwnerId(businesses);
   const dataFile = process.env.DATA_FILE || path.join(ROOT, "data", "db.json");
-  const store = new Store(dataFile, { defaultBusinessId: defaultId });
+  const store = new Store(dataFile, { defaultBusinessId: legacyId });
   const services = buildServices({ businesses, store, agent: createAgent() });
-  const setup = createSetupChecker({ services, skipped: businesses.skipped, dataFile });
+  const setup = createSetupChecker({ services, skipped: businesses.skipped, dataFile, defaults: { wanted: legacyId, used: defaultId } });
   const port = Number(process.env.PORT || 3000);
   createServer({ services, defaultId, setup }).listen(port, () => {
     console.log(`LeadBot on http://localhost:${port}  (agent: ${detectMode()}, SMS: ${twilioConfigured() ? "on" : "off"})`);
     for (const b of businesses.values()) console.log(`  ${b.name}: /demo.html?b=${b.id}`);
     for (const { file, problems } of businesses.skipped) console.error(`  SKIPPED ${file}: ${problems.join(" ")}`);
   });
+}
+
+if (import.meta.url === `file://${process.argv[1]}`) {
+  try {
+    start();
+  } catch (err) {
+    // A settings problem gets one plain sentence; anything else is a bug and keeps its trail.
+    console.error(err instanceof ConfigError || err instanceof DataFileError ? err.message : err);
+    process.exit(1);
+  }
 }

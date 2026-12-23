@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Make a demo (or a real setup) for a new business in one command:
+// Make a demo for a new business in one command. It becomes a live client when you set "demo": false:
 //   npm run new-client -- --name "Peak Roofing" --niche roofing --phone "(555) 010-3300" --city Boulder --timezone America/Denver
 import { parseArgs } from "node:util";
 import path from "node:path";
@@ -50,7 +50,8 @@ Next:
      and the assistant passes that question on. It only says what's in this file.
   2. Restart LeadBot (or redeploy) so it loads the new business.
   3. Demo link:      ${base}/demo.html?b=${id}
-     Dashboard link: ${base}/dashboard.html?b=${id}`);
+     Dashboard link: ${base}/dashboard.html?b=${id}
+     The demo answers on the page and never texts anyone. For a paying client, see README sections 2 and 4.`);
 } catch (err) {
   console.error(`Error: ${err.message}`);
   process.exit(1);

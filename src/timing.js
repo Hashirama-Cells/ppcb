@@ -1,6 +1,6 @@
 // Days and times (R12): what the customer asked for, what they ruled out, and which open slots are left.
 // Every text given to these functions has been through normalize().
-import { availableSlots, formatSlot, localParts, addDays } from "./scheduling.js";
+import { formatSlot, localParts, addDays } from "./scheduling.js";
 import { bare, normalize } from "./reading.js";
 
 const WEEKDAYS = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
@@ -211,11 +211,14 @@ const NOT_THEN = [
 // Takes the ruled-out days and times out of the message: {rules, rest}.
 function ruledOut(t, today) {
   const rules = [];
+  const seen = new Set(); // the same words rule out the same times, so read them once
   let rest = t;
   for (const rx of NOT_THEN) {
     rest = rest.replace(rx, (whole, phrase) => {
       if (spanIn(whole) || /\bnot (?:until|till?|before|after)\b/.test(whole)) return whole; // "not before 10" is a span
       for (const one of phrase.split(/ ?, ?(?:and |or )?| and | or /)) {
+        if (seen.has(one)) continue;
+        seen.add(one);
         const found = datesIn(one, today);
         // "Not tuesday" rules out every tuesday; "not tomorrow" or "not the 12th" only that date.
         const everyWeek = found && !new RegExp(`\\b(?:today|tomorrow|tonight|next|this|week|month|${DATE})\\b`).test(one);
@@ -235,8 +238,6 @@ const breaks = (slot, { dates, days, part, minutes }) => (!dates || dates.includ
   && (!part || (minutesOf(slot) >= part[0] && minutesOf(slot) < part[1])) && (minutes == null || minutesOf(slot) === minutes);
 
 // ---- the open times that fit
-
-export const openSlots = ({ business, store, now }) => availableSlots(business, store.bookedSlots(), now(), 200);
 
 // A line copied from the menu: "3) Tue, Nov 10, 8:00 AM". Returns the slot.
 export function copiedFromMenu(t, offered) {

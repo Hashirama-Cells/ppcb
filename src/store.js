@@ -4,12 +4,31 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 
+// Reads the saved records. A file we can't read stops start-up: starting empty would sooner or
+// later save over a client's leads.
+function readData(file) {
+  const stop = (why) => new DataFileError(`The data file ${file} ${why}, so LeadBot did not start. Nothing was changed; restore a good copy, or move the file away to start empty.`);
+  let raw;
+  try { raw = fs.readFileSync(file, "utf8"); } catch (err) { throw stop(`could not be read (${err.code})`); }
+  if (!raw.trim()) throw stop("is empty");
+  let data;
+  try { data = JSON.parse(raw); } catch { throw stop("is damaged (not valid JSON)"); }
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw stop("does not hold LeadBot's records");
+  for (const list of ["leads", "bookings"]) {
+    data[list] ??= [];
+    if (!Array.isArray(data[list])) throw stop(`has a "${list}" entry that is not a list`);
+  }
+  return data;
+}
+
+export class DataFileError extends Error {}
+
 export class Store {
   constructor(file, { defaultBusinessId = null } = {}) {
     this.file = file;
     this.defaultBusinessId = defaultBusinessId; // owner of records saved before multi-business support
     this.data = { leads: [], bookings: [] };
-    if (file && fs.existsSync(file)) this.data = JSON.parse(fs.readFileSync(file, "utf8"));
+    if (file && fs.existsSync(file)) this.data = readData(file);
   }
 
   save() {
@@ -55,9 +74,9 @@ export class Store {
           phone: clip(phone, 40),
           email: clip(email, 200),
           service: clip(service, 100),
-          address: clip(address, 200),
+          address: clip(address, 300),
           message: clip(message, 2000),
-          source: source || "web-form",
+          source: clip(source, 60) || "web-form",
           smsConsent: smsConsent === true || smsConsent === "true" || smsConsent === "on",
           status: "new",
           createdAt: new Date().toISOString(),
@@ -79,11 +98,12 @@ export class Store {
         return this.listLeads().find((l) => l.phoneE164 === e164) || null;
       },
 
-      addBooking({ leadId, slot, service, notes }) {
-        if (store.data.bookings.some((b) => mine(b) && b.slot === slot)) {
+      // sharedTimes: on a demo the same time can be booked again later (see openSlots in tools.js).
+      addBooking({ leadId, slot, service, notes, at = new Date(), sharedTimes = false }) {
+        if (!sharedTimes && store.data.bookings.some((b) => mine(b) && b.slot === slot)) {
           throw new Error(`Slot ${slot} is already booked`);
         }
-        const booking = { id: crypto.randomUUID(), businessId, leadId, slot, service, notes: notes || "", createdAt: new Date().toISOString() };
+        const booking = { id: crypto.randomUUID(), businessId, leadId, slot, service, notes: notes || "", createdAt: at.toISOString() };
         store.data.bookings.push(booking);
         store.save();
         return booking;

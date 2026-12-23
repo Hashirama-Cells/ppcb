@@ -80,3 +80,12 @@ test("results are cached until a refresh is asked for", async () => {
   await withMode("claude", async () => { await check(); await check(); await check({ refresh: true }); });
   assert.equal(calls, 2);
 });
+
+test("a default business that isn't running shows as a red line naming the file", async () => {
+  const check = (skipped, defaults) => withMode("scripted", () => createSetupChecker({ env: {}, services, skipped, defaults, dataFile: tmp() })());
+  const broken = byLabel(await check([{ file: "acme.json", problems: ["x"] }], { wanted: "acme", used: "demo-co" }), "Default business");
+  assert.equal(broken.status, "error");
+  assert.match(broken.detail, /Fix acme\.json/);
+  assert.match(byLabel(await check([], { wanted: "typo", used: "demo-co" }), "Default business").detail, /no typo\.json\. Check DEFAULT_BUSINESS/);
+  assert.equal(byLabel(await check([], { wanted: "demo-co", used: "demo-co" }), "Default business"), undefined);
+});

@@ -64,6 +64,15 @@ function checkStorage(env, dataFile) {
   return ok(label, "Leads and bookings are being saved.");
 }
 
+// Only shown when the business meant to be the default isn't running.
+function defaultLine({ wanted, used }, skipped) {
+  if (!wanted || wanted === used) return [];
+  const fix = skipped.some((s) => s.file === `${wanted}.json`)
+    ? `Fix ${wanted}.json (the reason is listed below).`
+    : `There is no ${wanted}.json. Check DEFAULT_BUSINESS.`;
+  return [bad("Default business", `"${wanted}" is not running. ${fix} Until then, links that name no business show "${used}", and older records are kept aside for "${wanted}".`)];
+}
+
 function businessLines(services, skipped) {
   const broken = skipped.map(({ file, problems }) => bad(file, `Skipped, so this business is not running. ${problems.join(" ")}`));
   return [...broken, ...[...services.values()].map(({ business: b }) => {
@@ -76,7 +85,7 @@ function businessLines(services, skipped) {
   })];
 }
 
-export function createSetupChecker({ env = process.env, services, skipped = [], dataFile, fetch: doFetch = fetch, makeAnthropic = () => new Anthropic(), cacheMs = 5 * 60 * 1000 }) {
+export function createSetupChecker({ env = process.env, services, skipped = [], defaults = {}, dataFile, fetch: doFetch = fetch, makeAnthropic = () => new Anthropic(), cacheMs = 5 * 60 * 1000 }) {
   let cached = null;
   return async ({ refresh = false } = {}) => {
     if (cached && !refresh && Date.now() - cached.at < cacheMs) return cached.result;
@@ -85,6 +94,7 @@ export function createSetupChecker({ env = process.env, services, skipped = [], 
     const result = {
       checkedAt: new Date().toISOString(),
       checks: [
+        ...defaultLine(defaults, skipped),
         env.ADMIN_TOKEN ? ok("Dashboard password", "Set.") : warn("Dashboard password", "Not set. Fine on your own computer, required online."),
         checkStorage(env, dataFile),
         ai,

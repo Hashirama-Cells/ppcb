@@ -1,6 +1,8 @@
 # LeadBot
 
-LeadBot texts back a local service business's new leads within seconds, answers their questions, and books them into an open appointment slot. Emergencies, upset customers and anything it can't handle go to the owner.
+LeadBot answers a local service business's new leads within seconds, replies to common questions in words the owner approved, and books them into an open appointment slot. Emergencies, upset customers and anything it can't handle are passed to the owner.
+
+It answers on the demo page today. It answers by text message once a business has its own approved text number ([section 4](#4-real-text-messages-twilio)).
 
 You sell it to businesses like plumbers, HVAC companies, roofers and cleaners for a setup fee plus a monthly fee. One LeadBot server can run many businesses. See [`docs/sales-playbook.md`](docs/sales-playbook.md) for how to find and sign customers.
 
@@ -17,11 +19,11 @@ npm start
 
 The terminal lists a demo link for each business. Open:
 
-- `http://localhost:3000/demo.html?b=summit-plumbing`: pretend to be a customer. Fill in the form, then reply to the texts.
-- `http://localhost:3000/dashboard.html`: what the owner sees (leads, bookings, booking rate, reply speed). Use the dropdown to switch businesses.
+- `http://localhost:3000/demo.html?b=summit-plumbing`: pretend to be a customer. Fill in the form, then reply in the conversation box.
+- `http://localhost:3000/dashboard.html`: what the owner sees (leads, who needs a call, bookings, booking rate, reply speed). Use the dropdown to switch businesses.
 - `http://localhost:3000/`: a sales page you can show prospects.
 
-Without an API key it runs in **scripted mode**: it sends fixed messages that offer three times and book the one picked. It's good enough to demo, but it can't answer questions.
+Without an API key it runs in **scripted mode**, a rule-based assistant with no AI. It offers three times and books the one picked, answers questions the business file covers, and passes on everything else. Its rules are in [`docs/assistant-rules.md`](docs/assistant-rules.md): when it isn't sure, it asks or passes the message on, and never guesses.
 
 To get real AI replies, get a key at https://console.anthropic.com and start it like this:
 
@@ -46,7 +48,7 @@ This creates `config/businesses/peak-roofing.json` and prints the demo link (`/d
 
 New businesses start with `"demo": true`. Their demo page says clearly that it's a demo not run by them, and it never sends real texts. When they become a paying client, change it to `"demo": false` and also fill in:
 - `"smsNumber"`: the Twilio number that texts their leads (see section 4).
-- `"ownerPhone"`: the owner's mobile. They get a text for every booking and every lead that needs them.
+- `"ownerPhone"`: the owner's mobile. They get a text for every booking and every lead that needs them. Without texting set up there are no alerts: check the dashboard.
 
 ## 3. Put it online (Render)
 
@@ -54,7 +56,7 @@ You need this to send prospects a demo link, and for real clients.
 
 1. Make an account at https://render.com and connect your GitHub account.
 2. Click **New → Blueprint** and pick this repository. Render reads `render.yaml`.
-   - Choose the branch with this code, or merge it into `main` first.
+   - Choose the branch that `render.yaml` names under `branch:`. Every push to that branch goes live.
 3. It asks for a few settings. You can leave the optional ones blank for now:
    - `ANTHROPIC_API_KEY`: for real AI replies.
    - `TWILIO_*`: for real texts.
@@ -90,13 +92,17 @@ How LeadBot behaves once SMS is on:
 
 | Risk | Protection |
 |---|---|
-| Someone floods the form to run up your AI bill | 5 new leads per visitor per 10 minutes; 100 new leads per business per day; 30 messages per customer, then the owner takes over |
-| Someone enters a stranger's number to harass them | At most 3 leads per phone number per day, and only people who ticked the consent box are texted |
+| Someone floods the form to run up your AI bill | 5 new leads and 40 messages per visitor per 10 minutes; 100 new leads per business per day; 30 messages per customer, then the owner takes over. Demos allow more (20 leads, 200 messages, 500 leads a day), because one person tries them many times |
+| Someone enters a stranger's number to harass them | At most 3 leads per phone number per day (demos don't count), and only people who ticked the consent box are texted |
 | "SMS pumping" fraud with expensive foreign numbers | Only US/Canada (+1) numbers are texted unless you set `SMS_ALLOWED_COUNTRY_CODES` |
 | Fake incoming texts | Every incoming text must carry Twilio's signature; none are accepted until `TWILIO_AUTH_TOKEN` is set |
 | Strangers reading your leads | The dashboard needs `ADMIN_TOKEN`, and online it refuses to open without one |
 | A customer tells the AI to "ignore your rules" | The AI can only offer and book real slots (one per customer) or flag the lead; it's told to ignore instructions in customer messages |
 | Reading files off the server | Only files in `public/` are served |
+| Customer details in the server log | The log holds event names and lead ids only |
+| Odd or malformed requests | They get a 400; the lead and message routes accept a fixed list of text fields and drop the rest |
+
+A customer who already holds a visit and sends another request (same phone number) isn't offered a second one. The message goes to the owner as "Needs you", and the reply doesn't mention the visit, because anyone can type someone else's number.
 
 You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay": 300 }`.
 
@@ -116,16 +122,16 @@ You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay":
 |---|---|
 | `ANTHROPIC_API_KEY` | Turns on AI replies. Without it, scripted mode. |
 | `LEADBOT_MODE` | Force `claude` or `scripted`. |
-| `LEADBOT_MODEL` | Claude model ID (default `claude-opus-5-5`). |
+| `LEADBOT_MODEL` | Which AI model to use (the default is in `src/agent.js`). |
 | `ADMIN_TOKEN` | Password for the dashboard. **Always set this when online.** |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | Turn on real texting. |
 | `PUBLIC_URL` | Your public address, e.g. `https://leads.example.com`. Optional on Render. |
 | `SMS_ALLOWED_COUNTRY_CODES` | Country codes LeadBot may text, comma-separated (default `1`, US/Canada). |
 | `TRUST_PROXY` | Set to `true` behind a hosting proxy so rate limits see real visitor addresses (already set in `render.yaml`). |
 | `NOTIFY_WEBHOOK_URL` | Every event (new lead, booking, needs a person, opted out) is POSTed here as JSON. Use it for Zapier, Make, n8n or Slack. |
-| `DEFAULT_BUSINESS` | Which business `/demo.html` shows with no `?b=`. Defaults to the first alphabetically. |
+| `DEFAULT_BUSINESS` | Which business `/demo.html` shows with no `?b=`. Defaults to the first alphabetically. If its file is broken, the setup checklist says so and its older records are kept for it. |
 | `PORT` | Web port (default 3000). |
-| `DATA_FILE` | Where leads and bookings are saved (default `data/db.json`). |
+| `DATA_FILE` | Where leads and bookings are saved (default `data/db.json`). If this file is damaged, LeadBot won't start, and it leaves the file as it is. |
 | `BUSINESSES_DIR` / `BUSINESS_CONFIG` | Load businesses from another folder, or just one file. |
 
 ## Connecting lead sources
@@ -133,13 +139,15 @@ You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay":
 Each business has its own endpoints under `/api/b/<business>/`:
 
 ```
-POST /api/b/<business>/leads                {name, phone, email, service, message, smsConsent}  -> {lead, reply}
-POST /api/b/<business>/leads/:id/messages   {text}                                              -> {lead, reply}
-POST /api/sms/inbound                       Twilio webhook (all businesses; matched by the "To" number)
+POST /api/b/<business>/leads                {name, phone, email, address, service, message, source, smsConsent}  -> {lead, reply}
+POST /api/b/<business>/leads/:id/messages   {text}  -> {lead, reply}
+POST /api/sms/inbound   Twilio webhook (all businesses; matched by the "To" number)
 ```
 
-- **Website form:** POST the form to `/api/b/<business>/leads`. Form-encoded and JSON bodies both work. Include a consent checkbox named `smsConsent` with value `true`.
+- **Website form:** POST the form to `/api/b/<business>/leads`. Form-encoded and JSON bodies both work. Every value must be text (put phone numbers in quotes in JSON), and a phone or email is required. Include a consent checkbox named `smsConsent` with value `true`.
 - **Facebook/Google lead ads:** use a Zapier or Make "new lead" trigger, then a webhook step to the same address.
+
+The reply comes back in the response, and by text when texting is on and the customer agreed to it. **Without texting, a customer who used the website form doesn't see the reply**, unless the website shows it to them.
 
 Admin endpoints need `ADMIN_TOKEN` when it's set:
 - `GET /api/admin/businesses`
@@ -151,10 +159,14 @@ Admin endpoints need `ADMIN_TOKEN` when it's set:
 npm test
 ```
 
-The Claude and Twilio parts are tested against fakes, so the tests need no keys or accounts.
+The AI and Twilio parts are tested against fakes, so the tests need no keys or accounts.
+
+`test/corpus/` holds over a thousand things customers type and what must happen for each. `node test/helpers/phrase-report.js --all` plays them all and lists any that go wrong.
 
 ## Not built yet
 
-- **Booking into the client's own calendar or CRM** (Google Calendar, Jobber, Housecall Pro). Today LeadBot keeps its own slot list, and the owner sees bookings on the dashboard and in alert texts.
+- **Booking into the client's own calendar or CRM** (Google Calendar, Jobber, Housecall Pro). Today LeadBot keeps its own slot list, and the owner sees bookings on the dashboard, and in alert texts once texting is on. It can't see the owner's other appointments.
+- **Marking a "Needs you" lead as handled, cancelling or moving a visit, and a separate login per client.**
+- **Owner alerts without Twilio.**
 - **Missed-call text-back:** text people back when the owner misses their call. This is a good upsell.
 - **A real database.** The JSON file is fine for a handful of clients.

@@ -4,9 +4,9 @@
 // rulebook's order (R1). How a message is read is in reading.js, days and times in timing.js,
 // answers in answers.js. Clear stops never get here: leads.js handles them for every assistant.
 import { formatSlot } from "./scheduling.js";
-import { runTool, flagNeedsYou, isActiveBooking, openHandoffs } from "./tools.js";
+import { runTool, flagNeedsYou, openHandoffs, openSlots, upcomingBookingFor } from "./tools.js";
 import { isSalesPitch, readQuestions } from "./answers.js";
-import { chooseSlot, copiedFromMenu, openSlots, wantsEarlier, wantsOtherTimes } from "./timing.js";
+import { chooseSlot, copiedFromMenu, wantsEarlier, wantsOtherTimes } from "./timing.js";
 import {
   normalize, bare, tapback, isYes, isNo, isThanks, isUnclearStop, isContactPreference, isCorrection, isWrongNumber, asksWho, asksIfBot, isClearNo,
   urgency, isComplaint, wantsPerson, isSpanish, sentences, readPick, mentionsPick, isQuestion, isFlexible, wantsChange, cancelsVisit, findAddress,
@@ -23,7 +23,7 @@ export class ScriptedAgent {
     const { lead, business, store } = ctx;
     const isForm = userText.startsWith(FORM);
     const raw = isForm ? lead.message : userText;
-    const visit = store.listBookings().find((b) => b.leadId === lead.id && isActiveBooking(b));
+    const visit = upcomingBookingFor(ctx, { leadId: lead.id });
     const lastReply = lead.transcript.findLast((x) => x.role === "agent")?.text || "";
 
     // Only the very next message can say yes to "Reply YES to confirm".
@@ -307,7 +307,7 @@ export class ScriptedAgent {
     const out = runTool("book_appointment", { slot, service: lead.service || "Service visit", notes }, ctx);
     if (typeof out !== "string") return this.#offer(ctx, null, say, "Sorry, that time just got taken.");
     if (!lead.address) return say(`You're booked for ${formatSlot(slot)}! What's the street address for the visit?`);
-    const booking = store.listBookings().find((b) => b.leadId === lead.id && isActiveBooking(b));
+    const booking = upcomingBookingFor(ctx, { leadId: lead.id });
     store.updateBooking(booking.id, { address: lead.address });
     return say(`You're booked for ${formatSlot(slot)}! We'll come to ${lead.address}. Reply here if anything changes.`);
   }

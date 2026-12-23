@@ -1,6 +1,6 @@
 // Actions the assistant can take on a lead. Shared by the Claude agent (as tools)
 // and the scripted agent, so both follow exactly the same booking rules.
-import { availableSlots, formatSlot } from "./scheduling.js";
+import { availableSlots, formatSlot, localParts } from "./scheduling.js";
 
 export const HANDOFF_KINDS = ["emergency", "person", "upset", "question", "reschedule", "no_times", "long", "undelivered", "ai_declined", "other"];
 const MAX_HANDOFFS = 10;
@@ -11,6 +11,54 @@ export const openHandoffs = (lead, kind) =>
 
 // A visit that hasn't been called off.
 export const isActiveBooking = (b) => !b.cancelledAt && b.status !== "cancelled";
+
+// Does someone at the business still have to do something for this lead? Asked of the hand-offs, not
+// the status: a customer who books after "please call me" is still waiting for that call.
+// Leads saved before hand-offs were kept have only the status to go by.
+export const needsYou = (lead) => (lead.handoffs ? openHandoffs(lead).length > 0 : lead.status === "needs_human");
+
+// The words the dashboard shows for a lead. More than one can be true.
+export function statusWords(lead, hasVisit) {
+  const words = [
+    hasVisit && "Booked",
+    needsYou(lead) && "Needs you",
+    lead.status === "opted_out" && "Unsubscribed",
+    lead.status === "not_a_fit" && "Closed",
+  ].filter(Boolean);
+  return words.length ? words : [lead.status === "new" ? "New" : "Replied"];
+}
+
+// The visit this customer still has coming up, found by lead, by phone number, or both. A visit counts
+// until the end of its day, so "where are you?" an hour in is still about that visit.
+export function upcomingBookingFor({ store, business, now }, { leadId = null, phoneE164 = null }) {
+  const theirs = new Set(phoneE164 ? store.listLeads().filter((l) => l.phoneE164 === phoneE164).map((l) => l.id) : []);
+  if (leadId) theirs.add(leadId);
+  const today = localParts(now(), business.timezone || "UTC").date;
+  return store.listBookings().find((b) => theirs.has(b.leadId) && isActiveBooking(b) && b.slot.slice(0, 10) >= today) || null;
+}
+
+// On a live business: a visit held under the same phone number by another of this customer's requests.
+// Demos are left out, because one person tries a demo many times.
+export function visitElsewhere(ctx) {
+  const { business, lead } = ctx;
+  if (business.demo === true || !lead.phoneE164 || upcomingBookingFor(ctx, { leadId: lead.id })) return null;
+  return upcomingBookingFor(ctx, { phoneE164: lead.phoneE164 });
+}
+
+// The times a customer can still book.
+// A demo is booked over and over by people trying it, so there a booking holds its time for a day at
+// most, and only the newest ones count, never more than half the calendar. It can't run dry.
+export function openSlots({ store, business, now }, limit = 200) {
+  if (business.demo !== true) return availableSlots(business, store.bookedSlots(), now(), limit);
+  const all = availableSlots(business, new Set(), now(), 200);
+  const dayAgo = now().getTime() - 24 * 60 * 60 * 1000;
+  const held = store.listBookings()
+    .filter((b) => isActiveBooking(b) && Date.parse(b.createdAt) > dayAgo)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, Math.floor(all.length / 2));
+  const taken = new Set(held.map((b) => b.slot));
+  return all.filter((s) => !taken.has(s)).slice(0, limit);
+}
 
 // Every hand-off to the owner goes through here: it is kept on the lead, and the owner is told.
 // Repeating an open one tells him again without listing it twice. Questions are the exception:
@@ -39,19 +87,23 @@ export function flagNeedsYou(ctx, kind, reason, { note = false } = {}) {
 export function runTool(name, input, ctx) {
   const { store, business, lead, now, events } = ctx;
   if (name === "get_available_slots") {
-    const slots = availableSlots(business, store.bookedSlots(), now(), 6);
+    const slots = openSlots(ctx, 6);
     return slots.length ? slots.map((s) => `${s} (${formatSlot(s)})`).join("\n") : "No open slots in the next week.";
   }
   if (name === "book_appointment") {
-    const existing = store.listBookings().find((b) => b.leadId === lead.id && isActiveBooking(b));
+    const existing = upcomingBookingFor(ctx, { leadId: lead.id });
     if (existing) {
       return { error: true, text: `This customer is already booked for ${formatSlot(existing.slot)}. Do not book again; tell them to call ${business.phone} to change it.` };
     }
-    const open = availableSlots(business, store.bookedSlots(), now(), 100);
+    // One visit per customer, not per form. The answer names no visit: anyone can type someone else's number.
+    if (visitElsewhere(ctx)) {
+      return { error: true, text: `This customer can't book here. Tell them their message has been passed on, and to call ${business.phone}.` };
+    }
+    const open = openSlots(ctx);
     if (!open.includes(input.slot)) {
       return { error: true, text: `Slot "${input.slot}" is not open. Call get_available_slots and pick one from that list.` };
     }
-    const booking = store.addBooking({ leadId: lead.id, slot: input.slot, service: input.service, notes: input.notes });
+    const booking = store.addBooking({ leadId: lead.id, slot: input.slot, service: input.service, notes: input.notes, at: now(), sharedTimes: business.demo === true });
     store.updateLead(lead.id, { status: "booked" });
     events.push({ type: "booking.created", booking, lead: { id: lead.id, name: lead.name, phone: lead.phone } });
     return `Booked ${formatSlot(input.slot)} for ${input.service}. Booking id ${booking.id}.`;

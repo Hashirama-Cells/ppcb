@@ -26,17 +26,18 @@ export function twilioConfigured(env = process.env) {
   return Boolean(env.TWILIO_ACCOUNT_SID && env.TWILIO_AUTH_TOKEN);
 }
 
-// Sends one SMS. Returns {sent: true, sid} or {sent: false, reason}. Never throws for "not configured".
+// Sends one SMS. Returns {sent: true, sid} or {sent: false, reason}. The reason ends up in the server log,
+// so it never holds the number or the text. Never throws for "not configured".
 export async function sendSms({ to, from, body }, { env = process.env, fetch: doFetch = fetch } = {}) {
   const toE164 = normalizePhone(to);
   const fromE164 = normalizePhone(from);
   if (!twilioConfigured(env)) {
-    console.log(`[sms:not-configured] to ${to}: ${body}`);
+    console.log("[sms:not-configured] a text was not sent");
     return { sent: false, reason: "twilio not configured" };
   }
   if (!fromE164) return { sent: false, reason: "business has no smsNumber" };
-  if (!toE164) return { sent: false, reason: `invalid phone ${to}` };
-  if (!smsAllowed(toE164, env)) return { sent: false, reason: `country not allowed for ${toE164} (see SMS_ALLOWED_COUNTRY_CODES)` };
+  if (!toE164) return { sent: false, reason: "invalid phone number" };
+  if (!smsAllowed(toE164, env)) return { sent: false, reason: "country not allowed (see SMS_ALLOWED_COUNTRY_CODES)" };
 
   const sid = env.TWILIO_ACCOUNT_SID;
   const res = await doFetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}/Messages.json`, {
@@ -49,8 +50,9 @@ export async function sendSms({ to, from, body }, { env = process.env, fetch: do
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
-    console.error(`[sms:error] ${res.status} ${data.message || ""}`);
-    return { sent: false, reason: `twilio ${res.status}: ${data.message || "error"}` };
+    // Twilio's message can quote the customer's number, so long numbers are taken out.
+    const why = String(data.message || "error").replace(/\+?\d[\d\s().-]{5,}\d/g, "(number)");
+    return { sent: false, reason: `twilio ${res.status}: ${why}` };
   }
   return { sent: true, sid: data.sid };
 }

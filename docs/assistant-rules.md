@@ -66,7 +66,8 @@ A message can hold two things. "2 please. do you need me to be home?" books opti
 - `lead.pendingSlot` is set only by a reply that is the confirm prompt, and is cleared by every other reply. A late "ok" after any other reply books nothing.
 - No-like at the prompt (no, nope, nah, cancel, never mind, not that one): clear it and ask what day suits better. A bare "cancel" here is a no, never an unsubscribe.
 - A message with a street address, a unit ("#2", "apt 3", "lot 14") or a zip code is never a pick or a time.
-- One upcoming visit per lead. The form turn never books.
+- One upcoming visit per lead. The form turn never books. A visit counts as upcoming until the end of its day.
+- On a live business, also one upcoming visit per phone number. A new request from a number that already holds a visit is passed on (hand-off kind `other`) and books nothing. The reply is "Thanks, I've passed that on to `<business>`. If it's urgent, call `<phone>`." It never says that a visit exists or when, because anyone can type someone else's number. Stops and sure emergencies work as usual. Demos are exempt.
 
 ## R3. Unsubscribing needs a clear stop
 
