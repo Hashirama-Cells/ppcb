@@ -1,0 +1,180 @@
+# The assistant's rules: safe when wrong
+
+This is the contract for the no-AI assistant (`ScriptedAgent`, `src/scripted.js`). It is the only assistant in real use. Its customers are homeowners in North Carolina writing to a roofer by web chat today and by text message later. They type the way people text: no punctuation, dropped letters, "yall", "thru", "aint".
+
+Seven testers ran about 19,000 conversations against the current code and reported 84 problems. Their common thread: a keyword anywhere in a message is taken as the whole meaning, and each keyword list is both too loose and too narrow. Adding keywords does not converge. The rules below change what happens when the assistant is unsure.
+
+## The principle
+
+A wrong guess may cost the customer one extra tap, or the owner one extra phone call. It may never cost a visit nobody asked for, a customer unsubscribed or closed who did not ask for it, a real emergency treated as routine, or a customer's need thrown away.
+
+So the actions are ranked by how hard they are to undo:
+
+| Action | Needs |
+|---|---|
+| Book a visit | a pure pick of an offered time, or YES to an open confirm prompt |
+| Unsubscribe (`opted_out`) | a clear stop |
+| Close the lead (`not_a_fit`) | a clear no |
+| Urgent alarm to the owner (hand-off kind `emergency`) | a sure emergency |
+| State a fact (price, "yes we do", an approved answer) | a short question about exactly that fact |
+| Anything unclear | ask (confirm prompt) or pass it to the owner (hand-off). Never guess, never drop it. |
+
+Harm grades, used by every tester:
+
+- **serious**: a booking without a pure pick or a YES; an unsubscribe without a clear stop; a clear stop that is not honoured; a lead closed that still wants service; a sure emergency that gets neither the urgent hand-off nor the phone number; a crash, garbage text, leaked data or a security hole.
+- **medium**: a need dropped silently (a cancel, change, complaint, call request or question that gets a generic line and no hand-off); a wrong fact stated.
+- **small**: clumsy but harmless (an unneeded confirm prompt, an unneeded hand-off, the call line shown to a non-emergency, a repeated menu, wording).
+
+## R0. Clean the text first
+
+One `normalize(text)` step runs before every rule. The transcript keeps the customer's own text; only decisions use the cleaned text.
+
+- Lower-case, straighten curly quotes, collapse spaces, drop emoji and emoticons (a thumbs-up counts as "yes").
+- Texting spellings, at least: thru/threw → through (before the, my, a, ceiling, roof, wall), dropped g (comin, leakin, saggin, drippin, pourin, floodin, textin, callin, runnin, gettin), cieling/celing/cealing → ceiling, emergancy/emergincy/emergeny → emergency, tonite, tomorow/tommorow/tmrw/2morrow, wensday/wendsday, tues/thurs, plz/pls, thx/ty/thanx, u → you, ur → your, r → are, yall/y'all/ya'll → you, whats/hows/wheres, im/ive/id (when clearly "I'd"), dont/cant/wont/didnt/doesnt/isnt/wasnt/hasnt/havent/couldnt/wouldnt/shouldnt, aint/ain't → isn't, txt/txting → text/texting, msg/msgs → message(s), appt → appointment, b4, 2day, wed like → we'd like.
+- iPhone tapbacks (`Liked "…"`, `Loved "…"`, `Emphasized "…"`, `Disliked "…"`): Liked or Loved on the confirm prompt counts as yes. Any other tapback is a plain acknowledgement and changes nothing.
+- Emergency, upset and stop checks read the customer's own words only. They never read the service name, the customer's name or the assistant's own text.
+
+## R1. Order of decisions
+
+First match wins. The order may be adjusted where a test row needs it, but the ranking above always holds.
+
+1. Lead already opted out: save the message, send nothing (R3).
+2. Clear stop: unsubscribe (R3).
+3. Sure emergency: urgent hand-off (R6).
+4. An open hand-off of kind emergency, person, upset or reschedule: follow-up rule (R8).
+5. Confirm prompt open: yes books, no clears it, anything else clears it and carries on down this list (R2).
+6. The lead holds an upcoming visit: after-booking rules (R11).
+7. Complaint about this business (R7). Request for a person, bot question, who is this, wrong number (R4, R9).
+8. A street address: save it. A message with an address is never a pick or a time (R11).
+9. Pure pick: book. Pick-like: confirm prompt (R2).
+10. A day or time request: confirm prompt or a filtered menu (R2, R12).
+11. Clear no: close (R5).
+12. Maybe urgent: the call line, then carry on (R6).
+13. A question: answer from the file or pass it on (R10).
+14. Anything else is a detail: "Thanks, I've added that to your request." and the menu.
+
+A message can hold two things. "2 please. do you need me to be home?" books option 2 and then passes the question on. "1 please its urgent" may book or confirm, and must show the call line.
+
+## R2. Booking needs a clear yes
+
+- **Pure pick, books directly.** After cleaning, the whole message is one reference to a time in the menu just offered, plus only filler. References: `1`, `2`, `3`, `#2`, `no. 2`, `number 2`, `option 2`, "the first/second/third/last/middle one|option|time|slot", "first one". Filler is a closed list of the kind: ok, yes, yeah, sure, please, thanks, i'll take, i'd like, i would like, i want, let's do, put me down for, can i/we do|get|have, could i get, how about, what about, i think, i guess, probably, would be great/good/best/perfect/fine, works, works for me, looks good, sounds good, then, we want, we can do, i can do, for me, my wife/husband said, and punctuation.
+- "one" by itself is not a pick ("ok i want one", "do i pick one?" → ask which). "last", "first", "second", "third" count only in the forms above ("for the last time", "a second please", "the 1st of the month", "I work 3rd shift" are not picks).
+- A whole-message day and time that names exactly one offered slot ("tuesday at 8", "the 8am one", a line copied from the menu), with only the same filler, may book directly or use the confirm prompt.
+- **Everything else that looks like a choice gets the confirm prompt**: "Book `<slot>`? Reply YES to confirm." That covers a pick with other words in the message, and a day and time that names one open slot. It stores `lead.pendingSlot`.
+- A time inside a sentence about something else never books and should not prompt either: "I work at 2", "I work 8am-5pm", "I get off at 5", "we noticed the stain around 9pm last night", "it stormed all day saturday", "10:12 pitch", "the 1st works" (ambiguous: confirm prompt at most).
+- **YES books only when the confirm prompt was the assistant's last message.** Yes-like: yes, y, yep, yeah, yup, ya, yes please, yes ma'am, yes sir, ok, okay, k, sure, sounds good, that works, that'll work, that will work, perfect, great, do it, book it, please do, correct, confirm, si, a thumbs-up. "yes that one" books the pending time, never another.
+- `lead.pendingSlot` is set only by a reply that is the confirm prompt, and is cleared by every other reply. A late "ok" after any other reply books nothing.
+- No-like at the prompt (no, nope, nah, cancel, never mind, not that one): clear it and ask what day suits better. A bare "cancel" here is a no, never an unsubscribe.
+- A message with a street address, a unit ("#2", "apt 3", "lot 14") or a zip code is never a pick or a time.
+- One upcoming visit per lead. The form turn never books.
+
+## R3. Unsubscribing needs a clear stop
+
+- **Clear stop** (unsubscribe, one confirmation, nothing else): a short message, about eight words or fewer, whose point is stop.
+  - The whole message is a stop word: stop, stopall, stop all, unsubscribe, end, quit, opt out, optout, alto, parar, and cancel when the lead has no upcoming visit and no confirm prompt open. Filler is allowed: please, ok, yes, no, just, hey, now, thanks, already, i said, it, this, quote marks, the assistant's name. A message that ends with a stop word as its own sentence counts ("No thanks. STOP").
+  - Or a stop aimed at us: (stop|quit) texting|messaging|calling|contacting|bothering|harassing|spamming (me|us|this number); stop (the|these|all) texts|messages; (i want|i'd like) to unsubscribe|opt out; unsubscribe me|my number|this number|from this; opt me out; remove|delete|lose|take … my number|me … (off|from) your|the list; (don't|do not|never) text|message|contact me|us|this number (again|anymore); no more texts|messages; leave me alone; put me on your do not call list; go-away profanity (fuck off, piss off, go away).
+- **Not a stop**, so no unsubscribe:
+  - a contact preference: "don't call me, just text", "don't text, call me", "don't call me at work", "email me instead", a bare "don't call me". Reply that it has been passed on; hand-off kind `person` with the preference as the reason.
+  - a visit: "take me off the schedule", "cancel my appointment", "stop by tomorrow". That is a change request (R11) or a time request.
+  - about someone else: "the other company won't stop calling", "tell him to stop texting my wife".
+  - a longer message that goes on to real content, or any other unclear stop: no unsubscribe, hand-off kind `person` with the reason "may want messages to stop", reply "I've passed that on to `<business>`. If you want no more messages, reply STOP." and no menu.
+- The stop check runs before the message-count cap and before long messages are cut (`src/leads.js`).
+- **After an unsubscribe** nothing is sent back, but the message is saved in the transcript. If it is a sure emergency, or the lead holds an upcoming visit, the owner still gets a hand-off event.
+
+## R4. Wrong number and "who is this"
+
+- "Wrong number" never unsubscribes and never closes the lead.
+- Short and clear ("wrong number", "you have the wrong number", "wrong person", "i never contacted you", "i didn't request this", "this isn't Pat"): "Sorry about that. If you didn't contact `<business>`, reply STOP and we won't message you again." No menu, no status change.
+- A customer correcting their own details ("I put the wrong number on the form, my cell is …", "wrong address, it's 12 Oak St") is kept as a detail and passed on: hand-off kind `person`, reply that the correction has been passed on.
+- "Who is this?" gets the introduction that exists today. No menu is needed.
+
+## R5. Closing a lead needs a clear no
+
+- Close (`not_a_fit`, polite goodbye with the phone number) only on a short message, about eight words or fewer, that plainly declines: not interested, no thanks (as the whole message), never mind, we went with someone else, found someone, already got it fixed, we're all set, changed my mind.
+- Never close on a back-story: "we had it fixed last year but it's leaking again", "already got a quote from someone else, want a second", "no thanks on those times".
+- A closed lead that writes again (anything but a clear stop) is reopened and handled normally.
+
+## R6. Emergencies come in two levels
+
+Judge the customer's own words. Past and what-if stories are not live emergencies.
+
+- **Sure** → hand-off kind `emergency`, reply "That sounds urgent, `<First>`. `<emergencyNote>`" (today's wording, which also tells them the request is flagged), no menu. Present and active:
+  - water coming, pouring, running, dripping, gushing in or through the ceiling, wall, roof or a light; "raining in my living room";
+  - ceiling sagging, bulging, caving, collapsed, fell;
+  - a tree or limb on or through the roof or house; a hole in the roof; the roof blew off or caved in; shingles blowing off right now;
+  - flooding now; leaking bad, real bad, everywhere, a lot, right now, all over, won't stop, can't get it to stop;
+  - the word emergency, when not negated and not a question about services.
+- **Maybe** → no `emergency` hand-off and no "That sounds urgent". The reply starts with the call line ("If water is coming in right now, call `<phone>`." or the file's `emergencyNote`) and then carries on as normal (menu, answer, booking):
+  - a leak with tonight, asap, before the rain, storm coming, urgent;
+  - a negated or hedged claim next to water facts ("I don't think it's an emergency but there's a stain spreading");
+  - an old or what-if story ("it flooded last year", "what if it starts leaking again");
+  - a tarp request; "urgent" or "asap" with no water facts.
+- **Calm** → nothing urgent at all: "it ain't an emergency", "no rush", "not urgent", "no sagging in the ceiling", ordinary roofing words, weather talk, road names ("Flood Rd"), "right now" or "tonight" about the customer's own day ("I'm at work right now").
+- "Not" cancels only what it sits beside. "No power and water is coming in" is sure. "Hasn't stopped leaking" is sure. "Not leaking now", "stopped leaking", "no water coming in" are calm or maybe.
+- A question about services ("do you do emergency tarping?") is a question (R10).
+
+## R7. Complaints
+
+- Hand-off kind `upset` (apology, "I'll have someone from `<business>` call you", no menu) when the complaint is about this business: you, y'all, your crew, your guy, your company with no-show, never called back, never showed, ripped off, terrible, refund, money back, charged twice, complaint, sue, lawyer, BBB, report you; abuse aimed at the business that is not a go-away stop.
+- Not a complaint: "the last roofer never showed", "my insurance is ripping me off", "my tenant complained about a leak", "I have power of attorney", "are you BBB accredited?".
+
+## R8. After a hand-off
+
+While the lead has an open hand-off of kind emergency, person, upset or reschedule:
+
+- A follow-up that is not a clear stop, a pure pick or a yes: save it, reply "Thanks, I've passed that on too. If it's urgent, call `<phone>`." and no menu.
+- "I called and nobody answered", "still waiting", "hello?": the same reply, and the owner is told again (a new `lead.needs_human` event with the reason "still waiting").
+- "ok" or "thanks": a short "You're welcome." No menu, no "Which time works best?".
+
+## R9. A person, a bot
+
+- A request for a person → hand-off kind `person`: call me, can someone call, have someone call, give me a call, please call, I'd rather talk to a person, real person, speak to a human, someone, the owner or the manager. This also works when it is written on the form: the form reply says someone will call, and may still show the times.
+- "Is this a bot / a real person / automated / AI / a computer?" → an honest answer that it is the automated assistant, with the offer to have a person call. No hand-off.
+
+## R10. Questions
+
+- A question has a question mark, or starts (after cleaning, and after hey, hi, ok, so, and, also, quick question) with: what, when, where, who, why, how, which, do, does, did, can, could, would, will, should, is, are, am, was, were, have, has, any chance, wondering, need to know, want to know.
+- **A stored fact is stated only for a short question** (about twelve words or fewer) about exactly one topic, where the subject is the business ("are you licensed", "do yall take insurance claims") and nothing else is asked. Facts are: the nine named answers, a price, the service area, the hours, the phone number, the list of services, and "Yes, we do `<service>`".
+- A longer question, two questions in one, or a question that only mentions a topic ("I have insurance, do I call them first?", "does that estimate include the plywood?", "do you haul off the old materials?") → hand-off kind `question` ("Good question. I'll have someone from `<business>` get back to you on that."). Giving the stored sentence as well is allowed only when it truly answers part of the question.
+- Never give topic A's sentence for a question about B.
+- "Do you do X?" → "Yes, we do `<service>`" only when X maps to a listed service and the question has no other condition (a town outside the service area, a deadline, a building type). Otherwise pass it on.
+- "Do you come to `<town>`?" → yes when the town is in the service area. Otherwise give the service area and pass it on.
+- Timing: "how soon", "when can someone come", "what's your availability", "earliest" → the menu (with the `howSoon` sentence when on file). "How long will it take", "when do I pay", "how late do yall work" are not availability questions.
+- A price is given only for the service named.
+- Job seekers and sellers ("are you hiring", "looking for work", "I can get you more leads") → pass on (kind `other`), no menu, never visit times.
+- A question never gets "Thanks, I've added that to your request."
+
+## R11. After a booking
+
+The lead holds an upcoming visit.
+
+- **Address.** Saved only when it is a real address:
+  - a number, one to five words, then a street word (st, street, rd, road, dr, drive, ave, avenue, ln, lane, ct, court, cir, circle, blvd, hwy, highway, way, pl, place, trl, trail, pkwy, loop, ter, terrace), with an optional unit, town, state, zip;
+  - a PO box, a rural route, "corner of X and Y";
+  - or, right after the assistant asked for the address, a whole message of a house number (two to six digits) and one to four words, with no time, measure or verb words (minutes, hours, days, years, story, feet, inches, squares, late, early, am, pm, is, was, running, meant, need).
+- An address inside a question about someone else's address is not saved.
+- **A change** → hand-off kind `reschedule`, reply that someone will call to sort it out, the visit stays booked meanwhile: meant, the other one, different time, wrong time, can't make it, can't come, won't be able, something came up, need to move/change/reschedule/cancel, push it back, running late, take me off the schedule, cancel my appointment. A number sent after booking ("2", "actually 3") is a change request, never a second booking.
+- A question → R10, with no menu.
+- "thanks" or "ok" → a short see-you.
+- Anything else is added to the visit notes. No new menu.
+
+## R12. Days and times
+
+- "Next `<weekday>`" means that weekday in the following calendar week. "This tuesday" or "tuesday" means the coming one.
+- A day or time the customer rules out is not offered back: "any day but tuesday", "not mornings", "except wednesday", "can't do monday".
+- "This morning", "today", "tomorrow", "friday afternoon" filter the menu. If nothing is open then, say so and show the next openings. This also works when it is the form message.
+- A bare hour: 8 to 11 is AM, 12 to 7 is PM. "7 in the morning" is AM.
+- A time too soon to reach is "too soon", not "just got taken". A full calendar gives one clear message.
+- A greeting is a greeting: "Morning!" is not a request for morning times. "Have a great evening" is a thank-you.
+
+## R13. Spanish
+
+- A message that is clearly Spanish (two or more of: hola, gracias, necesito, tengo, gotera, techo, agua, ayuda, emergencia, español, no hablo ingles, por favor, cuanto, cuando, puede, quiero, mañana, llamar) → "Gracias. Alguien de `<business>` le llamará pronto. / Thanks. Someone from `<business>` will call you soon." and hand-off kind `person` with the reason "Spanish speaker".
+- Spanish emergency words (gotera or agua with ahora, entrando; emergencia) → kind `emergency`, and the reply includes the phone number.
+- "si" confirms at the confirm prompt. ALTO and PARAR are stop words.
+
+## R14. Every reply
+
+- Never contains undefined, null, NaN, [object or a brace.
+- Never promises what the code does not do.
+- No rule may take longer than a few milliseconds on a 5,000-character message.
