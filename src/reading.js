@@ -1,6 +1,6 @@
 // Reads a customer's message for the no-AI assistant: cleans up the spelling, then answers
 // small yes/no questions about it ("is this a clear stop?", "is water coming in?").
-// Nothing here changes a lead. The rules are in docs/assistant-rules.md (R0 to R6, R11).
+// Nothing here changes a lead. The rules are in docs/assistant-rules.md (R0 to R7, R9, R11, R13).
 
 // ---- R0: cleaning. Contractions are spelled out so that "not" is the only negation to look for.
 
@@ -76,7 +76,7 @@ const NO_ALONE = all("(?:no|nope|nah|not that one|cancel|never mind)(?: (?:no|no
 const NO_BECAUSE = /^(?:no|nope|nah)\b.*\b(?:too (?:early|late|soon)|not (?:good|work|that)|bad)\b/;
 export const isNo = (t) => NO_ALONE.test(bare(t)) || (wordCount(bare(t)) <= 8 && NO_BECAUSE.test(bare(t)));
 
-const THANKS = all("(?:(?:yes|yeah|yep|ok|okay|k|alright|cool|great|perfect|awesome|good|sounds good|got it|thanks|thank you|thank ya|so much|very much|again|appreciate (?:it|you)|will do|bye"
+const THANKS = all("(?:(?:yes|yeah|yep|ok|okay|k|alright|cool|great|perfect|awesome|good|sounds good|got it|thanks|gracias|muchas gracias|thank you|thank ya|so much|very much|again|appreciate (?:it|you)|will do|bye"
   + "|see (?:you|ya)(?: (?:then|soon|there|later|today|tomorrow|[a-z]+day))?|(?:you )?have a (?:great|good|nice|blessed) (?:day|evening|night|one|weekend)|you too|all|both|and|sir|maam|riley)(?: |$))+");
 export const isThanks = (t) => wordCount(bare(t)) <= 12 && THANKS.test(bare(t));
 
@@ -161,7 +161,7 @@ export const isCorrection = (t) => /\b(?:put|gave|entered|typed|wrote|left)\b.*\
   && !/\bgave me\b/.test(t);
 
 const CONTACT_WORDS = "(?:contact|contacted|request|requested|reach out|reached out|ask|asked|sign up|signed up|fill|filled|text|texted|call|called|message|messaged)";
-const WRONG_NUMBER = all(`(?:(?:sorry|hey|hi|i think|i am sorry|no|um|uh) )*(?:(?:(?:you|this) (?:have|got|is|reached) )?(?:the |a )?wrong (?:number|person|guy|house)(?: sorry| here)?`
+const WRONG_NUMBER = all(`(?:(?:lo siento|perdon|es|tiene|tienes|este es) )*(?:el )?numero equivocado|(?:(?:sorry|hey|hi|i think|i am sorry|no|um|uh) )*(?:(?:(?:you|this) (?:have|got|is|reached) )?(?:the |a )?wrong (?:number|person|guy|house)(?: sorry| here)?`
   + `|(?:this is )?not (?:me|mine|my request)|i (?:never|did not) ${CONTACT_WORDS}(?: (?:for|to|out|up))*(?: (?:you|this|anything|any of this|anybody|anyone|a roofer))*)`);
 export function isWrongNumber(t, firstName) {
   const s = bare(t);
@@ -228,8 +228,21 @@ const SOON = /\b(?:tonight|asap|as soon as possible|urgent|urgently|hurry|right 
 const CAME_IN = /\b(?:water|rain) (?:\w+ )?(?:came|come|got) (?:in|through|down|inside)\b/;
 const WORSE = /\bgetting (?:worse|bigger)\b|\bspreading\b|\b(?:now|still) (?:\w+ ){0,3}leaking\b/;
 
+// Spanish (R13). "No para de entrar agua" is water that won't stop, so only these forms of "no" calm it down.
+const SURE_SPANISH = [
+  /\b(?:agua|lluvia)(?: \w+){0,4} (?:entrando|entra|cayendo|cae|saliendo|sale|chorreando|metiendo|goteando|ahora|por todos lados|por todas partes)\b/, /\b(?:entra|entrando|entrar|cae|cayendo|sale|saliendo|metio|metiendo|goteando|chorreando|ahora)(?: \w+){0,4} agua\b/, /\bhay agua en (?:la|mi|el)\b/,
+  /\bgoter\w*(?: \w+){0,5} (?:ahora|mucho|fuerte|mucha|grande)\b/, /\b(?:ahora|mucho)(?: \w+){0,4} goter\w*\b/, /\bgotea(?:ndo)?(?: \w+){0,4} (?:ahora|mucho|techo|agua)\b/, /\b(?:techo|tejado|cielo raso)(?: \w+){0,4} (?:cayendo|cayo|cae|derrumb\w+|colaps\w+|hundi\w+|goteando)\b/, /\b(?:cayendo|cayo|cae|derrumb\w+|colaps\w+|hundi\w+)(?: \w+){0,3} (?:techo|tejado|cielo raso)\b/,
+  /\b(?:arbol|rama)(?: \w+){0,3} (?:cayo|encima|sobre|cayendo)\b/, /\b(?:cayo|callo)(?: \w+){0,2} (?:arbol|rama)\b/, /\binund\w+\b/, /\b(?:lloviendo|llueve)(?: \w+){0,2} (?:adentro|dentro|en mi casa|en la (?:casa|cocina|sala))\b/, /\b(?:hoyo|hueco|agujero)(?: \w+){0,3} (?:techo|tejado)\b/, /\bemergencia\b/, /\bincendio\b/,
+];
+const CALM_SPANISH = /\b(?:no es(?: \w+){0,2} emergencia|no (?:hay|esta|tengo|entra|cae|gotea)\b(?: \w+){0,3}|ya no\b(?: \w+){0,3}|(?:ano|mes|verano|invierno|semana) pasad[oa])/g;
+const spanishEmergency = (t) => {
+  const s = bare(t);
+  return SURE_SPANISH.some((rx) => rx.test(s)) && SURE_SPANISH.some((rx) => rx.test(s.replace(CALM_SPANISH, (m) => (/pasad/.test(m) ? "" : ",")))) && !/\bpasad[oa]\b(?!.*\bahora\b)/.test(s);
+};
+
 // "sure", "maybe" or null, from the customer's own words only.
 export function urgency(t) {
+  if (spanishEmergency(t)) return "sure";
   const said = t.replace(/[^a-z0-9.!?;,\n' ]+/g, " ").replace(HARMLESS, ",").replace(NOT_STOPPED, (_, what) => `leak will not stop ${what || ""}`);
   const kept = said.replace(NEGATED, ",").replace(STOPPED, ",");
   const told = (c) => STORY.test(c) && (!STILL_ON.test(c) || /\bwhat if\b/.test(c));
@@ -249,11 +262,62 @@ export function urgency(t) {
   return null;
 }
 
-// ---- R7 and R9: only the plain cases so far; the full rules are still to come.
+// ---- R7: a complaint about this business. It needs "you" or "your crew" doing the thing, or words
+// that only make sense said to the business ("give me my money back").
 
-export const isComplaint = (t) => /\b(?:you|your (?:crew|guys?|company|roofers?|men|people))\b(?: \w+){0,2} never (?:showed|came|called|finished)\b|\bmy money back\b|\b(?:want|need|give me) (?:a |my )?refund\b/.test(bare(t));
+const OURS = "\\b(?:you|your (?:crew|guys?|company|roofers?|men|man|people|team|workers?|office|boss|son|salesm[ae]n|estimator|rep|outfit|business|work|service|driver|truck))\\b(?! (?:the|think) )";
+const OTHERS = /\b(?:(?:last|old|other|previous|first|another|different|prior) (?:\w+ )?(?:roofers?|company|companies|guys?|crew|contractors?|one|people|owners?|place|outfit)|insurance|adjuster|landlord|tenants?|hoa|neighbou?rs?|someone else|somebody else|(?:a|the|this|some|three|two|three|several|[2-9]) (?:other )?(?:roofers?|company|companies|contractors?))\b/;
+const GAP = "(?: (?!(?:if|when|storm|wind|tree|rain|roofer|company|contractor|insurance|neighbou?rs?|he|she|they|it|i|we)\\b)[a-z0-9:]+){0,9}";
+const DID_WRONG = "(?:never (?:showed|shown|show|came|come|called|call|finished|fixed|got back|sent|answered|answer|returned|responded|did|even)|no (?:show|showed|call)|not (?:show|call|come|finish|answer|return|respond|fix|clean|do (?:the|your|my))\\b|ripped (?:me|us) off|ripping (?:me|us) off|(?:charged|billed) (?:me|us|my card) (?:twice|double|for|too)|overcharged"
+  + "|(?:ruined|damaged|destroyed|broke|scratched|cracked|trashed|messed up|tore up|botched|screwed up|screwed|scammed|cheated|stood up|robbed|ignored|ignoring) (?:my|our|me|us|the|it)|stood (?:me|us) up|lied|lying to|stole|left (?:a (?:big |huge )?mess|nails|trash|holes?|my|without)|(?:went|came|go|drove) to the wrong (?:house|address)|at the wrong (?:house|address)|the wrong (?:house|shingles|color)"
+  + "|(?:are|is|was|were)(?: (?:so|very|really|just|all|a|an|the|always|bunch|of|2|two|three|hours?|minutes|an hour))* (?:late|rude|scammers?|crooks?|thie(?:f|ves)|liars?|terrible|horrible|awful|useless|worthless|joke|ridiculous|worst|unprofessional|idiots?|morons?|assholes?|trash|garbage|pathetic|scam|incompetent|sorry excuse)|late(?: again)?$|suck|sucks|owe me|(?:fixed|repaired|patched|did|replaced|installed)(?: \\w+){1,7} (?:still leaks|still leaking|leaking again|leaks again|already leaking))";
+const COMPLAINTS = [
+  new RegExp(`${OURS}${GAP} ${DID_WRONG}\\b`), /\b(?:my|our) money back\b/, /\b(?:want|need|demand|give me|get|getting|owed) (?:a |my |our )?(?:full )?refund\b/, /\brefund (?:me|us|my)\b/,
+  /\b(?:charged|billed) (?:me|us|my card) (?:twice|double|two times)\b/, /\b(?:report|reporting|suing|sue) (?:you|your)\b/, /\b(?:take|taking) you to (?:\w+ )?court\b/, /\bhear(?:ing)? from my (?:lawyer|attorney)\b/, /\bmy (?:lawyer|attorney) (?:will|is going to|is calling|is contacting)\b/,
+  /\b(?:file|filing|make|have|got|lodge) (?:a |an )?(?:formal )?complaint\b/, /\b(?:want|like|need|calling|writing) to complain\b/, /\b(?:calling|contacting|going to|reporting (?:this |it )?to) the (?:bbb|better business bureau|attorney general|news)\b/,
+  /\b(?:terrible|awful|horrible|worst|bad|poor|lousy|crappy|shitty|sorry) (?:customer )?(?:service|company|experience|communication|business)\b/, /\b(?:this|that|it) is (?:just |so |completely |totally )?(?:ridiculous|unacceptable|bullshit|bs|a joke|a scam|a rip off)$/,
+  /\b(?:bad|1 star|one star|negative) review\b/, /\b(?:screw|fuck|fuk|f) you\b|\bgo to hell\b|\bkiss my ass\b/, /^(?:(?:it was |another |a |still |so ) ?)*no show$/, /\bi (?:am|was) (?:very |so |really |extremely )?(?:unhappy|dissatisfied|not happy|pissed|furious) with (?:you|your|the (?:work|job|service))\b/,
+];
+const NOBODY_CAME = /\b(?:nobody|no one|noone)(?: \w+){0,2} (?:came|come|showed|show|shown|called|call|returned|here)\b|\bstill nobody\b/;
+export function isComplaint(t) {
+  const s = bare(t);
+  if (/^(?:what|will|would|do|does|is|are|can|if|have|has) /.test(s) && isQuestion(t)) return false; // "do you charge for a no show?"
+  return !OTHERS.test(s) ? NOBODY_CAME.test(s) || COMPLAINTS.some((rx) => rx.test(s))
+    : COMPLAINTS[0].test(s) || /\b(?:report|reporting|suing|sue) you\b/.test(s);
+}
 
-export const wantsPerson = (t) => /\b(?:talk|speak|chat) (?:to|with) (?:a |an |the |some)?(?:one|person|human|someone|somebody|real|owner|manager|boss)\b|(?<!\bnot |will |i |you )\bcall me\b(?! (?:back )?(?:19|20)\d\d)|\bgive me a call\b|\bphone me\b|\breal person\b(?!\?)|\ba human\b|^please call$/.test(bare(t));
+// ---- R9: a person, a bot
+
+const SOMEONE_THERE = "(?:a |an |the |your |some ?)?(?:real |actual |live )?(?:one|body|person|human|human being|someone|somebody|owner|manager|boss|supervisor|office|roofer|representative|rep|people|guy|receptionist)";
+const PHONE_CALL = "(?:call|phone|ring|buzz|holler at)";
+// "Call me when you're on the way" and "my insurance will call me" don't ask for a call now.
+const NOT_NOW = "(?! (?:back )?(?:(?:before|if|ahead|on (?:the|your) way|once)\\b|when (?:you|they|he)(?: are)? (?:get here|get close|close|on|here|there|leave|leaving|coming)|(?:19|20)\\d\\d|crazy))";
+const WANTS_CALL = [
+  new RegExp(`\\b(?:talk|speak|chat) (?:to|with) (?!(?:the|my|an?) (?:insurance|adjuster|tenant|landlord))${SOMEONE_THERE}\\b`),
+  new RegExp(`(?<!\\b(?:not|never|will|would|did|i|you|they|he|she|who|to) )\\b${PHONE_CALL} (?:me|us|my (?:cell|phone|house|home|wife|husband|work|number|mom|dad|son|daughter))\\b${NOT_NOW}`),
+  new RegExp(`\\b(?:can|could|will|would|have|need|needs|want|wants|get|ask|tell|like|please) (?:for )?(?:you|someone|somebody|anyone|anybody|the owner|the office|him|her|your \\w+)(?: (?:please|just|to|needs to|there))* (?:call|phone|ring|contact|reach out to)(?: back)? ?(?:me|us|my|back|please|$)${NOT_NOW}`),
+  new RegExp(`\\b(?:give|gimme) (?:me |us |my \\w+ )?a (?:call|ring|holler|shout|buzz)\\b${NOT_NOW}`), new RegExp(`\\b(?:get|want|need|like|have|expecting|request|for) a (?:phone )?call(?: ?back)?\\b${NOT_NOW}`), /\bcall ?back (?:please|requested)\b|\b(?:return|returning) my call\b/,
+  /^(?:please |just |yes |ok )*(?:call|call back|callback|call please)$/, /^(?:(?:a |an |the |get me |give me |i want |i need |i would like |need |real |live |actual |please |can i get )*)(?:person|human|human being|operator|representative|manager|owner|supervisor|agent)(?: (?:please|now))*$/, /\breal person\b|\ba human\b/,
+  /\b(?:talk|speak) (?:on|over) the phone\b|\brather (?:talk|call|speak)\b/,
+];
+export const wantsPerson = (t) => WANTS_CALL.some((rx) => rx.test(bare(t)));
+
+const BOT = "(?:(?:ro)?bots?|chat ?bots?|auto ?bot|automated|automatic|ai|a i|computers?|machine|recording|real|real one|human|human being|(?:real |actual |live )(?:person|human|human being|people|guy)|a person)";
+const IS_BOT = new RegExp(`^(?:(?:hey|hi|hello|ok|wait|so|um|sorry|riley|lol) )*(?:(?:is|are|am) )?(?:this|you|i|it|that)(?: is| are)?(?: (?:just|even|really|actually|like|all|talking|texting|speaking|chatting|messaging|to|with|a|an|the|some|another|kind|of|or|not))* ${BOT}\\b(?: (?:or|a|an|the|just|is|this|not|bot|robot|person|human|real|live|actual|automated|response|message|text|thing|system|service|texting|talking|to|with|me|computer|machine|ai|what|lol|somebody|someone|here|there))*$`);
+export const asksIfBot = (t) => wordCount(bare(t)) <= 14 && IS_BOT.test(bare(t)) && !/^(?:i|it is|that is)\b/.test(bare(t));
+
+// ---- R13: Spanish
+
+const SPANISH = new Set(("hola gracias necesito necesita necesitamos tengo tiene gotera goteras goteando techo tejado agua ayuda emergencia espanol hablo hablan habla hablar ingles favor cuanto cuesta cuando puede pueden puedo quiero quiere quisiera manana hoy ahora llamar llame llamen llamame"
+  + " casa esta estan hay una mi por el los las del que para con donde como alguien arbol lluvia lloviendo tormenta entrando cayendo cayo roto rota danado arreglar reparar reparacion presupuesto estimado cotizacion precio trabajo trabajan buenos buenas dias tardes noches senor senora numero equivocado urgente mucho mucha muy porque pero nuevo cambiar visita cita venir").split(" "));
+// Words that English messages use too ("casa", "para", "hay in the barn") don't make a message Spanish by themselves.
+const ALSO_ENGLISH = new Set("casa hay mi por el los las para con que como una del visita hoy".split(" "));
+export function isSpanish(t) {
+  const said = bare(t).split(" ");
+  const spanish = new Set(said.filter((w) => SPANISH.has(w)));
+  const telling = [...spanish].filter((w) => !ALSO_ENGLISH.has(w)).length;
+  return spanish.size >= 2 && telling >= 1 && (telling >= 2 || said.filter((w) => SPANISH.has(w)).length * 2 >= said.length);
+}
 
 // ---- R2: picking an option from the menu
 
@@ -311,7 +375,7 @@ export const mentionsPick = (t) => LOOKS_PICKED.some((rx) => bare(t).search(rx) 
 
 // ---- questions (R10 decides what to answer)
 
-const QUESTION = /^(?:(?:hey|hi|hello|ok|so|and|also|well|but|quick question|just|please|thanks) )*(?:what|when|where|who|why|how|which|any chance|wondering|i was wondering|need to know|want to know|(?:do|does|did|can|could|would|will|should|is|are|am|was|were|have|has) (?:(?<!(?:have|has) )(?:someone|somebody|a|an|the)|i|you|your|we|it|this|that|these|those|there|my|our|he|she|they|any|anyone|anybody|one|all)\b)\b/;
+const QUESTION = /^(?:(?:hey|hi|hello|ok|so|and|also|well|but|quick question|just|please|thanks) )*(?:what|when|where|who|why|how|which|any chance|wondering|i was wondering|need to know|want to know|(?:do|does|did|can|could|would|will|should|is|are|am|was|were|have|has) (?:(?<!(?:have|has) )(?:someone|somebody|a|an|the)|i|you|your|we|it|this|that|these|those|there|my|our|he|she|they|any|anyone|anybody|one|all)\b)\b|\bhow (?:much|soon|long|many) (?:is|are|do|does|will|would|it|you|can|for)\b|\b(?:want|wants|need|needs|like) to know\b|\b(?:wondering|curious) (?:if|about|what|how|when)\b|\b(?:let me know|tell me) (?:if|how|what|when|about)\b/;
 export const isQuestion = (t) => t.trim().endsWith("?") || QUESTION.test(bare(t));
 
 // ---- R11: a visit is booked and they want something changed

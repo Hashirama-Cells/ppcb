@@ -1,25 +1,159 @@
-// Answers to customers' questions, using only what's in the business's own file.
-// Still the old word matching: the rules for questions (R10) are the next thing to write here.
+// Questions (R10): what a message asks, and the sentence in the business's own file that answers it.
+// A sentence is given only when the whole question is about that one thing. Every pattern here has
+// to match a question from start to end, so "are you licensed" is answered and "do I need a license
+// for a new roof" goes to the owner. When in doubt nothing is stated: the question is passed on.
+// Every text given to these functions has been through normalize().
+import { bare, isQuestion, isThanks, normalize } from "./reading.js";
+import { asksForTimes, asksForVisitTime, wantsOtherTimes } from "./timing.js";
 
-const RX = {
-  price: /\b(price|prices|pricing|cost|costs|how much|charge|charges|fee|fees|rates?|quote|estimate|free (estimate|inspection|quote)s?)\b/,
-  area: /\b(service area|areas? (do )?you (serve|cover)|do you (serve|cover|come|go|travel|work in|service)|come out to|how far)\b/,
-  hours: /\b(hours|are you open|open (on|today|tomorrow|saturdays?|sundays?|weekends?)|what time do you (open|close)|closed on|work (on )?weekends?)\b/,
-  services: /\b(do you (do|fix|repair|install|replace|offer|handle|work on|clean|inspect)|what (services|kind of work|do you do)|services do you)\b/,
-  contact: /\b(phone number|your number|number to call|how (do|can) i (call|reach))\b/,
+const all = (part) => new RegExp(`^(?:${part})$`);
+const words = (s) => s.split(" ").filter(Boolean);
+const setOf = (s) => new Set(words(s));
+
+// ---- the nine approved answers ("answers" in the business file)
+
+const YOU = "(?:you|your (?:company|crew|guys?|team|business|roofers?|men|people|workers|outfit))(?: (?:guys|all|folks|people|also|still|even|actually))*";
+const DO = `(?:(?:do|does|can|could|will|would|did) )?${YOU}`;
+const ARE = `(?:(?:are|is) )?${YOU}(?: (?:are|is))?`;
+const ROOF_JOB = "(?:your |the |my |a |any |all )?(?:work|repairs?|roofs?|new roofs?|roof replacements?|roof repairs?|jobs?|labor|it)";
+const LOOK = "(?:an? |the |your |my )?(?:free )?(?:roof |roofing )?(?:estimates?|quotes?|inspections?|bids?)";
+const INSURANCE = "(?:my |our |the |any |all |peoples )?(?:home ?owners? )?(?:insurance|home ?owners)(?: (?:claims?|company|companies|jobs?|work|adjusters?|people|stuff))?";
+
+const TOPICS = {
+  freeEstimates: [
+    `${DO} (?:do|give|offer|have|provide|get) (?:any )?free ${LOOK}`, `(?:are|is) ${LOOK} (?:really |all |always )?free`, `free ${LOOK}`,
+    `${DO} charge (?:anything |money |a fee |us |me )?(?:for|to (?:do|give|get)) ${LOOK}`, `${DO} charge (?:anything |a fee |me )?(?:to|for) (?:come|coming) (?:out|look|out and look|by|out to look)(?: at (?:it|my roof|the roof))?`,
+    `(?:does|will|would|is) (?:it|there) (?:cost|a (?:charge|fee|cost))(?: anything| money| me)? (?:for|to (?:get|have)) ${LOOK}`,
+  ],
+  licensedInsured: [
+    `${ARE} (?:a |an |all |fully |properly |both )*(?:licensed|insured)(?: (?:and|or) (?:fully )?(?:licensed|insured))?(?: (?:roofers?|contractors?|company|business|and all that))?`,
+    `${DO} (?:have|carry|got)(?: an?| any| your| ur)?(?: (?:license|insurance)| (?:license|insurance) (?:and|or) (?:license|insurance))`, "licensed(?: and)? insured", "licensed|insured",
+  ],
+  insurance: [
+    `${DO} (?:take|accept|do|handle|work with|deal with|help with|work on|help out with) ${INSURANCE}`, `${DO} (?:work|meet|deal)(?: with)? ${INSURANCE}`,
+    `${DO} (?:meet|meet with|work with|deal with) (?:the |my |our |an |any )?(?:insurance )?adjusters?`, `${DO} (?:work|help|deal) with (?:the |my )?(?:roof |hail |storm )?insurance claims?`, "take insurance",
+  ],
+  warranty: [
+    `${DO} (?:have|offer|give|provide|do|got) (?:a |any |some |your )?(?:kind of |sort of |type of )?(?:workmanship )?(?:warranty|warranties|guarantees?)(?: (?:on|for|with) ${ROOF_JOB})?`,
+    `what (?:is (?:your|the) |kind of |type of |sort of |kinda )?(?:a )?(?:warranty|warranties|guarantee)(?: (?:do|does|is) ${YOU}(?: (?:have|offer|give|provide))?)?(?: (?:on|for|like|with)(?: ${ROOF_JOB})?)?`,
+    "how long is (?:your|the) (?:warranty|guarantee)", `${DO} (?:guarantee|warranty|warrant|stand behind) your (?:work|repairs|roofs)`, `is (?:your|the) work (?:guaranteed|warrantied|warranted|under warranty)`,
+    "(?:is there|does it come with|does it have) (?:a |any )?(?:warranty|guarantee)", "warranty|warranties",
+  ],
+  materials: [
+    `what (?:(?:kind|type|brand|brands|sort|kinds|types)(?: of)? )?(?:roof |roofing )?(?:shingles?|materials?|brands?|products?) (?:do|does|will|would|are) ${YOU} (?:use|install|using|carry|put on|work with)`,
+    `what (?:kind|type|brand) (?:do|does) ${YOU} (?:use|install)`, `what (?:shingles?|materials) (?:is|are) (?:used|you using)`,
+  ],
+  financing: [
+    `${DO} (?:have|offer|do|provide|take|got|accept) (?:any |a )?(?:kind of )?(?:financing|finance|payment plans?|payments)(?: (?:options?|plans?|available))?(?: (?:on|for) ${ROOF_JOB})?`,
+    `${DO} finance(?: ${ROOF_JOB})?`, "is (?:there )?(?:any )?financing(?: available)?", `(?:can|could) (?:i|we) (?:finance|make payments on|get financing (?:on|for)) (?:a |the |my )?(?:it|this|new roof|roof|roof replacement)`,
+    "(?:can|could) (?:i|we) (?:make payments|do payments|get financing|finance)", "financing(?: available| options)?",
+  ],
+  officeAddress: [
+    `where (?:are |is )?${YOU}(?: (?:located|based|at|out of|located at|from))?`, "where is (?:your|the) (?:office|shop|store|location)(?: at| located)?", "what is (?:your|the) (?:office |shop |business )?address",
+    `${DO} have (?:an?|your own) (?:office|shop|storefront|location)(?: (?:i|we) can (?:visit|come to|come by))?`,
+  ],
+  emergencyTarping: [
+    `${DO} (?:do|offer|provide|have|handle) (?:any )?(?:emergency |temporary |roof )*(?:tarps?|tarping|tarp jobs|tarp services?)(?: (?:services?|work|roofs?))?`, `${DO} (?:tarp|put (?:a |up )?tarps? on|put up tarps) (?:a |the |my )?(?:roofs?|houses?)`, "emergency tarping",
+  ],
 };
-const IGNORE_WORDS = new Set(["about", "would", "could", "should", "there", "their", "which", "where", "these", "those", "think",
-  "please", "thanks", "hello", "still", "today", "tomorrow", "really", "something", "anything", "someone", "house", "home", "looking",
-  "wondering", "question", "price", "prices", "service", "services", "offer", "doing", "need", "needs"]);
+const TOPIC_RX = Object.entries(TOPICS).map(([topic, patterns]) => [topic, all(patterns.join("|"))]);
 
+// ---- hours, area, phone, the list of services
+
+const DAY = "(?:(?:on |this |the )?(?:mon|tues|wednes|thurs|fri|satur|sun)days?|on (?:the )?weekends?|(?:the )?weekends?|weekdays|today|now|right now|tomorrow)";
+const HOURS = all([
+  "what (?:are|is) (?:your|the) (?:business |office |normal |regular )?hours(?: like)?", `what hours (?:are|do|is) ${YOU}(?: (?:open|work|keep|there))?`, "(?:your |business |office )?hours", `what (?:time|day|days) (?:do|does|are) ${YOU} (?:open|close|work|open up|get off|get in|start|quit)(?: (?:at|up|until|${DAY}))*`,
+  `when (?:do|does|are) ${YOU} (?:open|close|closed|work)(?: (?:up|${DAY}))*`, `(?:what is the latest|how (?:late|early)) (?:do|are|can|will|would|does) ${YOU} (?:open|work|come|stay open|come out|start|run)(?: (?:until|${DAY}))*`,
+  `(?:what is )?the (?:latest|earliest) (?:time )?${YOU} (?:open|work|close|can come|will come|come)(?: out)?`, `what is the latest(?: time)?(?: ${YOU} (?:can|will) come(?: out)?)?`, `${ARE} (?:open|closed)(?: (?:until|${DAY}))*`, `${DO} (?:work|open|come out|do (?:jobs|work|visits|estimates))(?: ${DAY})+`,
+].join("|"));
+const AREA = all([
+  `what (?:areas?|towns?|cities|counties|parts?)(?: of (?:nc|north carolina|the county))? (?:do|does|are|is) ${YOU} (?:serve|service|cover|work in|go to|come to|in|work)`, "(?:what|where) is your (?:service )?area", "(?:your )?service area", `where (?:all )?(?:do|does) ${YOU} (?:work|go|serve|service|cover|travel)`,
+  `how far (?:out )?(?:do|does|will|can|would) ${YOU} (?:go|travel|come|drive|work)(?: out)?`, `${DO} (?:serve|service|cover|work in|come (?:out )?to) (?:my|this|our|the) (?:area|town|county|neighborhood)`, `${DO} (?:come|come out|get|go) (?:out )?(?:here|this way|out this way|this far)`,
+].join("|"));
+const PLACE = new RegExp(`^(?:(?:do|does|can|will|would|are|is) )?${YOU} (?:(?:ever |all the way |even )*(?:come|go|travel|drive|get|work|working|do work|do jobs|do roofs|located|based|go out|come out)(?: (?:all the way|out|over|up|down|as far))* (?:to|in|as|around|near|into)|serve|service|cover|in|near)((?: [a-z]+){1,4})$`);
+// "Do you work in the rain?" is not about a town.
+const NOT_A_PLACE = /^ (?:the|a|an|my|our|your|this|that|it|me|any|all|if|when|on|with|and|for|to|pairs?|teams?|crews?|mornings?|winter|summer|rain|snow|person|touch|business|there|stock|town)\b|\b(?:roofs?|gutters?|damage|claims?|costs?|fees?|warranty|leaks?|shingles?|homes?|houses?|trailers?|buildings?|weekends?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|morning|today|tomorrow|hours?)\b/;
+const CONTACT = all([
+  "what is (?:your|the|a good|the best|the office) (?:phone |office |telephone |cell |business )?number(?: (?:to call|to reach you|there))?", `what (?:number|phone number) (?:do|can|should) (?:i|we) (?:call|use)`, "(?:your |the )?(?:phone |office )?number(?: please| to call)?",
+  `(?:do ${YOU} have|is there|can i (?:get|have)) (?:a|your|the) (?:phone |office )?number(?: (?:i|we) can call| to call)?`, `how (?:do|can|would) (?:i|we) (?:call|reach|get (?:a )?hold of|get in touch with|contact) (?:you|someone|somebody|the office)(?: guys)?`, "can i (?:just )?call you",
+].join("|"));
+const SERVICES = all([
+  `what (?:all )?(?:(?:kind|kinds|type|types|sort) of )?(?:services?|work|jobs?|stuff|things|repairs|roofing) (?:do|does|can) ${YOU} (?:do|offer|provide|have|handle)`, `what (?:all )?(?:do|does|can) ${YOU} (?:do|offer|fix|work on)`, "what (?:are )?your services", "(?:your )?services",
+  `${DO} (?:do|offer|handle) (?:roofs?|roofing|roof work|roofing work)`, `${ARE} (?:a )?(?:roofers?|roofing company)`,
+].join("|"));
+
+// ---- which listed service a few words mean
+
+const SMALL = setOf("a an the my our your some any of on for in to it this that these those just and or me us i we all kind sort type job jobs work service services thing things please out up here there house home");
+const SAME = { fix: "repair", fixed: "repair", fixing: "repair", repairing: "repair", repaired: "repair", patch: "repair", patching: "repair", replace: "replacement", replacing: "replacement", replaced: "replacement", inspect: "inspection", inspecting: "inspection", check: "inspection", leaking: "leak", leaky: "leak", clean: "cleaning", install: "installation", installing: "installation", put: "installation", roofing: "roof", hvac: "ac", unclog: "clog" };
+const canon = (w) => SAME[w] || (/[^s]s$/.test(w) && w.length > 3 ? w.slice(0, -1) : w);
+const nameWords = (s) => words(bare(normalize(s.name))).map(canon);
+
+// Everyday words for the jobs roofers list. "tell" is the word that gives the job away, and every
+// other word has to be in "with": "a metal roof" or "a roof on a barn" is not a yes.
+const ROOFING_JOBS = [
+  { tell: "storm hail wind", with: "damage damaged roof shingle inspection", named: [/storm|hail/i] },
+  { tell: "commercial", with: "roof building property", named: [/commercial/i] },
+  { tell: "inspection", with: "roof", named: [/^(?!.*(?:storm|hail)).*(?:inspection|check)/i] },
+  { tell: "new replacement reroof tear", with: "roof whole full complete entire old off installation", named: [/replacement/i] },
+  { tell: "leak", with: "roof repair small stop bad ceiling", named: [/leak/i, /repair/i] },
+  { tell: "repair shingle flashing", with: "roof replacement missing few couple loose small minor", named: [/roof repair/i, /repair/i] },
+].map((j) => ({ ...j, tell: setOf(j.tell), with: setOf(j.with) }));
+
+// The listed service these words name, and nothing else. Undefined when any word is left over.
+function serviceFor(text, business) {
+  const said = words(text).filter((w) => !SMALL.has(w)).map(canon).filter((w) => !SMALL.has(w));
+  if (!said.length || said.every((w) => w === "roof")) return undefined;
+  const byName = business.services.filter((s) => said.every((w) => nameWords(s).includes(w)));
+  if (byName.length) return byName.sort((a, b) => a.name.length - b.name.length)[0];
+  if (business.niche !== "roofing") return undefined;
+  for (const job of ROOFING_JOBS) {
+    if (!said.some((w) => job.tell.has(w)) || !said.every((w) => job.tell.has(w) || job.with.has(w))) continue;
+    for (const rx of job.named) {
+      const service = business.services.find((s) => rx.test(s.name));
+      if (service) return service;
+    }
+  }
+  return undefined;
+}
+
+const DOES_JOB = new RegExp(`^(?:do|does|can|could|will|would) ${YOU} (?:please )?(?:come (?:out )?(?:and )?|help (?:me )?(?:with )?)?(do|does|fix|repair|install|replace|offer|handle|work on|provide|inspect|patch|check|put on|put|clean|unclog|reroof|stop)\\b(.*)$`);
+const PLAIN_VERB = setOf("do does offer handle provide");
+function serviceAnswer(piece, business) {
+  const m = DOES_JOB.exec(piece);
+  if (!m) return null;
+  const verb = m[1] === "work on" || PLAIN_VERB.has(m[1]) ? "" : m[1];
+  const parts = m[2].split(/ (?:and|or) /);
+  let found = parts.map((p) => serviceFor(`${verb} ${p}`, business));
+  if (found.includes(undefined)) found = [serviceFor(`${verb} ${m[2]}`, business)];
+  if (found.includes(undefined)) return null;
+  return { fact: `Yes, we do ${listWords([...new Set(found.map((s) => lowerFirst(s.name)))])}.`, exact: true };
+}
+
+// ---- prices: only for the one service named, or the one on their request when none is
+
+const ASKS_PRICE = /\bhow much\b|\b(?:what|whats)\b.*\b(?:cost|costs|charge|price|prices|pricing|rates?|run)\b|^(?:(?:do|does|can|could) (?:you|i|we) (?:have|get|give me) )?(?:a |the |your |any )?(?:rough |ballpark )?(?:price|cost|pricing|prices|quote)\b/;
+const PRICE_WORDS = setOf("how much what is are was be does do would will it this that cost costs price prices pricing charge charges run rate rates for of on to get have having give can could you your the a an my me us i we usually typically normally about roughly around average ballpark rough going so approximately need like quote quotes estimate estimates if want wanted looking at done all if please");
+const VISIT_WORDS = setOf("come out look visit");
+function priceAnswer(piece, business, lead) {
+  if (!ASKS_PRICE.test(piece)) return null;
+  const left = words(piece).filter((w) => !PRICE_WORDS.has(w));
+  const isVisit = left.length ? left.every((w) => VISIT_WORDS.has(w)) : /\b(?:for|is|get|would) (?:an? |the |your )?(?:estimate|quote)\b/.test(piece);
+  if (isVisit) return topicAnswer("freeEstimates", business, { asked: true });
+  const wanted = left.length ? serviceFor(left.join(" "), business) : business.services.find((s) => s.name === lead.service);
+  return wanted ? { fact: `Pricing: ${wanted.name}: ${wanted.price}.`, exact: true } : null;
+}
+
+// ---- the sentences
+
+const listWords = (items) => (items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`);
+const lowerFirst = (s) => (/^[A-Z][A-Z]/.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1)); // "AC repair" stays
 const fmtTime = (hhmm) => { const [h, m] = hhmm.split(":").map(Number); return `${((h + 11) % 12) + 1}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`; };
-const listWords = (items) => items.length <= 1 ? items.join("") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
 
 function hoursLine(b) {
-  const order = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"];
   const label = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
   const groups = [];
-  for (const d of order) {
+  for (const d of Object.keys(label)) {
     const h = b.hours?.[d];
     const key = h ? h.join("-") : null;
     const last = groups.at(-1);
@@ -33,25 +167,104 @@ function hoursLine(b) {
   return parts.length ? `Our hours are ${parts.join(", ")}.` : `Call ${b.phone} for our hours.`;
 }
 
-// The sentences that answer a message (already through normalize()). Empty when nothing on file fits.
-export function answers(text, b) {
-  const out = [];
-  const serviceWords = new Set(b.services.flatMap((s) => s.name.toLowerCase().match(/[a-z]{4,}/g) || []));
-  const mentioned = b.services.filter((s) => (s.name.toLowerCase().match(/[a-z]{5,}/g) || [])
-    .some((w) => !["roof", "repair", "replacement"].includes(w) && text.includes(w.slice(0, 6))));
-  if (RX.price.test(text)) {
-    const list = (mentioned.length ? mentioned : b.services.slice(0, 4)).map((s) => `${s.name}: ${s.price}`);
-    out.push(`Pricing: ${list.join("; ")}.`);
-  }
-  const words = (text.match(/[a-z]{5,}/g) || []).filter((w) => !IGNORE_WORDS.has(w) && !serviceWords.has(w));
-  const facts = [...(b.faq || []), ...Object.values(b.answers || {}).filter(Boolean)];
-  const faqHits = facts.filter((f) => words.some((w) => f.toLowerCase().includes(w.length > 5 ? w.slice(0, 5) : w)));
-  // "Do you offer financing?" is about the FAQ fact, not a request for the services list.
-  if (RX.services.test(text) && !faqHits.length) out.push(`We do ${listWords(b.services.map((s) => s.name.toLowerCase()))}.`);
-  if (RX.area.test(text)) out.push(`We serve ${listWords(b.serviceArea)}.`);
-  if (RX.hours.test(text)) out.push(hoursLine(b));
-  if (RX.contact.test(text)) out.push(`You can reach us at ${b.phone}.`);
-  out.push(...faqHits.slice(0, 2));
-  return [...new Set(out)];
+// asked: the question was "how much" or "do you charge", so a leading "Yes," would say the opposite.
+function topicAnswer(topic, business, { asked = false } = {}) {
+  const sentence = business.answers?.[topic];
+  if (!sentence) return null;
+  const plain = sentence.replace(/^yes, /i, "");
+  return { fact: asked ? plain.charAt(0).toUpperCase() + plain.slice(1) : sentence };
 }
 
+// ---- towns
+
+const townsOf = (business) => business.serviceArea.map((area) => {
+  const name = area.replace(/ and (?:the )?surrounding areas?$/i, "");
+  return { name, plain: bare(normalize(name)).replace(/ s\b/g, "s") };
+});
+const areaLine = (business) => `We serve ${listWords(business.serviceArea)}.`;
+
+function placeAnswer(piece, business) {
+  const m = PLACE.exec(piece);
+  if (!m || NOT_A_PLACE.test(m[1])) return null;
+  const place = m[1].trim().replace(/ (?:nc|north carolina|area|too|at all)$/, "");
+  const known = place.split(/ (?:and|or) /).map((p) => townsOf(business).find((t) => t.plain === p));
+  if (known.every(Boolean)) return { fact: `Yes, we serve ${listWords(known.map((t) => t.name))}.`, exact: true };
+  return { fact: areaLine(business), unsure: true };
+}
+
+// ---- job seekers and sellers: nobody to visit
+
+const PITCH = new RegExp([
+  "\\b(?:are |is )?(?:you|your company)(?: guys| all)? (?:currently |still )?hiring\\b", "\\blooking for (?:some |any |roofing |a |full time |part time )*(?:work|jobs?|employment|position)(?: as\\b.*| with you.*)?$", "\\b(?:need|needing|hire|hiring) (?:any |some |more |extra )*(?:help|workers|hands|laborers|labor|roofers|subs|subcontractors|installers|crews)\\b",
+  "\\b(?:apply|application|applying) (?:for|to work)\\b", "\\bjob (?:openings?|application|opportunit\\w+)\\b", "\\b(?:any|have|open) positions?\\b", "\\bi am (?:a )?(?:roofer|sub|subcontractor)\\b.*\\b(?:work|crew|years|experience)\\b",
+  "\\b(?:get|bring|send|generate|give|sell|provide) (?:you|your (?:company|business)) (?:\\w+ ){0,3}(?:leads|customers|clients|jobs|traffic)\\b", "\\b(?:roofing|qualified|exclusive|more) leads\\b",
+  "\\bwe (?:do|build|make|offer|provide|design|sell|help) (?:\\w+ ){0,5}(?:for|with|to|other) (?:\\w+ )?(?:roofers|contractors|roofing companies|companies|businesses|your business)\\b", "\\b(?:seo|your google (?:ranking|listing|reviews)|web ?design|grow your (?:business|company)|your (?:website|web site) (?:could|is|needs|looks))\\b",
+].join("|"));
+export const isSalesPitch = (t) => PITCH.test(bare(t));
+
+// ---- reading the whole message
+
+// Words around a question that ask nothing themselves.
+const LEAD_IN = /^(?:(?:hey|hi|hello|ok|okay|so|and|also|well|but|plus|just|please|thanks|yes|yeah|no|sir|maam|good morning|good afternoon|good evening|morning|quick question|question|one more (?:question|thing)|i have a (?:quick )?question|by the way|btw|(?:i |we |i am |we are |my \w+ |was |just |is |he |she )*(?:wondering|curious|asking|(?:want|wants|need|needs|would like|wanted) to (?:know|ask|see))(?: (?:if|about|whether))?|(?:can|could|would|will) (?:you|someone|anyone) (?:please )?tell me(?: (?:if|about|whether))?|do you know(?: (?:if|whether))?|let me know(?: (?:if|whether))?|any chance(?: that)?|if) )+/;
+const TAIL = /(?: (?:please|thanks|thank you|too|as well|also|by the way|btw|at all|or not|or no|or what|right|ok|sir|maam|anyway|though|there|then|exactly|again|if so|if you do not mind me asking|if you do not mind))+$/;
+const HARMLESS = setOf("hey hi hello ok okay yes yeah no please thanks thank you sir maam just i we need want would like looking am are get a an the my our for free estimate estimates quote quotes roof here this is pat good morning afternoon evening curious wondering question quick have trying to of some prices price ballpark");
+const QUESTION_NEXT = / (?:and|but|so|also|or|plus)(?: also)? (?=(?:what|when|where|who|why|how|(?:do|does|can|could|will|would|are|is|have|has) (?:you|your|i|we|it|there|someone|the|my|this|that))\b)/;
+
+// "My roof is leaking do you do repairs": a question typed straight after a statement.
+const RUN_ON = / (?=(?:(?:do|does|can|could|will|would|are) you|how (?:much|soon|long)|(?:do|should|can|will) i|is there|what (?:is|are|do|does)|when (?:can|do|will|could))\b)/;
+const ALREADY_ASKING = /\b(?:what|when|where|who|why|how|which|if|whether|know|tell|see|wondering|curious|that|than|as|do|does|can|could|will|would|are|is)\b/;
+function splitRunOn(p) {
+  const m = RUN_ON.exec(p);
+  return m && !ALREADY_ASKING.test(p.slice(0, m.index).replace(/\b(?:is|are|will|can) (?=\w+)/g, "")) ? [p.slice(0, m.index), ...splitRunOn(p.slice(m.index + 1))] : [p];
+}
+const pieces = (t) => (t.replace(/\bst\. (?=[a-z])/g, "st ").replace(/\b(?:etc|vs|approx)\./g, " ").match(/[^.!?;,\n]+[?]?/g) || [])
+  .flatMap((p) => p.split(QUESTION_NEXT).map((s, i, list) => (i < list.length - 1 && p.endsWith("?") ? `${s}?` : s)))
+  .flatMap(splitRunOn).map((p) => p.trim()).filter((p) => bare(p));
+
+function answerPiece(piece, business, lead) {
+  if (words(bare(piece)).length > 18) return null; // a stored sentence is for a short question
+  const core = bare(piece).replace(LEAD_IN, "").replace(TAIL, "");
+  if (words(core).length > 12) return null;
+  for (const [topic, rx] of TOPIC_RX) {
+    if (rx.test(core)) return topicAnswer(topic, business, { asked: /\bcharge\b|\bcost\b/.test(core) }) || { unsure: true };
+  }
+  if (HOURS.test(core)) return { fact: hoursLine(business) };
+  if (AREA.test(core)) return { fact: areaLine(business) };
+  if (CONTACT.test(core)) return { fact: `You can reach us at ${business.phone}.` };
+  if (SERVICES.test(core)) return { fact: `We do ${listWords(business.services.map((s) => lowerFirst(s.name)))}.` };
+  // "...in Hope Mills" adds nothing when we go there; any other town is a condition we can't answer.
+  const local = townsOf(business).reduce((s, t) => s.replace(new RegExp(` (?:in|at|near|around|out in|over in) ${t.plain}(?: (?:nc|area))?$`), ""), core);
+  return serviceAnswer(local, business) || priceAnswer(local, business, lead) || placeAnswer(core, business);
+}
+
+// What a message asks:
+//   facts - sentences on file that answer it     unsure - something is asked that the file can't answer
+//   times - they want to know when we can come   rest   - what is left to read for a day or time
+//   statement - they also told us something worth keeping
+export function readQuestions(t, business, lead = {}) {
+  const facts = [];
+  const rest = [];
+  const told = [];
+  let unsure = false;
+  let times = false;
+  let exact = [];
+  const insured = /\binsur(?:ance|ed)\b/.test(t);
+  for (const raw of pieces(t).slice(0, 20)) {
+    // "I have insurance, do you work with them?"
+    const piece = insured ? raw.replace(/\b(work|deal) with (?:them|that|it)\b/, "$1 with insurance") : raw;
+    const answer = answerPiece(piece, business, lead);
+    if (answer) {
+      if (answer.exact) exact.push(answer.fact);
+      if (answer.fact) facts.push(answer.fact);
+      if (answer.unsure) unsure = true;
+    } else if (asksForTimes(piece)) times = true;
+    else if (!isQuestion(piece) || asksForVisitTime(piece) || wantsOtherTimes(piece)) {
+      rest.push(raw);
+      if (!isQuestion(piece) && !isThanks(piece) && !words(bare(piece)).every((w) => HARMLESS.has(w))) told.push(raw);
+    } else unsure = true;
+  }
+  // "It's a double wide. Do you do roof replacement?" A yes or a price could be wrong here.
+  if (told.length && exact.length) unsure = true;
+  else exact = [];
+  return { facts: [...new Set(facts)].filter((f) => !exact.includes(f)), unsure, times, rest: rest.join(", "), statement: told.length > 0 };
+}
