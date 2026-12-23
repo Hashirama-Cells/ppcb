@@ -85,7 +85,7 @@ A message can hold two things. "2 please. do you need me to be home?" books opti
   - a longer message that goes on to real content, or any other unclear stop: no unsubscribe, hand-off kind `person` with the reason "may want messages to stop", reply "I've passed that on to `<business>`. If you want no more messages, reply STOP." and no menu. This also covers any short message that says no to our texts in words the list above doesn't have.
 - A stop sent by text message covers every request made with that number, and later web forms with it are not texted until that phone writes again. A stop typed on the web covers only that request, because anyone can type someone else's number.
 - The stop check runs before the message-count cap and before long messages are cut (`src/leads.js`).
-- **After an unsubscribe** nothing is sent back, but the message is saved in the transcript. If it is a sure emergency, or the lead holds an upcoming visit, the owner still gets a hand-off event.
+- **After an unsubscribe** nothing is sent back, but the message is saved in the transcript. If it is a sure emergency, or the lead (or, on a live business, another request with the same number) holds an upcoming visit, the owner still gets a hand-off event.
 
 ## R4. Wrong number and "who is this"
 
@@ -124,6 +124,8 @@ Judge the customer's own words. Past and what-if stories are not live emergencie
 - No list of words covers every emergency. A message nothing could read (the "added to your request" and "added to the notes" replies) therefore always carries "If it's urgent, call `<phone>`."
 - "Not" cancels only what it sits beside. "No power and water is coming in" is sure. "Hasn't stopped leaking" is sure. "Not leaking now", "stopped leaking", "no water coming in" are calm or maybe.
 - A question about services ("do you do emergency tarping?") is a question (R10).
+- A house number is not a year: "water is pouring in at 2015 Oak Dr" is sure. A spill is calm only up to the next "and", "but" or "because".
+- Of a message longer than 4,000 characters, the first and last 2,000 are read for stops and emergencies.
 
 ## R7. Complaints
 
@@ -137,6 +139,9 @@ While the lead has an open hand-off of kind emergency, person, upset or reschedu
 - A follow-up that is not a clear stop, a pure pick or a yes: save it, reply "Thanks, I've passed that on too. If it's urgent, call `<phone>`." and no menu.
 - "I called and nobody answered", "still waiting", "hello?": the same reply, and the owner is told again (a new `lead.needs_human` event with the reason "still waiting").
 - "ok" or "thanks": a short "You're welcome." No menu, no "Which time works best?".
+- A clear request for a visit time ("can someone come tuesday") from someone without a visit gets times, and the owner is told.
+- After two days a new message is read as a new message. "Nobody called" is still passed on. The hand-off stays on the owner's list either way.
+- Each different thing the customer wrote is its own line on the owner's list, so "running late" never hides "cancel it". Only "still waiting" adds no line.
 
 ## R9. A person, a bot
 
@@ -152,7 +157,7 @@ While the lead has an open hand-off of kind emergency, person, upset or reschedu
 - "Do you do X?" → "Yes, we do `<service>`" only when X maps to a listed service and the question has no other condition (a town outside the service area, a deadline, a building type). Otherwise pass it on. "Can you do my roof by friday?" is about when the work is finished: pass it on, and never answer it with visit times alone. Financing for replacements is not an answer about repairs.
 - "Do you come to `<town>`?" → yes when the town is in the service area. Otherwise give the service area and pass it on.
 - Timing: "how soon", "when can someone come", "what's your availability", "earliest" → the menu (with the `howSoon` sentence when on file). "How long will it take", "when do I pay", "how late do yall work" are not availability questions.
-- A price is given only for the service named.
+- A price is given only for the service named. When the words fit several services, it is the one on their request; otherwise the question is passed on.
 - Job seekers and sellers ("are you hiring", "looking for work", "I can get you more leads") → pass on (kind `other`), no menu, never visit times.
 - A question never gets "Thanks, I've added that to your request."
 
@@ -165,6 +170,8 @@ The lead holds an upcoming visit.
   - a PO box, a rural route, "corner of X and Y";
   - or, right after the assistant asked for the address, a whole message of a house number (two to six digits) and one to four words, with no time, measure or verb words (minutes, hours, days, years, story, feet, inches, squares, late, early, am, pm, is, was, running, meant, need).
 - An address inside a question about someone else's address is not saved.
+- Days, times and ordinary words after the street are not part of the address: "415 Oak Dr tuesday works" is an address and a day.
+- A different address while the visit already has one does not move the visit. It is noted and passed on, and the reply says which address the visit is for. "Actually it's …", "I meant …" and "wrong address" do replace it, and so does the same address typed more fully.
 - **A change** → hand-off kind `reschedule`, reply that someone will call to sort it out, the visit stays booked meanwhile: meant, the other one, different time, wrong time, can't make it, can't come, won't be able, something came up, need to move/change/reschedule/cancel, push it back, running late, take me off the schedule, cancel my appointment, call it off, no need to come, found somebody, that day is no good, have to work, a funeral or doctor that day, running behind. A number sent after booking ("2", "actually 3") is a change request, never a second booking.
 - A question → R10, with no menu.
 - "thanks" or "ok" → a short see-you.

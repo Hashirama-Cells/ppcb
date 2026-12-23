@@ -73,9 +73,10 @@ function defaultLine({ wanted, used }, skipped) {
   return [bad("Default business", `"${wanted}" is not running. ${fix} Until then, links that name no business show "${used}", and older records are kept aside for "${wanted}".`)];
 }
 
-function businessLines(services, skipped) {
+function businessLines(services, skipped, warnings) {
   const broken = skipped.map(({ file, problems }) => bad(file, `Skipped, so this business is not running. ${problems.join(" ")}`));
-  return [...broken, ...[...services.values()].map(({ business: b }) => {
+  const check = warnings.map(({ file, problem }) => warn(file, problem));
+  return [...broken, ...check, ...[...services.values()].map(({ business: b }) => {
     const label = b.name;
     if (b.demo === true) return off(label, "Demo: labeled as a demo, never sends texts.");
     const problems = [];
@@ -85,7 +86,7 @@ function businessLines(services, skipped) {
   })];
 }
 
-export function createSetupChecker({ env = process.env, services, skipped = [], defaults = {}, dataFile, fetch: doFetch = fetch, makeAnthropic = () => new Anthropic(), cacheMs = 5 * 60 * 1000 }) {
+export function createSetupChecker({ env = process.env, services, skipped = [], warnings = [], defaults = {}, dataFile, fetch: doFetch = fetch, makeAnthropic = () => new Anthropic(), cacheMs = 5 * 60 * 1000 }) {
   let cached = null;
   return async ({ refresh = false } = {}) => {
     if (cached && !refresh && Date.now() - cached.at < cacheMs) return cached.result;
@@ -101,7 +102,7 @@ export function createSetupChecker({ env = process.env, services, skipped = [], 
         sms,
         url ? ok("Public address", url) : off("Public address", "Not online yet (or set PUBLIC_URL)."),
       ],
-      businesses: businessLines(services, skipped),
+      businesses: businessLines(services, skipped, warnings),
     };
     cached = { at: Date.now(), result };
     return result;

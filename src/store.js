@@ -65,7 +65,7 @@ export class Store {
       updateLead: (id, patch) => (this.getLeadFor(businessId, id) ? store.updateLead(id, patch) : null),
       getLead: (id) => this.getLeadFor(businessId, id),
 
-      createLead({ name, phone, email, address, service, message, source, smsConsent }) {
+      createLead({ name, phone, email, address, service, message, source, smsConsent, demo = false }) {
         const clip = (v, n) => String(v || "").trim().slice(0, n);
         const lead = {
           id: crypto.randomUUID(),
@@ -79,6 +79,7 @@ export class Store {
           source: clip(source, 60) || "web-form",
           smsConsent: smsConsent === true || smsConsent === "true" || smsConsent === "on",
           status: "new",
+          demo, // someone trying the assistant out, not a customer
           createdAt: new Date().toISOString(),
           firstResponseMs: null,
           transcript: [], // [{role: "lead"|"agent", text, at}]
@@ -87,6 +88,14 @@ export class Store {
         store.data.leads.push(lead);
         store.save();
         return lead;
+      },
+
+      // While a business is still a demo, everything it holds is a trial. Records saved before they
+      // carried a mark get one now, so they don't turn into customers when it goes live.
+      markTrials() {
+        const unmarked = [...store.data.leads, ...store.data.bookings].filter((r) => mine(r) && r.demo === undefined);
+        for (const r of unmarked) r.demo = true;
+        if (unmarked.length) store.save();
       },
 
       listLeads() {
@@ -99,7 +108,7 @@ export class Store {
         if (!demo && this.bookedSlots().has(slot)) {
           throw new Error(`Slot ${slot} is already booked`);
         }
-        const booking = { id: crypto.randomUUID(), businessId, leadId, slot, service, notes: notes || "", createdAt: at.toISOString(), ...(demo && { demo }) };
+        const booking = { id: crypto.randomUUID(), businessId, leadId, slot, service, notes: notes || "", createdAt: at.toISOString(), demo };
         store.data.bookings.push(booking);
         store.save();
         return booking;

@@ -232,3 +232,13 @@ test("every reply that promises a call or an answer gives the phone number", asy
     assert.equal(c.lead.status, "needs_human", text);
   }
 });
+
+test("a price is given for the service they mean, never for one that only shares a word", () => {
+  const hvac = { ...roofer, niche: "hvac", services: [{ name: "AC repair", price: "from $89" }, { name: "Furnace repair", price: "from $120" }] };
+  const facts = (text, service, business = hvac) => readQuestions(text, business, { service }).facts.join(" ");
+  assert.match(facts("how much is the repair", "Furnace repair"), /Furnace repair: from \$120/);
+  assert.match(facts("how much is ac repair", "Furnace repair"), /AC repair: from \$89/);
+  assert.equal(facts("how much is the repair", ""), "");
+  const cleaner = { ...roofer, niche: "cleaning", services: [{ name: "Deep cleaning", price: "$300" }, { name: "Standard home cleaning", price: "$150" }] };
+  assert.match(facts("how much for a cleaning", "Standard home cleaning", cleaner), /Standard home cleaning: \$150/);
+});

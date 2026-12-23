@@ -17,6 +17,7 @@ export const DEFAULT_LIMITS = {
 const LATE_KEPT = 20; // messages saved after an unsubscribe or past the message cap
 // One person tries a demo many times, and a demo never texts anyone.
 const DEMO_LIMITS = { leadsPerDay: 500 };
+const READ_CHARS = 2000; // of a very long message, this much of each end is read for stops and emergencies
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export class LeadService {
@@ -32,9 +33,14 @@ export class LeadService {
     this.limits = { ...DEFAULT_LIMITS, ...(business.demo === true && DEMO_LIMITS), ...(business.limits || {}) };
   }
 
+  // This business's customers. People who tried it out while it was a demo aren't.
+  #leads() {
+    return this.store.listLeads().filter((l) => countsHere(this.business, l));
+  }
+
   #recentLeads() {
     const since = Date.now() - DAY_MS;
-    return this.store.listLeads().filter((l) => Date.parse(l.createdAt) >= since);
+    return this.#leads().filter((l) => Date.parse(l.createdAt) >= since);
   }
 
   // Texts are counted apart from forms, so forms typed with someone's number can't use up that person's own texts.
@@ -57,7 +63,7 @@ export class LeadService {
     if (this.#textLead(lead.phoneE164)?.status === "opted_out") return "this number texted STOP, so only a person may contact them";
     // Anyone can type a stranger's number, so forms cause one text a day at most.
     const since = Date.now() - DAY_MS;
-    if (this.store.listLeads().some((l) => l !== lead && l.phoneE164 === lead.phoneE164 && Date.parse(l.texted?.at) >= since)) {
+    if (this.#leads().some((l) => l !== lead && l.phoneE164 === lead.phoneE164 && Date.parse(l.texted?.at) >= since)) {
       return "a form with this number was already answered by text today";
     }
     return null;
@@ -65,7 +71,7 @@ export class LeadService {
 
   // Leads started by a text. Only code sets phoneProven: a form can claim any "source".
   #textLead(phoneE164) {
-    return this.store.listLeads().find((l) => l.phoneProven && l.phoneE164 === phoneE164) || null;
+    return this.#leads().find((l) => l.phoneProven && l.phoneE164 === phoneE164) || null;
   }
 
   ctx(lead, events) {
@@ -95,10 +101,15 @@ export class LeadService {
   async #deliver(lead, reply) {
     if (!reply || !this.canText(lead)) return;
     // What the phone was shown, for when it texts back (see #startTextLead).
-    if (!lead.phoneProven) this.store.updateLead(lead.id, { texted: { at: new Date().toISOString(), text: reply, slots: [...(lead.offeredSlots || [])], message: lead.message, address: lead.address, history: lead.apiMessages.length } });
+    const isForm = !lead.phoneProven;
+    if (isForm) this.store.updateLead(lead.id, { texted: { at: new Date().toISOString(), text: reply, slots: [...(lead.offeredSlots || [])], message: lead.message, address: lead.address, history: lead.apiMessages.length } });
     const result = await this.sms({ to: lead.phoneE164, from: this.business.smsNumber, body: reply })
       .catch((err) => ({ sent: false, reason: describeError(err) }));
-    if (!result.sent) console.error(`reply to lead ${lead.id} not texted: ${result.reason}`);
+    if (result.sent) return;
+    console.error(`reply to lead ${lead.id} not texted: ${result.reason}`);
+    if (isForm) this.store.updateLead(lead.id, { texted: null }); // so the next form may be texted
+    // They heard nothing, so a person has to reach out. Someone who said stop needs no more from us.
+    if (lead.status !== "opted_out") await this.#needsYou(lead, "undelivered", `our text to them could not be sent (${result.reason})`);
   }
 
   #holdsVisit(lead) {
@@ -131,7 +142,8 @@ export class LeadService {
     const about = `wrote after unsubscribing: "${text.slice(0, 140)}"`;
     const tell = (kind, reason) => (tooMany && openHandoffs(lead, kind).length ? null : this.#needsYou(lead, kind, reason));
     if (this.#urgency(text) === "sure") await tell("emergency", about);
-    else if (this.#holdsVisit(lead) && !isThanks(normalize(text)) && !this.#isStop(lead, text)) await tell("reschedule", `has a visit booked and ${about}`);
+    // By text the visit may belong to the form this phone filled in, or to an earlier request.
+    else if ((this.#holdsVisit(lead) || visitElsewhere(this.ctx(lead, []))) && !isThanks(normalize(text)) && !this.#isStop(lead, text)) await tell("reschedule", `has a visit booked and ${about}`);
   }
 
   // They already hold a visit from an earlier request, so this one goes to the owner instead of booking
@@ -173,7 +185,7 @@ export class LeadService {
   }
 
   #newLead(fields) {
-    const lead = this.store.createLead(fields);
+    const lead = this.store.createLead({ ...fields, demo: this.business.demo === true });
     return this.store.updateLead(lead.id, { phoneE164: normalizePhone(lead.phone) });
   }
 
@@ -199,12 +211,12 @@ export class LeadService {
   // A message typed on the web. A conversation held by text can't be continued, or read, from here.
   async message(leadId, text) {
     const lead = this.store.getLead(leadId);
-    if (!lead || lead.phoneProven) throw new NotFoundError("lead not found");
+    if (!lead || lead.phoneProven || !countsHere(this.business, lead)) throw new NotFoundError("lead not found");
     return this.#receive(lead, text, false);
   }
 
   async #receive(lead, text, byText) {
-    const full = String(text || "").trim();
+    const full = ends(text);
     const clean = full.slice(0, this.limits.textChars);
     if (!clean) throw new ValidationError("text is required");
     const before = lead.messageCount ?? lead.transcript.filter((t) => t.role === "lead").length;
@@ -239,9 +251,19 @@ export class LeadService {
   }
 
   #stopAll(phoneE164) {
-    for (const l of this.store.listLeads().filter((x) => x.phoneE164 === phoneE164 && x.status !== "opted_out")) {
+    for (const l of this.#leads().filter((x) => x.phoneE164 === phoneE164 && x.status !== "opted_out")) {
       this.store.updateLead(l.id, { status: "opted_out", statusReason: "asked to stop", pendingSlot: null });
     }
+  }
+
+  // The form a text answers: the newest one with this number, unless an earlier one that day is the one
+  // whose times were texted. Sending the form twice, or a stranger typing the number, changes nothing.
+  #formFor(phoneE164) {
+    const forms = this.#leads().filter((l) => l.phoneE164 === phoneE164 && !l.phoneProven);
+    const newest = forms[0] || null;
+    if (!newest || newest.texted) return newest;
+    const since = Date.parse(newest.createdAt) - DAY_MS;
+    return forms.find((l) => l.status !== "opted_out" && Date.parse(l.texted?.at) >= since) || newest;
   }
 
   // The conversation a text belongs to, or null to start a new one. It is never one that was started on
@@ -280,17 +302,20 @@ export class LeadService {
   async inboundSms({ from, body }) {
     const phoneE164 = normalizePhone(from);
     if (!phoneE164) throw new ValidationError("invalid From number");
-    const form = this.store.listLeads().find((l) => l.phoneE164 === phoneE164 && !l.phoneProven) || null;
+    const text = ends(body);
+    const form = this.#formFor(phoneE164);
     let lead = this.#conversationFor(phoneE164, form);
     const started = Date.now();
     const isNew = !lead;
     if (isNew) {
-      this.#checkIntake(phoneE164, { byText: true });
+      // The cap is for strangers on a busy day. It never drops the answer to our own text, a stop or an emergency.
+      const mustRead = form || this.#isStop({ id: null, phoneE164 }, text) || this.#urgency(text) === "sure";
+      if (!mustRead) this.#checkIntake(phoneE164, { byText: true });
       lead = this.#startTextLead(from, body, form);
       if (!lead.continues) await this.#emit({ type: "lead.created", lead: { id: lead.id, name: lead.name, phone: lead.phone, service: "" } });
     }
     // Read before the reply, which may close the prompt or book the visit that "cancel" was about.
-    const stop = this.#isStop(lead, String(body || ""));
+    const stop = this.#isStop(lead, text);
     const result = await this.#receive(lead, body, true);
     // A text proves whose number it is, so STOP covers every request made with it.
     if (stop) this.#stopAll(phoneE164);
@@ -314,7 +339,7 @@ export class LeadService {
 
   // The leads as the dashboard shows them.
   leadList() {
-    const leads = this.store.listLeads();
+    const leads = this.#leads();
     const visits = new Set(this.#visits().map((b) => b.leadId));
     const byText = new Set(leads.map((l) => l.continues).filter(Boolean));
     return leads.map(({ apiMessages, ...l }) => ({
@@ -326,7 +351,7 @@ export class LeadService {
   }
 
   stats() {
-    const leads = this.store.listLeads();
+    const leads = this.#leads();
     const times = leads.map((l) => l.firstResponseMs).filter((n) => typeof n === "number");
     // Counted from the visits, not the status: a booked customer who asks a question still has a visit.
     // A form and the texts that continue it are one customer.
@@ -342,6 +367,13 @@ export class LeadService {
       avgFirstResponseMs: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null,
     };
   }
+}
+
+// A long message without its middle. The checks for stops and emergencies compare words far apart, so
+// their cost grows much faster than the text; a stop stands at one end, as a sentence of its own.
+function ends(text) {
+  const all = String(text || "").trim();
+  return all.length <= 2 * READ_CHARS ? all : `${all.slice(0, READ_CHARS)}\n${all.slice(-READ_CHARS)}`;
 }
 
 export class ValidationError extends Error { status = 400; }

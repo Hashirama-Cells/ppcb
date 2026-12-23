@@ -37,7 +37,7 @@ ANTHROPIC_API_KEY=sk-ant-... npm start
 npm run new-client -- --name "Peak Roofing" --niche roofing --phone "(555) 010-3300" --city Boulder --timezone America/Denver
 ```
 
-- **Niches:** `plumbing`, `hvac`, `roofing`, `cleaning`.
+- **Niches:** `plumbing`, `hvac`, `roofing`, `cleaning`. Files made before `niche` existed still run; the setup checklist shows a warning and the line to add.
 - **Time zones:** `America/New_York`, `America/Chicago`, `America/Denver`, `America/Los_Angeles`.
 
 This creates `config/businesses/peak-roofing.json` and prints the demo link (`/demo.html?b=peak-roofing`). Before you show it to anyone:
@@ -46,7 +46,7 @@ This creates `config/businesses/peak-roofing.json` and prints the demo link (`/d
 2. Fill in `"answers"` with sentences the owner approves, such as `"financing": "We offer financing."`. Leave one as `""` and the assistant passes that question on to the owner. **The assistant only states facts from this file.**
 3. Restart LeadBot. Once it's online, commit and push the file, and Render redeploys automatically.
 
-New businesses start with `"demo": true`. Their demo page says clearly that it's a demo not run by them, and it never sends real texts. When they become a paying client, change it to `"demo": false` and also fill in:
+New businesses start with `"demo": true`. Their demo page says clearly that it's a demo not run by them, and it never sends real texts. When they become a paying client (their trial leads and visits then stop counting), change it to `"demo": false` and also fill in:
 - `"smsNumber"`: the Twilio number that texts their leads (see section 4).
 - `"ownerPhone"`: the owner's mobile. They get a text for every booking and every lead that needs them. Without texting set up there are no alerts: check the dashboard.
 
@@ -84,6 +84,7 @@ How LeadBot behaves once SMS is on:
 - **Form leads are only texted if they ticked the consent box.** The demo form has the standard wording; copy it onto the client's real form. Leads without consent are marked "needs human" and the owner is alerted to call them.
 - **Anyone who texts the number first counts as opted in.** They get a reply and become a lead.
 - **A form's first answer is texted; what follows is answered where it was written.** Someone who answers that text carries on by text, with the times it gave.
+- **If a text can't be sent, the owner is told** to contact that person instead.
 - **"STOP" opts the person out.** Twilio also blocks texts to them at the carrier level.
 - Incoming texts are checked against Twilio's signature, so nobody can fake them. If you use a custom domain, set `PUBLIC_URL` to it; on Render the address is detected automatically.
 
@@ -93,7 +94,7 @@ How LeadBot behaves once SMS is on:
 
 | Risk | Protection |
 |---|---|
-| Someone floods the form to run up your AI bill | 5 new leads and 40 messages per visitor per 10 minutes (one IPv6 household counts as one visitor); 100 new leads per business per day; 30 messages per customer, then the owner takes over. Demos allow more (20 leads, 200 messages, 500 leads a day), because one person tries them many times |
+| Someone floods the form to run up your AI bill | 5 new leads and 40 messages per visitor per 10 minutes (one IPv6 household counts as one visitor); 100 new leads per business per day (answers to your own texts, stops and emergencies always get through); 30 messages per customer, then the owner takes over. Demos allow more (20 leads, 200 messages, 500 leads a day), because one person tries them many times |
 | Someone enters a stranger's number to harass them | Anyone can tick the consent box for someone else, so forms cause at most one text per number per day, and messages typed on the web are never texted. A number that texted STOP gets nothing more until that phone writes again. The greeting repeats a name only if it is a plain name, never a link. At most 3 leads per phone number per day (demos don't count) |
 | "SMS pumping" fraud with expensive foreign numbers | Only US/Canada (+1) numbers are texted unless you set `SMS_ALLOWED_COUNTRY_CODES` |
 | Fake incoming texts | Every incoming text must carry Twilio's signature; none are accepted until `TWILIO_AUTH_TOKEN` is set |

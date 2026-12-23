@@ -307,7 +307,7 @@ const HARMLESS = /\b(?:flood|leak\w*|water\w*|rain) (?:rd|road|st|street|ln|lane
 // Things that come off a ceiling or spill without the roof leaking, and phones "flooded" with calls.
 const INDOORS = [
   /\b(?:paint|popcorn|texture|dust|spiders?|bugs?)(?: (?:chips|dust|is|are|keeps?|just|still|and|bits|flakes|pieces|starting to))* (?:falling|fall|fell|coming|came|peeling|flaking|dropping)(?: (?:off|from|out of|down|on|the|my|our|of))*(?: (?:ceilings?|walls?|roof))?\b/g,
-  /\bspil(?:led|t)\b[^.!?;,]*/g, /\bknocked over (?:(?:the|his|her|my|a|our) )?(?:\w+ )?(?:bucket|bowl|cup|glass|pitcher|cooler|tank|drink)\b[^.!?;,]*/g,
+  /\bspil(?:led|t)\b(?:(?! (?:and|but|because|cause|so|now|then|while|when|since|from)\b)[^.!?;,])*/g, /\bknocked over (?:(?:the|his|her|my|a|our) )?(?:\w+ )?(?:bucket|bowl|cup|glass|pitcher|cooler|tank|drink)\b(?:(?! (?:and|but|because|cause|so|now|then|while|when|since|from)\b)[^.!?;,])*/g,
   /\b(?:phones?|inbox|email|mail ?box|voicemail|calendar|schedule)(?: \w+){0,3} flood(?:ed|ing)\b/g,
 ];
 // A roofer doesn't fix these. For a plumber they are the job.
@@ -317,7 +317,8 @@ const NOT_STOPPED = /\bnot (?:yet |even |really )?(?:stopped|stopping|quit)(?: (
 const THING = "(?:emergency|emergencies|urgent|leaking|leaks?|leaked|water|dripping|sagging|flooding|flooded|raining|holes?|trees?|coming in|pouring|bad|rush|hurry|damage|falling|bulging|(?:on )?fire|smoke|sparks)";
 const NEGATED = new RegExp(`\\b(?:not|no|never|without|nothing)(?: (?:see|have|had|got|any|a|an|the|real|really|currently|actively|actually|even|that|this|much|is|it|think|been|getting|any more|big|active|having|considered|call|call it|in)){0,5} ${THING}(?: (?:coming|leaking|dripping|getting|running|pouring))?(?: (?:in|through|from|anymore|now|right now)\\b)?`, "g");
 const STOPPED = /\b(?:stopped|quit|done|finished) (?:leaking|dripping|raining|coming in|pouring|flooding)(?: right now| now)?/g;
-const STORY = /\bwhat if\b|\bin case\b|\bif (?:it|the|a|my|there|we)\b|\blast (?:year|month|summer|winter|spring|fall|time)\b|\b(?:years?|yrs?|months?) (?:ago|back)\b|\bused to\b|\bneighbou?r'?s?\b(?!.*\b(?:my|our) (?:house|home|roof|porch)\b)|\b(?:was|were) (?:\w+ )?(?:leaking|coming|dripping|pouring|running|flooding|sagging|flooded)\b|\bwhile back\b|\b(?:19|20)\d\d\b/;
+// A year counts only where one is meant: "2015 Oak Dr" is where the water is coming in.
+const STORY = /\bwhat if\b|\bin case\b|\bif (?:it|the|a|my|there|we)\b|\blast (?:year|month|summer|winter|spring|fall|time)\b|\b(?:years?|yrs?|months?) (?:ago|back)\b|\bused to\b|\bneighbou?r'?s?\b(?!.*\b(?:my|our) (?:house|home|roof|porch)\b)|\b(?:was|were) (?:\w+ )?(?:leaking|coming|dripping|pouring|running|flooding|sagging|flooded)\b|\bwhile back\b|\b(?:in|since|from|of|around|during|before|after|until|year|built|storm|hurricane \w+|(?:jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\w*|spring|summer|fall|winter) (?:19|20)\d\d\b(?!(?: [\w.'-]+){1,5} (?:st|street|rd|road|dr|drive|ave|avenue|ln|lane|ct|court|cir|circle|blvd|hwy|highway|way|pl|place|trl|trail|pkwy|loop|ter|terrace)\b)|(?<!\b(?:at|is|address|house|number) )\b(?:19|20)\d\d$/;
 const STILL_ON = /\b(?:still|now)\b/;
 // "Is that an emergency or can it wait?"
 const ASKS_IF_URGENT = /(^|[.!?;,\n]\s*|\b(?:but|and|so|hey|ok) )((?:is|would) (?:this|that|it)|(?:would|do|should|could) (?:you|i|we)(?: \w+){0,2} (?:this|that|it))((?: \w+){0,4}) emergency\b/g;
@@ -581,9 +582,19 @@ const ADDRESS = [
   /\bcorner of\s+(?:[\w.'-]+\s+){1,4}?(?:and|&)\s+[\w.'-]+(?:\s+(?:st|rd|dr|ave|ln|hwy|blvd|road|street|drive|lane)\b)?/i,
 ];
 const LOOSE = new RegExp(`^\\s*(?:it'?s\\s+|its\\s+)?(\\d{2,6}(?:\\s+${NAME}){1,4})\\s*[.!]*\\s*$`, "i");
-const TOWN = new RegExp(`^(?:[\\s,.]+(?:in\\s+)?(?!(?:${NOT_A_NAME}|i|we|you|yall|but|so|with|thats?|there|theres|can|when|how|do|if|look|use|gate|call|side|back|front|near|by|behind|says?|said|has|had|have|which|where|who|got|just|because|bring|park|ring|knock|watch|beware|dog|need|leave|see|come|tell|have|go|turn|thanks|thank|please|ok|yes)\\b)[a-z][a-z.'-]{1,20}(?![\\w']))`, "i");
+// Words that follow an address without being part of it. "415 Oak Dr tuesday works" is a street and a day.
+const NOT_A_TOWN = "(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|sat(?:ur)?|sun)(?:days?)?|today|tonight|tonite|tomorrow|tmrw|tomorow|tommorow|mornings?|afternoons?|evenings?|noon|weekends?|weekdays?|any ?time|any|every|next|this|that|these|early|earliest|asap|soon|now|right|around|about|while|after|before|since|until|till|by|if|as|also|and|then|still|just|both|all|every|each|he|she|they|them|him|her|his|our|your|their|should|could|might|may be|must|does|did|do|am|been|be|being|lets?|let's|think|want|wants|like|prefer|use|used|make|sure|works?|working|fine|great|perfect|better|available|free|home|house|property|rental|roof(?:ing)?|roofs|leak(?:s|ing|ed|y)?|drip(?:s|ping)?|water|rain|ceilings?|walls?|shingles|damaged?|storm|hail|wind|missing|repairs?|replace(?:d|ment)?|fix(?:ed)?|inspection|estimate|quote|visit|appointment|book|schedule|cancel|reschedule|stop|text|email|phone|cell|number|name|my|me|us|mine|brick|blue|yellow|two|one|three|(?:white|red|green|brown|gr[ea]y|tan)\\s+(?:house|home|brick|door|one|roof|trailer|truck|siding|shutters))";
+const TOWN = new RegExp(`^(?:[\\s,.]+(?:in\\s+)?(?!(?:${NOT_A_NAME}|${NOT_A_TOWN}|i|we|you|yall|but|so|with|thats?|there|theres|can|when|how|do|if|look|use|gate|call|side|back|front|near|by|behind|says?|said|has|had|have|which|where|who|got|just|because|bring|park|ring|knock|watch|beware|dog|need|leave|see|come|tell|have|go|turn|thanks|thank|please|ok|yes)\\b)[a-z][a-z.'-]{1,20}(?![\\w']))`, "i");
 const ZIP = /^[\s,]+\d{5}(?:-\d{4})?\b/;
 const SOMEONE_ELSES = /\byou (?:did|worked|roofed|fixed)\b|\blike the (?:one|house|roof|job)\b|\b(?:did|have) you (?:do|work|fix|roof|done)\b|\bwho did\b|\byour (?:office|shop|address)\b|\boffice\b|\bnext door\b|\bneighbou?rs?\b/;
+
+// The same place, perhaps with more or less of it typed: house number and first word agree.
+export function sameAddress(a, b) {
+  const key = (x) => normalize(x).replace(/[^a-z0-9 ]+/g, " ").replace(/\b(?:n|s|e|w|north|south|east|west|old)\b/g, " ").trim().split(/\s+/).slice(0, /^\s*\d/.test(x) ? 2 : 4).join(" ");
+  return key(a) === key(b);
+}
+// "Actually it's 14 Pine St": this one instead of the one before, not as well.
+export const replacesAddress = (t) => isCorrection(t) || /\b(?:actually|i meant|i mean|oops|typo|wrong|correction|correct address|not \d{1,6})\b/.test(bare(t)) && !/\b(?:also|too|as well|another|rental|other (?:house|property|place))\b/.test(bare(t));
 
 // {address, rest}: the address as typed, and the message without it. Null when there is none.
 // asked: the assistant has just asked for it, so "519 Cliffdale" is enough.

@@ -4,16 +4,18 @@
 // rulebook's order (R1). How a message is read is in reading.js, days and times in timing.js,
 // answers in answers.js. Clear stops never get here: leads.js handles them for every assistant.
 import { formatSlot } from "./scheduling.js";
-import { countsHere, runTool, flagNeedsYou, isActiveBooking, openHandoffs, openSlots, upcomingBookingFor } from "./tools.js";
+import { STILL_WAITING, countsHere, runTool, flagNeedsYou, isActiveBooking, openHandoffs, openSlots, upcomingBookingFor } from "./tools.js";
 import { besidesPick, isSalesPitch, readQuestions } from "./answers.js";
 import { chooseSlot, copiedFromMenu, wantsEarlier, wantsOtherTimes } from "./timing.js";
 import {
   normalize, bare, tapback, isYes, isNo, isThanks, isUnclearStop, isContactPreference, isCorrection, isWrongNumber, asksWho, asksIfBot, isClearNo,
-  agreesTo, questionsTime, refusedPick, urgency, urgentAdvice, isComplaint, wantsPerson, isSpanish, sentences, readPick, mentionsPick, isQuestion, isFlexible, wantsChange, cancelsVisit, findAddress,
+  agreesTo, questionsTime, refusedPick, urgency, urgentAdvice, isComplaint, wantsPerson, isSpanish, sentences, readPick, mentionsPick, isQuestion, isFlexible, replacesAddress, sameAddress, wantsChange, cancelsVisit, findAddress,
 } from "./reading.js";
 
 const FORM = "[Form submission]";
 const FOLLOW_UP_KINDS = ["emergency", "person", "upset", "reschedule"];
+const ON_HOLD_MS = 2 * 24 * 60 * 60 * 1000; // how long "they'll call you" keeps the assistant from offering times
+const ASKS_VISIT = /\b(?:come|coming|stop by|swing by|send (?:someone|somebody)|book|schedule|appointment|visit|openings?|available|look at|check out|get (?:me|us) (?:in|on)|put me down)\b/;
 const GREETING = /^(?:(?:hey|hi|hello|good|morning|afternoon|evening|there|you|all|hola|buenos dias|buenas tardes) ?)+$/;
 const HAS_QUESTION = /^(?:(?:hey|hi|hello|ok|well|yes|so) )*(?:(?:i |we )?(?:have|got) (?:a |some |another |one more )?(?:quick |few )?questions?|(?:can|could|may) i ask (?:you )?(?:a (?:quick )?question|something)|quick question)(?: (?:please|for you|first|real quick))*$/;
 const WAITING = /\b(?:waiting|nobody|no one|no answer|not (?:called|heard)|has not|hello|it is been|did not (?:call|answer))\b/;
@@ -49,7 +51,9 @@ export class ScriptedAgent {
 
     // An address is kept wherever it turns up. What else they said is then read on its own.
     const found = findAddress(raw, { asked: Boolean(visit) && !visit.address && /\baddress\b/i.test(lastReply) });
-    if (found) this.#saveAddress(ctx, visit, found.address);
+    // A second address while a visit is booked somewhere else: the crew keeps going where it was sent.
+    const second = found && visit?.address && !sameAddress(visit.address, found.address) && !replacesAddress(normalize(raw));
+    if (found && !second) this.#saveAddress(ctx, visit, found.address);
     if (found && !visit) leadIn.push("Thanks, got your address!");
     let said = found ? found.rest : raw;
     let t = normalize(said);
@@ -59,6 +63,12 @@ export class ScriptedAgent {
       pass("emergency", "possible emergency");
       if (isSpanish(t)) leadIn.push(`Eso suena urgente. Llame ahora al ${business.phone}. /`);
       return say(`That sounds urgent${firstName(lead) ? `, ${firstName(lead)}` : ""}. ${urgentAdvice(normalize(raw), business)} I've also flagged this as urgent for ${business.name}`.replace(/\.$/, "") + ".");
+    }
+
+    if (second) {
+      this.#keep(ctx, visit, raw);
+      pass("reschedule", `gave a second address, the visit is still for ${visit.address}`);
+      return say(`Thanks, I've passed that on to ${business.name.replace(/\.$/, "")}. Your visit on ${formatSlot(visit.slot)} is still for ${visit.address}. If it's urgent, call ${business.phone}.`);
     }
 
     if (pending) {
@@ -109,8 +119,13 @@ export class ScriptedAgent {
     // Someone at the business already has to call them: keep passing things on.
     const pick = !found && !isForm ? readPick(t, lead.offeredSlots?.length || 0) : null;
     const picking = pick && !visit;
-    const waitingOn = openHandoffs(lead).find((h) => !h.note && FOLLOW_UP_KINDS.includes(h.kind));
-    if (waitingOn && !isForm && !(picking && pick.pure)) return this.#followUp(ctx, waitingOn, t, pass, say);
+    const promised = openHandoffs(lead).filter((h) => !h.note && FOLLOW_UP_KINDS.includes(h.kind));
+    // It stays on the owner's list, but after two days a new message is read as a new message.
+    const waitingOn = promised.find((h) => ctx.now() - Date.parse(h.at) < ON_HOLD_MS) || (WAITING.test(t) && !GREETING.test(bare(t)) ? promised[0] : undefined);
+    if (waitingOn && !isForm && this.#asksForTime(ctx, visit, t, lastReply)) {
+      pass(waitingOn.kind, "asked for a visit time");
+      if (waitingOn.kind === "emergency") leadIn.push(business.emergencyNote);
+    } else if (waitingOn && !isForm && !(picking && pick.pure)) return this.#followUp(ctx, waitingOn, t, pass, say);
 
     if (isSpanish(t) && !isYes(t) && !isNo(t) && !isClearNo(t) && !isThanks(t)) {
       const change = visit && /\b(?:cancelar|cambiar|no puedo|otr[oa] (?:hora|dia))\b/.test(t);
@@ -229,12 +244,20 @@ export class ScriptedAgent {
       : `Good question. I'll have ${person} get back to you on that. You can also call ${business.phone}.`];
   }
 
+  // A clear request for a visit time gets times, even while someone still has to call them.
+  #asksForTime(ctx, visit, t, lastReply) {
+    const { lead, business } = ctx;
+    if (visit || WAITING.test(t) || wantsPerson(t) || isComplaint(t) || isSpanish(t) || cancelsVisit(t)) return false;
+    if (!ASKS_VISIT.test(t) && !/We have openings|Reply YES/.test(lastReply)) return false;
+    return Boolean(chooseSlot(readQuestions(t, business, lead).rest, { offered: lead.offeredSlots, business, open: openSlots(ctx), now: ctx.now() }));
+  }
+
   // R8: the owner is told again, and the customer isn't sent back to the menu.
   #followUp(ctx, handoff, t, pass, say) {
     if (isYes(t) || isThanks(t)) return say("You're welcome.");
     if (isComplaint(t)) pass("upset", "unhappy customer");
     else if (isQuestion(t) && !WAITING.test(t)) pass("question", "customer asked");
-    else pass(handoff.kind, WAITING.test(t) ? "still waiting" : "added");
+    else pass(handoff.kind, WAITING.test(t) ? STILL_WAITING : "added");
     if (isSpanish(t)) return say(`Gracias, ya les avisé también. Si es urgente, llame al ${ctx.business.phone}. / Thanks, I've passed that on too. If it's urgent, call ${ctx.business.phone}.`);
     return say(`Thanks, I've passed that on too. If it's urgent, call ${ctx.business.phone}.`);
   }

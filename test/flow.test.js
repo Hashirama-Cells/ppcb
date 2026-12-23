@@ -149,3 +149,16 @@ test("if Claude fails, the customer still gets a scripted reply", async () => {
   const r2 = await service.message(lead.id, "1");
   assert.match(r2.reply, /You're booked/);
 });
+
+test("the backup's open question is gone once the AI has answered in between", async () => {
+  let down = true;
+  const create = async () => { if (down) throw new Error("529 overloaded"); return { stop_reason: "end_turn", content: [{ type: "text", text: "Is the leak in the kitchen?" }] }; };
+  const { service, store } = setup(new FallbackAgent(new ClaudeAgent({ client: { beta: { messages: { create } } } })));
+  const { lead } = await service.intake({ name: "Kim", phone: "555", service: "Leak repair" });
+  assert.match((await service.message(lead.id, "tuesday at 10")).reply, /Reply YES to confirm/);
+  down = false;
+  await service.message(lead.id, "what do you need to know");
+  down = true;
+  await service.message(lead.id, "yes");
+  assert.equal(store.listBookings().length, 0);
+});

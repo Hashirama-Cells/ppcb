@@ -163,7 +163,10 @@ export class FallbackAgent {
     const { lead, store } = ctx;
     const saved = lead.apiMessages.length;
     try {
-      return await this.primary.respond(ctx, userText);
+      const reply = await this.primary.respond(ctx, userText);
+      // The backup's open question and menu are history now: a later "yes" answers something else.
+      if (lead.pendingSlot || lead.offeredSlots?.length) store.updateLead(lead.id, { pendingSlot: null, offeredSlots: [] });
+      return reply;
     } catch (err) {
       console.error(`[agent] AI reply failed for lead ${lead.id}, sending scripted reply instead: ${describeError(err)}`);
       lead.apiMessages.length = saved; // keep the Claude history valid for next time

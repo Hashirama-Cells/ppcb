@@ -100,6 +100,16 @@ export function validateBusiness(b) {
   return problems;
 }
 
+// Told from the name and services. When they don't say, it is one that claims no roofing work and
+// takes a leaking appliance seriously.
+function guessNiche({ name, services }) {
+  const about = [name, ...(Array.isArray(services) ? services.map((s) => s?.name) : [])].join(" ");
+  if (/roof|shingle/i.test(about)) return "roofing";
+  if (/plumb|drain|toilet|water heater/i.test(about)) return "plumbing";
+  if (/hvac|heating|cooling|furnace|\bac\b/i.test(about)) return "hvac";
+  return /clean/i.test(about) ? "cleaning" : "plumbing";
+}
+
 const FILE_NAME = /^[a-z0-9-]+\.json$/;
 
 // Reads one file. Returns {business} or {problems}; never throws.
@@ -110,8 +120,14 @@ function readBusinessFile(file) {
   }
   try {
     const business = loadBusiness(file);
+    // Files made before "niche" existed still run, and the checklist asks for it.
+    let warning;
+    if (business.niche === undefined) {
+      business.niche = guessNiche(business);
+      warning = `"niche" is missing, so this was read as ${business.niche}. Add "niche": "${business.niche}" to the file, or one of: ${NICHES.join(", ")}.`;
+    }
     const problems = validateBusiness(business);
-    return problems.length ? { problems } : { business };
+    return problems.length ? { problems } : { business, warning };
   } catch (err) {
     if (err instanceof SyntaxError) return { problems: ["The file is not valid JSON. Look for a missing comma, quote or bracket."] };
     return { problems: [err.code ? `The file could not be read (${err.code}).` : err.message] };
@@ -120,7 +136,8 @@ function readBusinessFile(file) {
 
 // Every business on this server: config/businesses/<slug>.json, or one file via BUSINESS_CONFIG.
 // A bad file is skipped so it can't take the others down. The returned Map lists what was
-// skipped as businesses.skipped: [{file, problems}].
+// skipped as businesses.skipped: [{file, problems}], and files that run but need a look as
+// businesses.warnings: [{file, problem}].
 export function loadBusinesses({ dir = businessesDir(), file = process.env.BUSINESS_CONFIG } = {}) {
   if (!file && !fs.existsSync(dir)) throw new ConfigError(`The business folder ${dir} does not exist. Check BUSINESSES_DIR.`);
   const files = file
@@ -128,8 +145,10 @@ export function loadBusinesses({ dir = businessesDir(), file = process.env.BUSIN
     : fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => path.join(dir, f));
   const businesses = new Map();
   businesses.skipped = [];
+  businesses.warnings = [];
   for (const f of files) {
-    const { business, problems } = readBusinessFile(f);
+    const { business, problems, warning } = readBusinessFile(f);
+    if (warning && business) businesses.warnings.push({ file: path.basename(f), problem: warning });
     if (business) businesses.set(business.id, business);
     else businesses.skipped.push({ file: path.basename(f), problems });
   }

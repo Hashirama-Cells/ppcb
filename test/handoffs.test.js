@@ -5,7 +5,7 @@ import path from "node:path";
 import { Store } from "../src/store.js";
 import { ClaudeAgent, ScriptedAgent } from "../src/agent.js";
 import { LeadService } from "../src/leads.js";
-import { flagNeedsYou, runTool } from "../src/tools.js";
+import { flagNeedsYou, openHandoffs, runTool } from "../src/tools.js";
 import { loadBusiness, ROOT } from "../src/config.js";
 
 const business = loadBusiness(path.join(ROOT, "config", "businesses", "sample-roofing.json"));
@@ -18,9 +18,9 @@ function context() {
 }
 const list = (lead) => lead.handoffs.map((h) => `${h.kind}: ${h.reason}`);
 
-async function chat(agent = new ScriptedAgent(), limits) {
+async function chat(agent = new ScriptedAgent(), limits, clock = now) {
   const events = [];
-  const service = new LeadService({ store: new Store(null).forBusiness(business.id), business: { ...business, limits }, agent, now, smsEnabled: false, notify: async (e) => { events.push(e); } });
+  const service = new LeadService({ store: new Store(null).forBusiness(business.id), business: { ...business, limits }, agent, now: clock, smsEnabled: false, notify: async (e) => { events.push(e); } });
   const { lead } = await service.intake({ name: "Pat Jones", phone: "9105550123", service: "Roof repair" });
   return { service, lead, events, say: async (text) => (await service.message(lead.id, text)).reply };
 }
@@ -115,4 +115,35 @@ test("booked counts customers who hold a visit, whatever their status says", asy
   assert.deepEqual([c.service.stats().booked, c.service.stats().bookingRate], [1, 1]);
   c.service.store.updateBooking(c.service.store.listBookings()[0].id, { cancelledAt: "2026-11-09T16:00:00Z" });
   assert.equal(c.service.stats().booked, 0);
+});
+
+test("a cancellation after an earlier change is on the owner's list too", async () => {
+  const { service, lead, say } = await chat();
+  await say("1");
+  await say("running late");
+  await say("actually cancel it, we found someone");
+  const waiting = service.leadList().find((l) => l.id === lead.id).waitingFor;
+  assert.equal(waiting.length, 2);
+  assert.match(waiting[1], /cancel it/);
+});
+
+test("a full list drops other things before a cancellation", () => {
+  const ctx = context();
+  flagNeedsYou(ctx, "emergency", "water");
+  flagNeedsYou(ctx, "reschedule", "cancel it");
+  for (let i = 0; i < 20; i++) flagNeedsYou(ctx, "person", `call me ${i}`);
+  for (let i = 0; i < 20; i++) flagNeedsYou(ctx, "emergency", `more water ${i}`);
+  assert.deepEqual([ctx.lead.handoffs.length, list(ctx.lead)[0]], [10, "emergency: water"]);
+});
+
+test("a promised call holds the conversation for two days, then new messages are read as new", async () => {
+  let now = new Date("2026-11-09T15:00:00Z");
+  const { service, lead } = await chat(undefined, undefined, () => now);
+  const say = async (text) => (await service.message(lead.id, text)).reply;
+  await say("call me");
+  assert.match(await say("the shed too"), /passed that on too/);
+  now = new Date("2026-11-12T15:00:00Z");
+  assert.match(await say("i need a quote for my shed"), /We have openings/);
+  assert.match(await say("nobody ever called me"), /passed that on too|sorry about that/);
+  assert.ok(openHandoffs(lead, "person").length, "still on the owner's list");
 });

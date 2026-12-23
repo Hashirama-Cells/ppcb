@@ -255,6 +255,7 @@ export function createServer({ services, defaultId, env = process.env, limits = 
 export function buildServices({ businesses, store, agent, notify = webhookNotify, sms, smsEnabled, now }) {
   const services = new Map();
   for (const business of businesses.values()) {
+    if (business.demo === true) store.forBusiness(business.id).markTrials();
     services.set(business.id, new LeadService({ store: store.forBusiness(business.id), business, agent, notify, sms, smsEnabled, now }));
   }
   return services;
@@ -267,11 +268,12 @@ function start() {
   const dataFile = process.env.DATA_FILE || path.join(ROOT, "data", "db.json");
   const store = new Store(dataFile, { defaultBusinessId: legacyId });
   const services = buildServices({ businesses, store, agent: createAgent() });
-  const setup = createSetupChecker({ services, skipped: businesses.skipped, dataFile, defaults: { wanted: legacyId, used: defaultId } });
+  const setup = createSetupChecker({ services, skipped: businesses.skipped, warnings: businesses.warnings, dataFile, defaults: { wanted: legacyId, used: defaultId } });
   const port = Number(process.env.PORT || 3000);
   createServer({ services, defaultId, setup }).listen(port, () => {
     console.log(`LeadBot on http://localhost:${port}  (agent: ${detectMode()}, SMS: ${twilioConfigured() ? "on" : "off"})`);
     for (const b of businesses.values()) console.log(`  ${b.name}: /demo.html?b=${b.id}`);
+    for (const { file, problem } of businesses.warnings) console.error(`  CHECK ${file}: ${problem}`);
     for (const { file, problems } of businesses.skipped) console.error(`  SKIPPED ${file}: ${problems.join(" ")}`);
   });
 }

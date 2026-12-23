@@ -103,10 +103,16 @@ const ROOFING_JOBS = [
 ].map((j) => ({ ...j, tell: setOf(j.tell), with: setOf(j.with) }));
 
 // The listed service these words name, and nothing else. Undefined when any word is left over.
-function serviceFor(text, business) {
+// lead: given when only one will do (a price). Then words that fit several mean the one on their
+// request, and otherwise none.
+function serviceFor(text, business, lead = null) {
   const said = words(text).filter((w) => !SMALL.has(w)).map(canon).filter((w) => !SMALL.has(w));
   if (!said.length || said.every((w) => w === "roof")) return undefined;
   const byName = business.services.filter((s) => said.every((w) => nameWords(s).includes(w)));
+  if (lead && byName.length > 1) {
+    const exact = byName.filter((s) => nameWords(s).every((w) => said.includes(w)));
+    return exact.length === 1 ? exact[0] : byName.find((s) => s.name === lead.service);
+  }
   if (byName.length) return byName.sort((a, b) => a.name.length - b.name.length)[0];
   if (business.niche !== "roofing") return undefined;
   for (const job of ROOFING_JOBS) {
@@ -142,7 +148,7 @@ function priceAnswer(piece, business, lead) {
   if (!ASKS_PRICE.test(piece)) return null;
   const left = words(piece).filter((w) => !PRICE_WORDS.has(w));
   if (left.length && left.every((w) => VISIT_WORDS.has(w))) return topicAnswer("freeEstimates", business, { asked: true });
-  const wanted = left.length ? serviceFor(left.join(" "), business) : business.services.find((s) => s.name === lead.service);
+  const wanted = left.length ? serviceFor(left.join(" "), business, lead) : business.services.find((s) => s.name === lead.service);
   return wanted ? { fact: `Pricing: ${wanted.name}: ${wanted.price}.`, exact: true } : null;
 }
 

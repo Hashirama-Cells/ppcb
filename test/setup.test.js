@@ -89,3 +89,9 @@ test("a default business that isn't running shows as a red line naming the file"
   assert.match(byLabel(await check([], { wanted: "typo", used: "demo-co" }), "Default business").detail, /no typo\.json\. Check DEFAULT_BUSINESS/);
   assert.equal(byLabel(await check([], { wanted: "demo-co", used: "demo-co" }), "Default business"), undefined);
 });
+
+test("a business file that runs but needs a look shows as a warning", async () => {
+  const warnings = [{ file: "old.json", problem: '"niche" is missing.' }];
+  const r = await withMode("scripted", () => createSetupChecker({ env: {}, services, warnings, dataFile: tmp() })());
+  assert.deepEqual([r.businesses[0].label, r.businesses[0].status], ["old.json", "warn"]);
+});

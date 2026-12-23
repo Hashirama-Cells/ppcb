@@ -105,3 +105,17 @@ test("createClientConfig validates input", () => {
   assert.deepEqual(fs.readdirSync(dir), []);
   assert.throws(() => createClientConfig({ ...ok, phone: "" }, { businessesDir: dir }), /--phone/);
 });
+
+test("a file from before niches still runs, with a line saying what to add", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "leadbot-"));
+  const { config } = createClientConfig({ name: "Good Co", niche: "roofing", phone: "(555) 010-3300", city: "Boulder" }, { businessesDir: dir });
+  const { niche, ...old } = config;
+  const write = (id, value) => fs.writeFileSync(path.join(dir, `${id}.json`), JSON.stringify(value));
+  write("old-roofer", old);
+  write("old-other", { ...old, name: "Handy Co", services: [{ name: "Odd jobs", price: "ask" }] });
+  const loaded = loadBusinesses({ dir });
+  assert.deepEqual(loaded.skipped, []);
+  assert.deepEqual([loaded.get("old-roofer").niche, loaded.get("old-other").niche], ["roofing", "plumbing"]);
+  assert.deepEqual(loaded.warnings.map((w) => w.file), ["old-other.json", "old-roofer.json"]);
+  assert.match(loaded.warnings[1].problem, /Add "niche": "roofing"/);
+});

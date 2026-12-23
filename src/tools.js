@@ -4,7 +4,10 @@ import { availableSlots, formatSlot, localParts } from "./scheduling.js";
 
 export const HANDOFF_KINDS = ["emergency", "person", "upset", "question", "reschedule", "no_times", "long", "undelivered", "ai_declined", "other"];
 const MAX_HANDOFFS = 10;
-const KEPT_APART = ["question", "other"]; // each different one is its own line for the owner
+// Each different one is its own line for the owner: these quote what the customer wrote, and
+// "running late" must not hide the "actually cancel it" that came after.
+const KEPT_APART = ["question", "other", "person", "upset", "reschedule", "emergency"];
+export const STILL_WAITING = "still waiting"; // a nudge about an open hand-off adds nothing new to the list
 
 // A lead's hand-offs that nobody has dealt with yet.
 export const openHandoffs = (lead, kind) =>
@@ -13,8 +16,8 @@ export const openHandoffs = (lead, kind) =>
 // A visit that hasn't been called off.
 export const isActiveBooking = (b) => !b.cancelledAt && b.status !== "cancelled";
 
-// Visits booked while a business was a demo were people trying it out. They stop counting once it is live.
-export const countsHere = (business, booking) => business.demo === true || !booking.demo;
+// Leads and visits made while a business was a demo were people trying it out. They stop counting once it is live.
+export const countsHere = (business, record) => business.demo === true || !record.demo;
 
 // Does someone at the business still have to do something for this lead? Asked of the hand-offs, not
 // the status: a customer who books after "please call me" is still waiting for that call.
@@ -65,18 +68,20 @@ export function openSlots({ store, business, now }, limit = 200) {
 }
 
 // Every hand-off to the owner goes through here: it is kept on the lead, and the owner is told.
-// Repeating an open one tells him again without listing it twice. Questions and passed-on
-// messages are the exception: each different one gets its own line, so a second is never lost.
+// Saying the same again tells him again without listing it twice. Anything new the customer
+// wrote gets its own line, so a second request is never lost.
 // note: something the owner should know ("text, don't call") that doesn't put the conversation on hold.
 export function flagNeedsYou(ctx, kind, reason, { note = false } = {}) {
   const { store, lead, events } = ctx;
   if (!HANDOFF_KINDS.includes(kind)) throw new Error(`unknown hand-off kind "${kind}"`);
   const handoffs = [...(lead.handoffs || [])];
-  const repeat = openHandoffs(lead, kind).some((h) => (!KEPT_APART.includes(kind) && !note && !h.note) || h.reason === reason);
+  const repeat = openHandoffs(lead, kind).some((h) => ((!KEPT_APART.includes(kind) || reason.startsWith(STILL_WAITING)) && !note && !h.note) || h.reason === reason);
   if (!repeat) handoffs.push({ at: ctx.now().toISOString(), kind, reason, ...(note && { note }) });
   while (handoffs.length > MAX_HANDOFFS) {
-    // Make room with something handled, then a note, then an old question or message; an open emergency stays.
-    const first = [(h) => h.handledAt, (h) => h.note, (h) => KEPT_APART.includes(h.kind), (h) => h.kind !== "emergency", () => true]
+    // Make room with something handled, then a note, then an old question or message, and changes
+    // to a visit after those. The first open emergency stays.
+    const emergency = handoffs.find((h) => h.kind === "emergency" && !h.handledAt);
+    const first = [(h) => h.handledAt, (h) => h.note, (h) => ["question", "other"].includes(h.kind), (h) => !["emergency", "reschedule"].includes(h.kind), (h) => h.kind !== "emergency", (h) => h !== emergency]
       .map((test) => handoffs.findIndex(test)).find((i) => i >= 0);
     handoffs.splice(first, 1);
   }

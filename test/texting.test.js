@@ -244,3 +244,105 @@ test("http: what a visitor writes in X-Forwarded-For doesn't make him a new visi
   assert.deepEqual(await statuses({ TRUST_PROXY: "2" }, forged), [400, 400]); // two proxies: the one before last
   assert.deepEqual(await statuses({ TRUST_PROXY: "true", RENDER: "true" }, [1, 2].map((i) => ({ "cf-connecting-ip": `2001:db8:1:2::${i}` }))), [400, 429]);
 });
+
+// ---- what the code review found
+
+test("the form sent twice: the text still answers the times that were texted", async () => {
+  const { svc, sent, text, form } = setup();
+  const first = await form();
+  await form({ name: "Pat J" });
+  assert.equal(sent.length, 1);
+  const { lead, reply } = await text("1");
+  assert.equal(lead.continues, first.id);
+  assert.match(reply, /booked for Mon, Nov 9, 12:00 PM/);
+  assert.equal(svc.store.listBookings().length, 1);
+});
+
+test("a full day never drops an answer to our text, a stop or an emergency", async () => {
+  const { svc, text, form, kinds } = setup({ ...live, limits: { leadsPerDay: 1 } });
+  await form();
+  await text("need a quote", "+15550104001");
+  await assert.rejects(text("need a quote", "+15550104002"), /lot of requests/);
+  assert.equal((await text("stop texting me")).lead.status, "opted_out");
+  assert.equal((await text("STOP", "+15550104003")).lead.status, "opted_out");
+  assert.match((await text("water is pouring in", "+15550104004")).reply, /That sounds urgent/);
+  assert.equal(kinds("emergency").length, 1);
+  assert.equal(svc.store.listLeads().filter((l) => l.phoneE164 === "+15550104002").length, 0);
+});
+
+test("after STOP by text, calling off the visit booked on the web reaches the owner", async () => {
+  const { svc, text, form, kinds } = setup();
+  await svc.message((await form()).id, "1");
+  await text("STOP");
+  const { reply } = await text("I need to cancel my appointment");
+  assert.equal(reply, null);
+  assert.equal(kinds("reschedule").length, 1);
+  await text("ok thanks");
+  assert.equal(kinds("reschedule").length, 1);
+});
+
+test("a text that can't be sent goes to the owner, and doesn't use up the day's text", async () => {
+  const { svc, form, text, kinds } = setup();
+  const works = svc.sms;
+  svc.sms = async () => ({ sent: false, reason: "twilio 500: error" });
+  const lead = await form();
+  assert.equal(kinds("undelivered").length, 1);
+  assert.match(lead.statusReason, /could not be sent/);
+  let tries = 0;
+  svc.sms = async (m) => { tries++; return works(m); };
+  assert.ok((await form()).texted);
+  assert.equal(tries, 1);
+  // Someone who said stop needs nobody to chase them.
+  svc.sms = async () => { throw new Error("down"); };
+  await text("STOP");
+  assert.equal(kinds("undelivered").length, 1);
+});
+
+test("people who tried the demo aren't customers once the business is live", async () => {
+  const store = new Store(null);
+  const trial = setup(demo, store);
+  const tried = await trial.form();
+  await trial.svc.message(tried.id, "water is pouring in");
+  assert.equal(trial.svc.stats().needsHuman, 1);
+  const { svc, sent, form } = setup(live, store);
+  assert.deepEqual([svc.stats().leads, svc.stats().needsHuman, svc.leadList()], [0, 0, []]);
+  await assert.rejects(svc.message(tried.id, "1"), NotFoundError);
+  await form();
+  assert.deepEqual([svc.stats().leads, sent.length], [1, 1]);
+});
+
+test("records from before the demo mark get it while the business is still a demo", () => {
+  const store = new Store(null);
+  const start = (business) => buildServices({ businesses: new Map([[business.id, business]]), store, agent: new ScriptedAgent(), smsEnabled: false, now: () => MONDAY }).get(business.id);
+  const old = { businessId: demo.id, leadId: "a", slot: "2026-11-09 12:00", createdAt: "2026-11-08T00:00:00Z" };
+  store.data.leads.push({ id: "a", businessId: demo.id, phone: "1", status: "booked", createdAt: "2026-11-08T00:00:00Z", transcript: [] });
+  store.data.bookings.push({ id: "b", ...old });
+  start(demo);
+  const svc = start(live);
+  assert.deepEqual([svc.stats().leads, svc.bookingList().length], [0, 0]);
+  assert.equal(svc.store.bookedSlots().size, 0);
+  // A real customer stays one, even if the file says demo again for a day.
+  svc.store.createLead({ phone: "2" });
+  start(demo);
+  assert.equal(start(live).stats().leads, 1);
+});
+
+test("a message as long as the server lets through is read quickly", async () => {
+  const { svc, form, kinds } = setup();
+  const lead = await form();
+  await svc.message(lead.id, "STOP");
+  for (const s of ["water ", "still water ", "stop texting ", "agua a ", "a"]) {
+    const at = performance.now();
+    await svc.message(lead.id, s.repeat(100_000).slice(0, 100_000));
+    const ms = performance.now() - at;
+    assert.ok(ms < 250, `"${s}" took ${ms.toFixed(0)} ms`);
+  }
+  // What matters is still found at either end.
+  const filler = "the roof is old and has moss on it. ".repeat(2500);
+  const before = kinds("emergency").length;
+  await svc.message(lead.id, `${filler} Water is pouring through the ceiling`);
+  assert.equal(kinds("emergency").length, before + 1);
+  const other = await form();
+  await svc.message(other.id, `${filler} STOP`);
+  assert.equal(other.status, "opted_out");
+});
