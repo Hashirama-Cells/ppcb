@@ -7,6 +7,7 @@ const WEEKDAYS = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
 const WEEKDAY = "(?:sun(?:days?)?|mon(?:days?)?|tuesdays?|wed(?:s|nesdays?)?|thursdays?|fri(?:days?)?|sat(?:urdays?)?)";
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+const DATE = `(?:(?:the )?(?:[4-9]|[12]\\d|3[01])(?:st|nd|rd|th)|${MONTH} \\d{1,2}(?:st|nd|rd|th)?|\\d{1,2}\\/\\d{1,2})`;
 const PARTS = [
   [/\bmornings?\b/, [0, 12 * 60]],
   [/\b(lunch|lunchtime|midday)\b/, [11 * 60, 14 * 60]],
@@ -58,7 +59,7 @@ const LATER = new RegExp(`^(?!maybe )(?:(?:no |nope |nah )?(?:that is |it is |th
 const EARLIER = new RegExp(`^${SOME}(?:earlier|sooner)(?: (?:in the week|times?|dates?|please|instead|than that|than those|would be better|is better|works better))*$`);
 const LATER_IN_DAY = /\b(?:later|late) (?:in the|that|in) (?:day|afternoon)\b/;
 const EARLY_IN_DAY = /\bearly (?:on )?(?:today|tomorrow|[a-z]+day)\b|\b(?:earlier|early|first thing) (?:in the|that) (?:day|morning)\b|\bfirst thing\b/;
-const OTHER_TIMES = /\b(?:none|neither|other (?:times?|days?|options?)|another (?:time|day)|different (?:time|day)|later (?:in the week|time|date)|(?:do|does|will) not work|can not do (?:any|those|that|them|[1-3])|anything else|any other)\b/;
+const OTHER_TIMES = /\b(?:none|neither|other (?:times?|days?|options?)|another (?:time|day)|different (?:time|day)|later (?:in the week|time|date)|(?:do|does|will) not work|can not do (?:any|those|that|them|[1-3])|anything else(?= (?:open|available|later|earlier)|\W*$)|any other (?:times?|days?|options?|openings?|slots?|appointments?))(?!\w)/;
 export const wantsOtherTimes = (t) => OTHER_TIMES.test(t) || LATER.test(bare(t));
 export const wantsEarlier = (t) => EARLIER.test(bare(t));
 
@@ -70,6 +71,7 @@ const dayRun = (from, n) => Array.from({ length: n }, (_, i) => addDays(from, i)
 const localNow = (business, now) => localParts(now, business.timezone || "UTC");
 
 // "The 12th", "nov 12", "11/12": the next one to come.
+const calendarDates = (text, today) => [...text.matchAll(new RegExp(`\\b${DATE}(?!\\w)`, "g"))].map((m) => calendarDate(m[0].replace(/^(?=\d+[a-z])/, "the "), today)).filter(Boolean);
 function calendarDate(text, today) {
   const m = new RegExp(`\\b(${MONTH})\\.? (\\d{1,2})(?:st|nd|rd|th)?\\b`).exec(text);
   const n = /\b(\d{1,2})\/(\d{1,2})\b/.exec(text);
@@ -98,8 +100,10 @@ function datesIn(text, today) {
   if (/\b(?:today|tonight|right now|this (?:morning|afternoon|evening))\b/.test(text)) return [today];
   const sinceMonday = (dayOfWeek(today) + 6) % 7;
   const nextMonday = addDays(today, 7 - sinceMonday);
-  const named = [...text.matchAll(new RegExp(`\\b(?:(a week from|next week on|next week|next|this) )?(${WEEKDAY})\\b( (?:of )?next week)?`, "g"))];
-  let dates = [];
+  const exact = calendarDates(text, today);
+  const undated = text.replace(new RegExp(`\\b${WEEKDAY},? (?=${DATE}(?!\\w))`, "g"), " "); // "tuesday the 17th" is one day
+  const named = [...undated.matchAll(new RegExp(`\\b(?:(a week from|next week on|next week|next|this) )?(${WEEKDAY})\\b( (?:of )?next week)?`, "g"))];
+  let dates = exact;
   if (/\btomorrow\b/.test(text)) dates.push(addDays(today, 1));
   for (const [, which = "", name, after] of named) {
     const dow = WEEKDAYS[name.slice(0, 3)];
@@ -108,8 +112,6 @@ function datesIn(text, today) {
     if (which.startsWith("next") || after) dates.push(dayRun(nextMonday, 7).find((d) => dayOfWeek(d) === dow));
     else dates.push(which.startsWith("a week") ? addDays(coming, 7) : coming);
   }
-  const exact = calendarDate(text, today);
-  if (exact) dates = [exact]; // "tuesday the 17th"
   if (!dates.length) {
     if (/\bnext week\b/.test(text)) dates = dayRun(nextMonday, 7);
     else if (/\bthis week\b/.test(text)) dates = dayRun(today, 7 - sinceMonday);
@@ -117,7 +119,7 @@ function datesIn(text, today) {
     if (/\bweekends?\b/.test(text)) dates = (dates.length ? dates : dayRun(today, 7)).filter((d) => [0, 6].includes(dayOfWeek(d)));
     else if (/\bweekdays?\b/.test(text)) dates = (dates.length ? dates : dayRun(today, 14)).filter((d) => ![0, 6].includes(dayOfWeek(d)));
   }
-  return dates.length ? dates : null;
+  return dates.length ? [...new Set(dates)] : null;
 }
 
 function clock(h, m, ap, morning) {
@@ -167,7 +169,7 @@ function spanIn(text) {
 }
 
 // "After wednesday", "before friday", "by thursday", "starting monday".
-const DAY_SPAN = new RegExp(`\\b(not (?:until|till|before)|after|past|before|by|until|till|starting|beginning|(?<!week )from) (?:on )?((?:next |this )?${WEEKDAY}|tomorrow|today)\\b(?! (?:to|through)\\b)|\\b((?:next |this )?${WEEKDAY}|tomorrow) (?:or (?:later|after)|on(?:ward|wards)?)\\b(?! \\d)`);
+const DAY_SPAN = new RegExp(`\\b(not (?:\\w+ ){0,3}(?:until|till?|before)|after|past|before|by|until|till|starting|beginning|(?<!week )from) (?:on )?((?:next |this )?${WEEKDAY}|tomorrow|today|${DATE})(?!\\w)(?! (?:to|through)\\b)|\\b((?:next |this )?${WEEKDAY}|tomorrow|${DATE}) (?:or (?:later|after)|on(?:ward|wards)?)\\b(?! \\d)`);
 function daySpan(text, today) {
   const m = DAY_SPAN.exec(text);
   if (!m) return null;
@@ -194,12 +196,12 @@ export function parseWhen(text, business, now) {
 
 // ---- what they rule out
 
-const WHENS = `(?:(?:next |this )?(?:${WEEKDAY}|today|tomorrow|tonight|weekends?|weekdays?|week)(?: ${PART})?(?: ${CLOCK})?|${PART}|${CLOCK})(?!\\w)`;
+const WHENS = `(?:(?:next |this )?(?:${WEEKDAY}|today|tomorrow|tonight|weekends?|weekdays?|week)(?: ${PART})?(?: ${CLOCK})?|${DATE}|${PART}|${CLOCK})(?!\\w)`;
 const WHEN_LIST = `(?:on |in |at |for |the |this |any |a )*${WHENS}(?:(?: ?, ?(?:and |or )?| and | or )(?:on |in |the |at )*${WHENS})*`;
 const NOT_THEN = [
   // "any day but tuesday", "not mornings", "I can't do monday", "I work wednesdays"
   `(?:any ?(?:day|time|thing)|every ?day|all ?days?|most ?days|any ?where|all week|whenever)(?: \\w+){0,2} (?:but|except(?: for)?|besides|other than|not|just not) (${WHEN_LIST})`,
-  `(?<!\\bwhy )\\b(?:except(?: for)?|just not|but not|not|besides|other than|avoid|never|unavailable) (?:be |available |free |home |here |able |do |doing |good |make it |come |there |around |have |to |on |in |any )*(${WHEN_LIST})(?! (?:is|are|would be|works?) (?:good|fine|better|best|ok|great|perfect))`,
+  `(?<!\\bwhy )\\b(?:except(?: for)?|just not|but not|not|besides|other than|avoid|never|unavailable) (?:be |available |free |home |here |able |do |doing |it |that |good |make it |come |there |around |have |to |on |in |any )*(${WHEN_LIST})(?! (?:is|are|would be|works?) (?:good|fine|better|best|ok|great|perfect))`,
   "\\bno ((?:(?:sun|mon|tues|wednes|thurs|fri|satur)days|mornings|afternoons|evenings|nights|weekends|weekdays)(?:(?: or | and )(?:(?:sun|mon|tues|wednes|thurs|fri|satur)days|mornings|afternoons|evenings|nights|weekends))*)\\b",
   `\\b(?:i|we|husband|wife|he|she)(?: am| are| is| have to| got to)? (?:work|works|working|busy|at work|gone|out of town|booked|tied up|away)(?: all day)? (?:on |every |in the )?((?:${WEEKDAY}|today|tomorrow|mornings?|afternoons?|weekdays|weekends)(?:(?: and | or | through | to |, ?)(?:${WEEKDAY}|tomorrow))*(?: ${PART})?)(?! (?:at|until|till|from|\\d))`,
   // "mondays don't work", "mornings are bad for me"
@@ -215,10 +217,11 @@ function ruledOut(t, today) {
       if (spanIn(whole) || /\bnot (?:until|till?|before|after)\b/.test(whole)) return whole; // "not before 10" is a span
       for (const one of phrase.split(/ ?, ?(?:and |or )?| and | or /)) {
         const found = datesIn(one, today);
-        const plural = /days\b/.test(one) || !/\b(?:next|this)\b/.test(one);
+        // "Not tuesday" rules out every tuesday; "not tomorrow" or "not the 12th" only that date.
+        const everyWeek = found && !new RegExp(`\\b(?:today|tomorrow|tonight|next|this|week|month|${DATE})\\b`).test(one);
         rules.push({
-          dates: found && !/\b(?:today|tomorrow|tonight)\b/.test(one) && plural ? null : found,
-          days: found && !/\b(?:today|tomorrow|tonight)\b/.test(one) && plural ? new Set(found.map(dayOfWeek)) : null,
+          dates: everyWeek ? null : found,
+          days: everyWeek ? new Set(found.map(dayOfWeek)) : null,
           part: PARTS.find(([p]) => p.test(one))?.[1] || null,
           minutes: minutesIn(one),
         });
@@ -243,7 +246,7 @@ export function copiedFromMenu(t, offered) {
 
 // "Good morning, can someone come tuesday?" doesn't ask for a morning.
 const HELLO = /\bgood (?:morning|afternoon|evening)\b(?! (?:for|to|works?|is|would|time))|^(?:morning|afternoon|evening)(?= ?[,.!]| you\b| sir\b)|\bhave an? (?:\w+ )?(?:morning|afternoon|evening|day|night|weekend)\b/g;
-const AT_ONCE = /\b(?:right now|right away|immediately|(?:in|within) (?:the next )?(?:an?|\d{1,2}|a few|half an) (?:min|minutes?|hours?|hour or two))\b/;
+const AT_ONCE = /(?<!\b(?:busy|work|driving|home|out|sick|broke|meeting) )\b(?:right now|right away|immediately|(?:in|within) (?:the next )?(?:an?|\d{1,2}|a few|half an) (?:min|minutes?|hours?|hour or two))\b/;
 
 // What to do about a day or time: {ask: slot} when it names one open slot (a confirm prompt comes next),
 // {offer: [...], note} for times to choose from ([] when they ruled out every one), or null if they named none.
@@ -253,8 +256,8 @@ export function chooseSlot(said, { offered = [], business, open: every, now }) {
   const local = localNow(business, now);
   const { rules, rest } = ruledOut(t, local.date);
   const text = timeRequest(rest);
-  const atOnce = text && AT_ONCE.test(text);
-  const when = text && !atOnce && parseWhen(text, business, now);
+  const when = text && parseWhen(text.replace(/\bright now\b/g, " ").replace(AT_ONCE, " "), business, now);
+  const atOnce = text && !when && AT_ONCE.test(text);
   if (!when && !atOnce && !rules.length) return null;
   const open = every.filter((s) => !rules.some((r) => breaks(s, r)));
   if (!open.length) return { offer: [], note: "" };

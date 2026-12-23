@@ -65,7 +65,7 @@ const DAY = "(?:(?:on |this |the )?(?:mon|tues|wednes|thurs|fri|satur|sun)days?|
 const HOURS = all([
   "what (?:are|is) (?:your|the) (?:business |office |normal |regular )?hours(?: like)?", `what hours (?:are|do|is) ${YOU}(?: (?:open|work|keep|there))?`, "(?:your |business |office )?hours", `what (?:time|day|days) (?:(?:do|does|are) )?${YOU} (?:open|close|work|open up|get off|get in|start|quit)(?: (?:at|up|until|${DAY}))*`,
   `when (?:do|does|are) ${YOU} (?:open|close|closed|work)(?: (?:up|${DAY}))*`, `(?:what is the latest|how (?:late|early)) (?:do|are|can|will|would|does) ${YOU} (?:open|work|come|stay open|come out|start|run)(?: (?:until|${DAY}))*`,
-  `(?:what is )?the (?:latest|earliest) (?:time )?${YOU} (?:open|work|close|can come|will come|come)(?: out)?`, `what is the latest(?: time)?(?: ${YOU} (?:can|will) come(?: out)?)?`, `${ARE} (?:open|closed)(?: (?:until|${DAY}))*`, `${DO} (?:work|open|come out|do (?:jobs|work|visits|estimates))(?: ${DAY})+`,
+  `(?:what is )?the (?:latest|earliest) (?:time )?${YOU} (?:open|work|close|can come|will come|come)(?: out)?`, `what is the latest(?: time)?(?: ${YOU} (?:can|will) come(?: out)?)?`, `${ARE} (?:open|closed)(?: (?:until|${DAY}))*`, `(?:(?:do|does) )?${YOU} (?:work|open|do (?:jobs|work|visits|estimates))(?: ${DAY})+`, `(?:do|does) ${YOU} come out (?:on )?(?:the )?(?:weekends?|[a-z]+days)`,
 ].join("|"));
 const AREA = all([
   `what (?:areas?|towns?|cities|counties|parts?)(?: of (?:nc|north carolina|the county))? (?:do|does|are|is) ${YOU} (?:serve|service|cover|work in|go to|come to|in|work)`, "(?:what|where) is your (?:service )?area", "(?:your )?service area", `where (?:all )?(?:do|does) ${YOU} (?:work|go|serve|service|cover|travel)`,
@@ -73,7 +73,7 @@ const AREA = all([
 ].join("|"));
 const PLACE = new RegExp(`^(?:(?:do|does|can|will|would|are|is) )?${YOU} (?:(?:ever |all the way |even )*(?:come|go|travel|drive|get|work|working|do work|do jobs|do roofs|located|based|go out|come out)(?: (?:all the way|out|over|up|down|as far))* (?:to|in|as|around|near|into)|serve|service|cover|in|near)((?: [a-z]+){1,4})$`);
 // "Do you work in the rain?" is not about a town.
-const NOT_A_PLACE = /^ (?:the|a|an|my|our|your|this|that|it|me|any|all|if|when|on|with|and|for|to|pairs?|teams?|crews?|mornings?|winter|summer|rain|snow|person|touch|business|there|stock|town)\b|\b(?:roofs?|gutters?|damage|claims?|costs?|fees?|warranty|leaks?|shingles?|homes?|houses?|trailers?|buildings?|weekends?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|morning|today|tomorrow|hours?)\b/;
+const NOT_A_PLACE = /^ (?:the|a|an|my|our|your|this|that|it|me|any|all|if|when|on|with|and|for|to|pairs?|teams?|crews?|mornings?|winter|summer|rain|snow|person|touch|business|there|stock|town|january|february|march|april|may|june|july|august|september|october|november|december|spring|fall)\b|\b(?:roofs?|gutters?|damage|claims?|costs?|fees?|warranty|leaks?|shingles?|homes?|houses?|trailers?|buildings?|weekends?|(?:mon|tues|wednes|thurs|fri|satur|sun)days?|morning|today|tomorrow|hours?)\b/;
 const CONTACT = all([
   "what is (?:your|the|a good|the best|the office) (?:phone |office |telephone |cell |business )?number(?: (?:to call|to reach you|there))?", `what (?:number|phone number) (?:do|can|should) (?:i|we) (?:call|use)`, "(?:your |the )?(?:phone |office )?number(?: please| to call)?",
   `(?:do ${YOU} have|is there|can i (?:get|have)) (?:a|your|the) (?:phone |office )?number(?: (?:i|we) can call| to call)?`, `how (?:do|can|would) (?:i|we) (?:call|reach|get (?:a )?hold of|get in touch with|contact) (?:you|someone|somebody|the office)(?: guys)?`, "can i (?:just )?call you",
@@ -197,8 +197,8 @@ function placeAnswer(piece, business) {
 // ---- job seekers and sellers: nobody to visit
 
 const PITCH = new RegExp([
-  "\\b(?:are |is )?(?:you|your company)(?: guys| all)? (?:currently |still )?hiring\\b", "\\blooking for (?:some |any |roofing |a |full time |part time )*(?:work|jobs?|employment|position)(?: as\\b.*| with you.*)?$", "\\b(?:need|needing|hire|hiring) (?:any |some |more |extra )*(?:help|workers|hands|laborers|labor|roofers|subs|subcontractors|installers|crews)\\b",
-  "\\b(?:apply|application|applying) (?:for|to work)\\b", "\\bjob (?:openings?|application|opportunit\\w+|posting|listing|ad)\\b", "^(?:(?:hey|hi|hello) )*(?:hiring|can i apply)$", "\\b(?:buy|need|want|sell) (?:any |some |more |roofing )*leads\\b", "\\bwe buy (?:houses|homes)\\b", "\\b(?:top|first page|page one) of google\\b", "\\byou (?:need|want) (?:a |an )?(?:new |better )?(?:website|web site)\\b", "\\b(?:any|have a|have any|have|open) positions?\\b", "\\bi am (?:a )?(?:roofer|sub|subcontractor)\\b.*\\b(?:work|crew|years|experience)\\b",
+  "\\b(?:are |is )?(?:you|your company)(?: guys| all)? (?:currently |still )?hiring\\b", "\\blooking for (?:some |any |roofing |a |full time |part time )*(?:work|jobs?|employment|position)(?: as\\b.*| with you.*)?$", "\\byou (?:guys |all )?(?:currently |still |ever )?(?:need|needing|hire|hiring|looking for) (?:any |some |more |extra )*(?:help|workers|hands|laborers|labor|roofers|subs|subcontractors|installers|crews)\\b",
+  "\\b(?:apply|application|applying) (?:to work|(?:for|to) (?:a |the |your |any )?(?:\\w+ )?(?:job|position|work|opening|crew))\\b", "\\bjob (?:openings?|application|opportunit\\w+|posting|listing|ad)\\b", "^(?:(?:hey|hi|hello) )*(?:hiring|can i apply)$", "\\b(?:buy|need|want|sell) (?:any |some |more |roofing )*leads\\b", "\\bwe buy (?:houses|homes)\\b", "\\b(?:top|first page|page one) of google\\b", "\\byou (?:need|want) (?:a |an )?(?:new |better )?(?:website|web site)\\b", "\\b(?:any|have a|have any|have|open) positions?\\b", "\\bi am (?:a )?(?:roofer|sub|subcontractor)\\b.*\\b(?:work|crew|years|experience)\\b",
   "\\b(?:get|bring|send|generate|give|sell|provide) (?:you|your (?:company|business)) (?:\\w+ ){0,3}(?:leads|customers|clients|jobs|traffic)\\b", "\\b(?:roofing|qualified|exclusive|more) leads\\b",
   "\\bwe (?:do|build|make|offer|provide|design|sell|help) (?:\\w+ ){0,5}(?:for|with|to|other) (?:\\w+ )?(?:roofers|contractors|roofing companies|companies|businesses|your business)\\b", "\\b(?:seo|your google (?:ranking|listing|reviews)|web ?design|grow your (?:business|company)|your (?:website|web site) (?:could|is|needs|looks))\\b",
 ].join("|"));
@@ -237,7 +237,7 @@ function answerPiece(piece, business, lead) {
   if (SERVICES.test(core)) return { fact: `We do ${listWords(business.services.map((s) => lowerFirst(s.name)))}.` };
   // "...in Hope Mills" adds nothing when we go there; any other town is a condition we can't answer.
   const local = townsOf(business).reduce((s, t) => s.replace(new RegExp(` (?:in|at|near|around|out in|over in) ${t.plain}(?: (?:nc|area))?$`), ""), core);
-  return serviceAnswer(local, business) || priceAnswer(local, business, lead) || placeAnswer(core, business);
+  return serviceAnswer(local, business) || priceAnswer(local, business, lead) || (asksForVisitTime(piece) ? null : placeAnswer(core, business));
 }
 
 // What a message asks:

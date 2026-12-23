@@ -45,8 +45,8 @@ export class ScriptedAgent {
     const found = findAddress(raw, { asked: Boolean(visit) && !visit.address && /\baddress\b/i.test(lastReply) });
     if (found) this.#saveAddress(ctx, visit, found.address);
     if (found && !visit) leadIn.push("Thanks, got your address!");
-    const said = found ? found.rest : raw;
-    const t = normalize(said);
+    let said = found ? found.rest : raw;
+    let t = normalize(said);
     const urgent = urgency(normalize(raw));
 
     if (urgent === "sure") {
@@ -70,10 +70,12 @@ export class ScriptedAgent {
       return say(`This is ${business.agentName}, the automated assistant for ${business.name.replace(/\.$/, "")}.${lead.service ? ` You asked us about ${lead.service.toLowerCase()}.` : ""} You can reach the office at ${business.phone}.`);
     }
     const others = sentences(t).filter((s) => !asksIfBot(s)).join(". "); // "Is this a bot? I need a new roof."
-    if (asksIfBot(t) || (others.length < bare(t).length && !isQuestion(others) && !wantsPerson(others) && !isComplaint(others))) {
-      if (!asksIfBot(t)) this.#keep(ctx, visit, others);
+    if (asksIfBot(t) || others.length < sentences(t).join(". ").length) {
       const honest = `I'm ${business.agentName}, the automated assistant for ${business.name.replace(/\.$/, "")}. If you'd rather talk to a person, reply "call me" or call ${business.phone}.`;
-      return isForm ? this.#offer(ctx, null, say, honest) : say(honest);
+      if (!others || asksIfBot(t)) return isForm ? this.#offer(ctx, null, say, honest) : say(honest);
+      leadIn.push(honest);
+      said = others;
+      t = others;
     }
     if (isWrongNumber(t, firstName(lead))) {
       return say(`Sorry about that. If you didn't contact ${business.name.replace(/\.$/, "")}, reply STOP and we won't message you again.`);
@@ -84,7 +86,12 @@ export class ScriptedAgent {
       if (!isForm) return say(`Thanks, I've passed that correction on to ${business.name}`.replace(/\.$/, "") + ".");
     } else if (isContactPreference(t)) {
       pass("person", "how to contact them", { note: true });
-      if (!isForm) return say(`Thanks, I've passed that on to ${business.name}`.replace(/\.$/, "") + ".");
+      const noted = `Thanks, I've passed that on to ${business.name}`.replace(/\.$/, "") + ".";
+      // "Don't call me, friday works": the day still counts.
+      const rest = t.split(/[.!?;,]+|\bbut\b/).filter((c) => !isContactPreference(c)).join(", ");
+      const timed = !isForm && chooseSlot(rest, { offered: lead.offeredSlots, business, open: openSlots(ctx), now: ctx.now() });
+      if (!isForm && !timed) return say(noted);
+      if (timed) { leadIn.push(noted); t = rest; }
     } else if (isUnclearStop(t)) {
       pass("person", "may want messages to stop");
       return say(`I've passed that on to ${business.name.replace(/\.$/, "")}. If you want no more messages, reply STOP.`);
@@ -95,7 +102,7 @@ export class ScriptedAgent {
     const waitingOn = openHandoffs(lead).find((h) => !h.note && FOLLOW_UP_KINDS.includes(h.kind));
     if (waitingOn && !isForm && !(pick?.pure && !visit)) return this.#followUp(ctx, waitingOn, t, pass, say);
 
-    if (isSpanish(t)) {
+    if (isSpanish(t) && !isYes(t) && !isNo(t) && !isClearNo(t) && !isThanks(t)) {
       const change = visit && /\b(?:cancelar|cambiar|no puedo|otr[oa] (?:hora|dia))\b/.test(t);
       pass(change ? "reschedule" : "person", change ? "Spanish speaker, wants to change the visit" : "Spanish speaker");
       return say(`Gracias. Alguien de ${business.name} le llamará pronto. También puede llamar al ${business.phone}. / Thanks. Someone from ${business.name} will call you soon. You can also call ${business.phone}.`);
@@ -143,7 +150,8 @@ export class ScriptedAgent {
     const info = () => (answered ||= this.#answer(ctx, asked, pass));
     const choice = found ? null : chooseSlot(asked.rest, { offered: lead.offeredSlots, business, open, now: ctx.now() });
     if (!isForm && isFlexible(t)) {
-      const soonest = (lead.offeredSlots || []).find((s) => open.includes(s)) || open[0];
+      const first = /\b(?:first|next|soon\w*|earliest)\b/.test(t); // of everything open, not of the menu
+      const soonest = (!first && (lead.offeredSlots || []).find((s) => open.includes(s))) || open[0];
       return soonest ? this.#askToConfirm(ctx, soonest, say) : this.#offer(ctx, null, say);
     }
     if (choice?.ask && !isForm) {
@@ -185,6 +193,7 @@ export class ScriptedAgent {
   #answer(ctx, asked, pass) {
     const { business, lead } = ctx;
     const q = typeof asked === "string" ? readQuestions(asked, business, lead) : asked;
+    if (typeof asked === "string" && q.timing) q.unsure = true; // "1 please. could you come at 10 instead?"
     const soon = q.times && business.answers?.howSoon ? [business.answers.howSoon] : [];
     if (!q.unsure) return [...q.facts, ...soon];
     pass("question", "customer asked");
