@@ -41,7 +41,7 @@ npm run new-client -- --name "Peak Roofing" --niche roofing --phone "(555) 010-3
 This creates `config/businesses/peak-roofing.json` and prints the demo link (`/demo.html?b=peak-roofing`). Before you show it to anyone:
 
 1. Open the file and check the services, prices, opening hours and service area against their website. The templates say "quoted on site" or "ask us for a quote" rather than guessing prices or promising anything free.
-2. Add true facts to `"faq"`, such as `"Family owned since 2009"` or `"We offer financing"`. **The assistant only states facts from this file.**
+2. Fill in `"answers"` with sentences the owner approves, such as `"financing": "We offer financing."`. Leave one as `""` and the assistant passes that question on to the owner. **The assistant only states facts from this file.**
 3. Restart LeadBot. Once it's online, commit and push the file, and Render redeploys automatically.
 
 New businesses start with `"demo": true`. Their demo page says clearly that it's a demo not run by them, and it never sends real texts. When they become a paying client, change it to `"demo": false` and also fill in:

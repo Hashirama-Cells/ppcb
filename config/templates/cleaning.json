@@ -1,5 +1,6 @@
 {
   "name": "{name}",
+  "niche": "cleaning",
   "agentName": "Riley",
   "timezone": "{timezone}",
   "phone": "{phone}",
@@ -60,5 +61,16 @@
   "slotMinutes": 180,
   "emergencyNote": "For anything urgent, call {phone}.",
   "bookingDaysAhead": 7,
-  "faq": []
+  "faq": [],
+  "answers": {
+    "freeEstimates": "",
+    "licensedInsured": "",
+    "insurance": "",
+    "warranty": "",
+    "materials": "",
+    "financing": "",
+    "howSoon": "",
+    "officeAddress": "",
+    "emergencyTarping": ""
+  }
 }

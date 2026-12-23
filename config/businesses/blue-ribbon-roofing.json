@@ -1,5 +1,6 @@
 {
   "name": "Blue Ribbon Roofing & Roof Repairs",
+  "niche": "roofing",
   "agentName": "Riley",
   "timezone": "America/New_York",
   "phone": "(910) 483-7663",
@@ -59,13 +60,21 @@
     "sun": null
   },
   "slotMinutes": 120,
-  "emergencyNote": "For an active leak during a storm, call (910) 483-7663 and we'll help you get it tarped.",
+  "emergencyNote": "If water is coming in right now, call (910) 483-7663.",
   "bookingDaysAhead": 7,
   "faq": [
-    "Same-day scheduling is available for roof repairs.",
-    "Financing is available for qualifying residential projects.",
-    "Repairs are done to Owens Corning manufacturer specifications.",
-    "Locally owned by Lewis and Heather Hardin. Office: 1740 Owen Dr, Suite C, Fayetteville, NC."
+    "Locally owned by Lewis and Heather Hardin."
   ],
+  "answers": {
+    "freeEstimates": "",
+    "licensedInsured": "",
+    "insurance": "",
+    "warranty": "",
+    "materials": "Repairs are done to Owens Corning manufacturer specifications.",
+    "financing": "Financing is available for qualifying residential projects.",
+    "howSoon": "Same-day scheduling is available for roof repairs.",
+    "officeAddress": "Our office is at 1740 Owen Dr, Suite C, Fayetteville, NC.",
+    "emergencyTarping": ""
+  },
   "demo": true
 }

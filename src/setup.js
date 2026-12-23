@@ -64,18 +64,19 @@ function checkStorage(env, dataFile) {
   return ok(label, "Leads and bookings are being saved.");
 }
 
-function businessLines(services) {
-  return [...services.values()].map(({ business: b }) => {
+function businessLines(services, skipped) {
+  const broken = skipped.map(({ file, problems }) => bad(file, `Skipped, so this business is not running. ${problems.join(" ")}`));
+  return [...broken, ...[...services.values()].map(({ business: b }) => {
     const label = b.name;
     if (b.demo === true) return off(label, "Demo: labeled as a demo, never sends texts.");
     const problems = [];
     if (!normalizePhone(b.smsNumber)) problems.push("no smsNumber (the Twilio number that texts their leads)");
     if (!normalizePhone(b.ownerPhone)) problems.push("no ownerPhone (where booking alerts go)");
     return problems.length ? warn(label, `Live client, but ${problems.join(" and ")}.`) : ok(label, `Live: texting from ${b.smsNumber}, alerts to ${b.ownerPhone}.`);
-  });
+  })];
 }
 
-export function createSetupChecker({ env = process.env, services, dataFile, fetch: doFetch = fetch, makeAnthropic = () => new Anthropic(), cacheMs = 5 * 60 * 1000 }) {
+export function createSetupChecker({ env = process.env, services, skipped = [], dataFile, fetch: doFetch = fetch, makeAnthropic = () => new Anthropic(), cacheMs = 5 * 60 * 1000 }) {
   let cached = null;
   return async ({ refresh = false } = {}) => {
     if (cached && !refresh && Date.now() - cached.at < cacheMs) return cached.result;
@@ -90,7 +91,7 @@ export function createSetupChecker({ env = process.env, services, dataFile, fetc
         sms,
         url ? ok("Public address", url) : off("Public address", "Not online yet (or set PUBLIC_URL)."),
       ],
-      businesses: businessLines(services),
+      businesses: businessLines(services, skipped),
     };
     cached = { at: Date.now(), result };
     return result;

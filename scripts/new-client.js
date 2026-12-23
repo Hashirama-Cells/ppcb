@@ -46,7 +46,8 @@ try {
 
 Next:
   1. Open that file and check the services, prices, hours and service area against their website.
-     Add true facts to "faq" (e.g. "Family owned since 2009"). The assistant only says what's in this file.
+     Fill in "answers" with sentences the owner approves (warranty, financing and so on). Leave one as ""
+     and the assistant passes that question on. It only says what's in this file.
   2. Restart LeadBot (or redeploy) so it loads the new business.
   3. Demo link:      ${base}/demo.html?b=${id}
      Dashboard link: ${base}/dashboard.html?b=${id}`);

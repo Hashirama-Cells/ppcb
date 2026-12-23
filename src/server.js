@@ -99,6 +99,8 @@ export function createServer({ services, defaultId, env = process.env, limits = 
   const pending = new Set(); // background work (incoming texts), so tests and shutdown can wait for it
   // Per visitor: new leads and chat messages. Stops one person from running up your AI bill.
   const leadLimit = rateLimiter({ limit: limits.leadsPerIp ?? 5, windowMs: 10 * 60 * 1000 });
+  // A roofer trying his demo sends the form again and again, so demos get their own, larger allowance.
+  const demoLeadLimit = rateLimiter({ limit: limits.demoLeadsPerIp ?? 20, windowMs: 10 * 60 * 1000 });
   const messageLimit = rateLimiter({ limit: limits.messagesPerIp ?? 40, windowMs: 10 * 60 * 1000 });
   const tooMany = (res) => send(res, 429, { error: "Too many requests. Please wait a few minutes or call us." });
 
@@ -116,7 +118,7 @@ export function createServer({ services, defaultId, env = process.env, limits = 
       }
 
       if (req.method === "GET" && p === "/api/health") {
-        return send(res, 200, { ok: true, mode: detectMode(), businesses: services.size, defaultBusiness: defaultId, sms: twilioConfigured(env) });
+        return send(res, 200, { ok: true, mode: detectMode(), businesses: services.size, defaultBusiness: defaultId, sms: twilioConfigured(env), commit: (env.RENDER_GIT_COMMIT || "").slice(0, 7) || null });
       }
 
       if (req.method === "POST" && p === "/api/sms/inbound") return await handleInboundSms(req, res, url);
@@ -141,7 +143,8 @@ export function createServer({ services, defaultId, env = process.env, limits = 
         const rest = b[2];
         if (req.method === "GET" && rest === "/business") return send(res, 200, publicBusiness(service.business));
         if (req.method === "POST" && rest === "/leads") {
-          if (!leadLimit(clientIp(req, env))) return tooMany(res);
+          const allow = service.business.demo === true ? demoLeadLimit : leadLimit;
+          if (!allow(clientIp(req, env))) return tooMany(res);
           const { lead, reply } = await service.intake(await readJson(req));
           return send(res, 201, { lead: publicLead(lead), reply });
         }
@@ -220,10 +223,11 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   const dataFile = process.env.DATA_FILE || path.join(ROOT, "data", "db.json");
   const store = new Store(dataFile, { defaultBusinessId: defaultId });
   const services = buildServices({ businesses, store, agent: createAgent() });
-  const setup = createSetupChecker({ services, dataFile });
+  const setup = createSetupChecker({ services, skipped: businesses.skipped, dataFile });
   const port = Number(process.env.PORT || 3000);
   createServer({ services, defaultId, setup }).listen(port, () => {
     console.log(`LeadBot on http://localhost:${port}  (agent: ${detectMode()}, SMS: ${twilioConfigured() ? "on" : "off"})`);
     for (const b of businesses.values()) console.log(`  ${b.name}: /demo.html?b=${b.id}`);
+    for (const { file, problems } of businesses.skipped) console.error(`  SKIPPED ${file}: ${problems.join(" ")}`);
   });
 }

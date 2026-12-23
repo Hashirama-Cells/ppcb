@@ -3,9 +3,11 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { slugify, loadBusinesses, defaultBusinessId } from "../src/config.js";
-import { createClientConfig, listNiches } from "../src/clients.js";
+import { slugify, loadBusinesses, defaultBusinessId, validateBusiness, TEMPLATES_DIR } from "../src/config.js";
+import { createClientConfig, buildClientConfig, listNiches } from "../src/clients.js";
 import { availableSlots } from "../src/scheduling.js";
+
+const roofingTemplate = JSON.parse(fs.readFileSync(path.join(TEMPLATES_DIR, "roofing.json"), "utf8"));
 
 test("slugify", () => {
   assert.equal(slugify("Summit Plumbing & Heating"), "summit-plumbing-and-heating");
@@ -42,11 +44,64 @@ test("createClientConfig fills the template and refuses to overwrite", () => {
   assert.equal(defaultBusinessId(loaded, "nope"), "peak-roofing");
 });
 
+test("a bad business file is skipped and reported, and the others still load", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "leadbot-"));
+  const { config } = createClientConfig({ name: "Good Co", niche: "roofing", phone: "(555) 010-3300", city: "Boulder" }, { businessesDir: dir });
+  const write = (name, value) => fs.writeFileSync(path.join(dir, name), typeof value === "string" ? value : JSON.stringify(value));
+  write("a-typo.json", '{"name": "A",}');
+  write("b-no-phone.json", { ...config, phone: "" });
+  write("c-null.json", "null");
+  write("Bad Name.json", config);
+  const loaded = loadBusinesses({ dir });
+  assert.deepEqual([...loaded.keys()], ["good-co"]);
+  const reported = Object.fromEntries(loaded.skipped.map((s) => [s.file, s.problems.join(" ")]));
+  assert.deepEqual(Object.keys(reported).sort(), ["Bad Name.json", "a-typo.json", "b-no-phone.json", "c-null.json"]);
+  assert.match(reported["a-typo.json"], /not valid JSON/);
+  assert.match(reported["b-no-phone.json"], /"phone"/);
+  assert.match(reported["Bad Name.json"], /file name/);
+
+  fs.rmSync(path.join(dir, "good-co.json"));
+  assert.throws(() => loadBusinesses({ dir }), /No usable business file.*[\s\S]*b-no-phone\.json: "phone"/);
+});
+
+test("validateBusiness names each problem in plain words", () => {
+  const good = buildClientConfig(roofingTemplate, { name: "X Co", phone: "(555) 010-3300", city: "Boulder" });
+  assert.deepEqual(validateBusiness(good), []);
+  const week = (day) => ({ mon: day, tue: null });
+  for (const [change, expected] of [
+    [{ name: " " }, /"name" is missing/],
+    [{ phone: "010-3300" }, /area code/],
+    [{ timezone: "Mars/Base" }, /"timezone"/],
+    [{ niche: "dentist" }, /"niche" must be one of/],
+    [{ demo: "true" }, /"demo" must be true or false/],
+    [{ services: [] }, /"services"/],
+    [{ services: [{ name: "Repair" }] }, /"services"/],
+    [{ serviceArea: "Boulder" }, /"serviceArea"/],
+    [{ hours: undefined }, /"hours" is missing/],
+    [{ hours: week(null) }, /no open day/],
+    [{ hours: week(["8:00", "17:00"]) }, /hours for mon must look like/],
+    [{ hours: week(["17:00", "08:00"]) }, /close before they open/],
+    [{ hours: week(["08:00", "09:00"]) }, /shorter than one visit/],
+    [{ hours: { monday: null } }, /a day called "monday"/],
+    [{ answers: { waranty: "x" } }, /unknown topic "waranty"/],
+    [{ answers: { warranty: true } }, /answer for "warranty"/],
+    [{ emergencyNote: undefined }, /"emergencyNote"/],
+    [{ emergencyNote: "Call {phone}." }, /blank \{phone\} was never filled in/],
+  ]) {
+    const problems = validateBusiness({ ...good, ...change });
+    assert.equal(problems.length, 1, `${JSON.stringify(change)}: ${problems}`);
+    assert.match(problems[0], expected);
+  }
+  for (const odd of [null, [], "x", 3]) assert.equal(validateBusiness(odd).length, 1);
+});
+
 test("createClientConfig validates input", () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "leadbot-"));
   const ok = { name: "X Co", niche: "hvac", phone: "1", city: "Y" };
   assert.throws(() => createClientConfig({ ...ok, niche: "dentist" }, { businessesDir: dir }), /niche must be one of/);
   assert.throws(() => createClientConfig({ ...ok, timezone: "Mars/Base" }, { businessesDir: dir }), /not valid/);
   assert.throws(() => createClientConfig({ ...ok, name: "" }, { businessesDir: dir }), /--name/);
+  assert.throws(() => createClientConfig(ok, { businessesDir: dir }), /Nothing was written.*"phone"/);
+  assert.deepEqual(fs.readdirSync(dir), []);
   assert.throws(() => createClientConfig({ ...ok, phone: "" }, { businessesDir: dir }), /--phone/);
 });

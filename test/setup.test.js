@@ -66,6 +66,14 @@ test("storage check catches data that would be lost on Render", async () => {
   assert.equal(byLabel(unwritable, "Saving leads").status, "error");
 });
 
+test("a business file that was skipped shows as a red line with the reason", async () => {
+  const skipped = [{ file: "peak-roofing.json", problems: ['"phone" must be a full phone number with area code.'] }];
+  const r = await withMode("scripted", () => createSetupChecker({ env: {}, services, skipped, dataFile: tmp() })());
+  assert.deepEqual([r.businesses[0].label, r.businesses[0].status], ["peak-roofing.json", "error"]);
+  assert.match(r.businesses[0].detail, /not running.*"phone" must be a full phone number/);
+  assert.equal(r.businesses.length, 3);
+});
+
 test("results are cached until a refresh is asked for", async () => {
   let calls = 0;
   const check = createSetupChecker({ env: {}, services, dataFile: tmp(), makeAnthropic: () => ({ models: { retrieve: async (id) => { calls++; return { id }; } } }) });

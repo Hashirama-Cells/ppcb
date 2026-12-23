@@ -2,7 +2,7 @@
 // It recognises the common things customers text, answers only from the business's
 // own file, and books from real open slots using the same rules as the AI (tools.js).
 import { availableSlots, formatSlot, localParts, addDays } from "./scheduling.js";
-import { runTool } from "./tools.js";
+import { runTool, flagNeedsYou } from "./tools.js";
 
 const RX = {
   stop: /\b(stop|unsubscribe|stop texting( me)?|remove me)\b/,
@@ -148,7 +148,8 @@ export function answers(text, b) {
     out.push(`Pricing: ${list.join("; ")}.`);
   }
   const words = (text.match(/[a-z]{5,}/g) || []).filter((w) => !IGNORE_WORDS.has(w) && !serviceWords.has(w));
-  const faqHits = (b.faq || []).filter((f) => words.some((w) => f.toLowerCase().includes(w.length > 5 ? w.slice(0, 5) : w)));
+  const facts = [...(b.faq || []), ...Object.values(b.answers || {}).filter(Boolean)];
+  const faqHits = facts.filter((f) => words.some((w) => f.toLowerCase().includes(w.length > 5 ? w.slice(0, 5) : w)));
   // "Do you offer financing?" is about the FAQ fact, not a request for the services list.
   if (RX.services.test(text) && !faqHits.length) out.push(`We do ${listWords(b.services.map((s) => s.name.toLowerCase()))}.`);
   if (RX.area.test(text)) out.push(`We serve ${listWords(b.serviceArea)}.`);
@@ -173,7 +174,7 @@ export class ScriptedAgent {
     const first = (lead.name || "").split(" ")[0];
     const firstContact = isForm || !lead.transcript.some((x) => x.role === "agent");
     const opener = firstContact
-      ? `Hi ${first || "there"}, this is ${business.agentName} with ${business.name}. Thanks for reaching out${lead.service ? ` about ${lead.service.toLowerCase()}` : ""}! `
+      ? `Hi ${first || "there"}, this is ${business.agentName} with ${business.name.replace(/\.$/, "")}. Thanks for reaching out${lead.service ? ` about ${lead.service.toLowerCase()}` : ""}! `
       : "";
     const say = (s) => `${opener}${s}`.trim();
     const status = (s, reason) => runTool("update_lead_status", { status: s, reason }, ctx);
@@ -185,11 +186,11 @@ export class ScriptedAgent {
       if (!booking && RX.notInterested.test(t)) { status("not_a_fit", `said: "${raw.slice(0, 100)}"`); return "No problem, thanks for letting us know! If anything changes, just text us here."; }
     }
     if (RX.emergency.test(t)) {
-      status("needs_human", `possible emergency: "${raw.slice(0, 100)}"`);
+      flagNeedsYou(ctx, "emergency", `possible emergency: "${raw.slice(0, 100)}"`);
       return say(`That sounds urgent${first ? `, ${first}` : ""}. ${business.emergencyNote}`);
     }
     if (!isForm && RX.human.test(t)) {
-      status("needs_human", "asked to talk to a person");
+      flagNeedsYou(ctx, "person", "asked to talk to a person");
       return say(`Sure! I've asked someone from ${business.name} to call you${lead.phone ? ` at ${lead.phone}` : ""}. You can also reach them at ${business.phone}.`);
     }
     if (booking) return this.#afterBooking(ctx, booking, raw, t);
@@ -205,7 +206,7 @@ export class ScriptedAgent {
         const last = (lead.offeredSlots || []).at(-1);
         const next = open.filter((s) => !last || s > last).slice(0, 3);
         if (next.length) return this.#offer(ctx, next, say([...info, "No problem! Here are some other times."].join(" ")));
-        status("needs_human", "none of the open times work");
+        flagNeedsYou(ctx, "no_times", "none of the open times work");
         return say(`No problem. I'll have someone from ${business.name} call you to find a time that works.`);
       }
       if (RX.street.test(t) && looksLikeAddress(raw)) {
@@ -218,7 +219,7 @@ export class ScriptedAgent {
         return `Great! Which time works best? Reply ${n === 1 ? "1" : n === 2 ? "1 or 2" : "1, 2 or 3"}.`;
       }
       if (!info.length && RX.question.test(t)) {
-        status("needs_human", `customer asked: "${raw.slice(0, 140)}"`);
+        flagNeedsYou(ctx, "question", `customer asked: "${raw.slice(0, 140)}"`);
         info.push(`Good question. I'll have someone from ${business.name} get back to you on that.`);
       }
       if (!info.length && !opener) info.push("Happy to help!");
@@ -236,7 +237,7 @@ export class ScriptedAgent {
     const stillOpen = (lead.offeredSlots || []).filter((s) => open.includes(s));
     const list = slots?.length ? slots : stillOpen.length ? stillOpen : open.slice(0, 3);
     if (!list.length) {
-      runTool("update_lead_status", { status: "needs_human", reason: "no open slots" }, ctx);
+      flagNeedsYou(ctx, "no_times", "no open slots");
       return `${prefix} We're fully booked right now; someone from ${business.name} will call you to find a time.`.trim();
     }
     store.updateLead(lead.id, { offeredSlots: list });
@@ -261,7 +262,7 @@ export class ScriptedAgent {
     const { lead, business, store, events } = ctx;
     const when = formatSlot(booking.slot);
     if (RX.cancel.test(t)) {
-      runTool("update_lead_status", { status: "needs_human", reason: `wants to cancel or reschedule ${booking.slot}` }, ctx);
+      flagNeedsYou(ctx, "reschedule", `wants to cancel or reschedule ${booking.slot}`);
       return `No problem. I've let the team at ${business.name} know, and someone will call you to sort it out. You can also call ${business.phone}.`;
     }
     if (lead.awaitingAddress && looksLikeAddress(raw)) {

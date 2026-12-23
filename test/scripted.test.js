@@ -107,7 +107,7 @@ test("handles a person request, cancelling, not interested and wrong number", as
 
 test("emergencies in the form go straight to the owner", async () => {
   const c = await chat(roofer, { message: "A tree fell on my roof last night" });
-  assert.match(c.first, /That sounds urgent, Pat\. For an active leak during a storm, call \(910\) 483-7663/);
+  assert.match(c.first, /That sounds urgent, Pat\. If water is coming in right now, call \(910\) 483-7663/);
   assert.equal(c.lead.status, "needs_human");
 });
 

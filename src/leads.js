@@ -1,5 +1,6 @@
 // Ties one business's store view, the agent, SMS and notifications together.
 import { formSubmissionText } from "./agent.js";
+import { flagNeedsYou, isActiveBooking, openHandoffs } from "./tools.js";
 import { normalizePhone, sendSms, smsAllowed, twilioConfigured, ownerAlertText } from "./sms.js";
 
 // Abuse limits. Each AI reply costs money and each text goes to a real phone, so cap what
@@ -34,6 +35,8 @@ export class LeadService {
     const recent = this.#recentLeads();
     const busy = `We're getting a lot of requests right now. Please call ${this.business.phone}.`;
     if (recent.length >= this.limits.leadsPerDay) throw new TooManyRequestsError(busy);
+    // One person tries a demo many times, and a demo never texts anyone.
+    if (this.business.demo === true) return;
     if (phoneE164 && recent.filter((l) => l.phoneE164 === phoneE164).length >= this.limits.leadsPerPhonePerDay) {
       throw new TooManyRequestsError(busy);
     }
@@ -52,6 +55,13 @@ export class LeadService {
 
   canText(lead) {
     return this.smsEnabled && !this.#whyNoText(lead);
+  }
+
+  // A hand-off raised here rather than by the assistant.
+  async #needsYou(lead, kind, reason) {
+    const events = [];
+    flagNeedsYou(this.ctx(lead, events), kind, reason);
+    for (const e of events) await this.#emit(e);
   }
 
   async #emit(event) {
@@ -99,9 +109,7 @@ export class LeadService {
 
     // SMS is live but we may not text this person: a human has to reach out instead.
     if (this.smsEnabled && !this.canText(lead) && !["booked", "needs_human", "opted_out"].includes(lead.status)) {
-      const reason = this.#whyNoText(lead);
-      this.store.updateLead(lead.id, { status: "needs_human", statusReason: reason });
-      await this.#emit({ type: "lead.needs_human", lead: { id: lead.id, name: lead.name, phone: lead.phone }, reason });
+      await this.#needsYou(lead, "undelivered", this.#whyNoText(lead));
     }
     return { lead: this.store.getLead(lead.id), reply };
   }
@@ -115,11 +123,9 @@ export class LeadService {
     if (lead.status === "opted_out") return { lead, reply: null };
     if (lead.transcript.filter((t) => t.role === "lead").length >= this.limits.messagesPerLead) {
       lead.transcript.push({ role: "lead", text: clean, at: new Date().toISOString() });
-      if (lead.status !== "needs_human") {
-        this.store.updateLead(lead.id, { status: "needs_human", statusReason: "long conversation" });
-        await this.#emit({ type: "lead.needs_human", lead: { id: lead.id, name: lead.name, phone: lead.phone }, reason: "long conversation; please take over" });
-      }
       this.store.save();
+      // Told once, even if something else already needs the owner: from here on the assistant is silent.
+      if (!openHandoffs(lead, "long").length) await this.#needsYou(lead, "long", "long conversation; please take over");
       return { lead, reply: null };
     }
     lead.transcript.push({ role: "lead", text: clean, at: new Date().toISOString() });
@@ -150,12 +156,14 @@ export class LeadService {
   stats() {
     const leads = this.store.listLeads();
     const times = leads.map((l) => l.firstResponseMs).filter((n) => typeof n === "number");
-    const by = (s) => leads.filter((l) => l.status === s).length;
+    // Counted from the visits, not the status: a booked customer who asks a question still has a visit.
+    const withVisit = new Set(this.store.listBookings().filter(isActiveBooking).map((b) => b.leadId));
+    const booked = leads.filter((l) => withVisit.has(l.id)).length;
     return {
       leads: leads.length,
-      booked: by("booked"),
-      needsHuman: by("needs_human"),
-      bookingRate: leads.length ? by("booked") / leads.length : 0,
+      booked,
+      needsHuman: leads.filter((l) => l.status === "needs_human").length,
+      bookingRate: leads.length ? booked / leads.length : 0,
       avgFirstResponseMs: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null,
     };
   }

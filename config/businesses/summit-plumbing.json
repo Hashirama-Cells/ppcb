@@ -1,5 +1,6 @@
 {
   "name": "Summit Plumbing & Heating",
+  "niche": "plumbing",
   "agentName": "Riley",
   "timezone": "America/Denver",
   "phone": "(555) 010-2200",
@@ -64,9 +65,18 @@
   "bookingDaysAhead": 7,
   "emergencyNote": "For active flooding or a gas smell, call (555) 010-2200 right away.",
   "faq": [
-    "Licensed and insured, 12 years in business.",
-    "No trip fee inside the service area.",
-    "We accept card, cash and financing for jobs over $1,000."
+    "No trip fee inside the service area."
   ],
+  "answers": {
+    "freeEstimates": "",
+    "licensedInsured": "Licensed and insured, 12 years in business.",
+    "insurance": "",
+    "warranty": "",
+    "materials": "",
+    "financing": "We accept card, cash and financing for jobs over $1,000.",
+    "howSoon": "",
+    "officeAddress": "",
+    "emergencyTarping": ""
+  },
   "demo": true
 }

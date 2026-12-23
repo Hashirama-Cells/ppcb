@@ -1,5 +1,6 @@
 {
   "name": "{name}",
+  "niche": "roofing",
   "agentName": "Riley",
   "timezone": "{timezone}",
   "phone": "{phone}",
@@ -55,7 +56,18 @@
     "sun": null
   },
   "slotMinutes": 120,
-  "emergencyNote": "For an active leak during a storm, call {phone} and we'll help you get it tarped.",
+  "emergencyNote": "If water is coming in right now, call {phone}.",
   "bookingDaysAhead": 7,
-  "faq": []
+  "faq": [],
+  "answers": {
+    "freeEstimates": "",
+    "licensedInsured": "",
+    "insurance": "",
+    "warranty": "",
+    "materials": "",
+    "financing": "",
+    "howSoon": "",
+    "officeAddress": "",
+    "emergencyTarping": ""
+  }
 }

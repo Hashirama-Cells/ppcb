@@ -1,5 +1,6 @@
 {
   "name": "{name}",
+  "niche": "hvac",
   "agentName": "Riley",
   "timezone": "{timezone}",
   "phone": "{phone}",
@@ -57,5 +58,16 @@
   "slotMinutes": 120,
   "emergencyNote": "If you smell gas, leave the house and call your gas company. For no heat in freezing weather, call {phone}.",
   "bookingDaysAhead": 7,
-  "faq": []
+  "faq": [],
+  "answers": {
+    "freeEstimates": "",
+    "licensedInsured": "",
+    "insurance": "",
+    "warranty": "",
+    "materials": "",
+    "financing": "",
+    "howSoon": "",
+    "officeAddress": "",
+    "emergencyTarping": ""
+  }
 }

@@ -47,10 +47,14 @@ test("a customer can only book one appointment (Claude tools)", async () => {
 });
 
 test("one phone number can't be used for endless leads", async () => {
-  const { service } = svc();
+  const { service } = svc({ biz: { ...business, demo: false } });
   for (let i = 0; i < 3; i++) await service.intake({ name: `N${i}`, phone: "(555) 010-4444" });
   await assert.rejects(service.intake({ name: "N4", phone: "555-010-4444" }), TooManyRequestsError);
   await service.intake({ name: "Other", phone: "5550104445" }); // a different number still works
+
+  // A demo is tried over and over by the same person, and never texts anyone.
+  const demo = svc().service;
+  for (let i = 0; i < 6; i++) await demo.intake({ name: `N${i}`, phone: "(555) 010-4444" });
 });
 
 test("daily lead cap per business", async () => {
@@ -95,8 +99,8 @@ test("rateLimiter allows `limit` hits per window", () => {
   assert.equal(allow("a"), true);
 });
 
-async function withServer(env, fn, limits) {
-  const services = buildServices({ businesses: new Map([[business.id, business]]), store: new Store(null), agent: new ScriptedAgent(), notify: async () => {}, smsEnabled: false, now });
+async function withServer(env, fn, limits, biz = business) {
+  const services = buildServices({ businesses: new Map([[biz.id, biz]]), store: new Store(null), agent: new ScriptedAgent(), notify: async () => {}, smsEnabled: false, now });
   const server = createServer({ services, defaultId: business.id, env, limits }).listen(0);
   try {
     await fn(`http://127.0.0.1:${server.address().port}`);
@@ -106,12 +110,24 @@ async function withServer(env, fn, limits) {
 }
 
 test("http: one visitor can't flood the lead form", async () => {
-  await withServer({}, async (base) => {
+  const flood = async (base) => {
     const post = (i) => fetch(`${base}/api/b/${business.id}/leads`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "x", phone: `55501000${10 + i}` }) });
     assert.equal((await post(1)).status, 201);
     assert.equal((await post(2)).status, 201);
     assert.equal((await post(3)).status, 429);
-  }, { leadsPerIp: 2 });
+  };
+  await withServer({}, flood, { leadsPerIp: 2 }, { ...business, demo: false });
+  await withServer({}, flood, { leadsPerIp: 1, demoLeadsPerIp: 2 }); // a demo has its own allowance
+});
+
+test("http: health names the deployed version", async () => {
+  const commit = async (env) => {
+    let health;
+    await withServer(env, async (base) => { health = await (await fetch(`${base}/api/health`)).json(); });
+    return health.commit;
+  };
+  assert.equal(await commit({ RENDER_GIT_COMMIT: "0123456789abcdef" }), "0123456");
+  assert.equal(await commit({}), null);
 });
 
 test("http: dashboard needs ADMIN_TOKEN when online", async () => {

@@ -1,5 +1,6 @@
 {
   "name": "Britt & Britt Roofing",
+  "niche": "roofing",
   "agentName": "Riley",
   "timezone": "America/New_York",
   "phone": "(910) 738-1085",
@@ -55,10 +56,19 @@
     "sun": null
   },
   "slotMinutes": 120,
-  "emergencyNote": "For an active leak during a storm, call (910) 738-1085 and we'll help you get it tarped.",
+  "emergencyNote": "If water is coming in right now, call (910) 738-1085.",
   "bookingDaysAhead": 7,
-  "faq": [
-    "Our office is at 751 E 13th St, Lumberton, NC."
-  ],
+  "faq": [],
+  "answers": {
+    "freeEstimates": "",
+    "licensedInsured": "",
+    "insurance": "",
+    "warranty": "",
+    "materials": "",
+    "financing": "",
+    "howSoon": "",
+    "officeAddress": "Our office is at 751 E 13th St, Lumberton, NC.",
+    "emergencyTarping": ""
+  },
   "demo": true
 }

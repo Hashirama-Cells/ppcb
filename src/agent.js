@@ -4,7 +4,7 @@
 //   - "claude":  Claude writes the replies and books through tools.
 //   - "scripted": a deterministic fallback so demos and tests run without an API key.
 import Anthropic from "@anthropic-ai/sdk";
-import { runTool } from "./tools.js";
+import { runTool, flagNeedsYou } from "./tools.js";
 import { ScriptedAgent } from "./scripted.js";
 
 export { ScriptedAgent };
@@ -19,6 +19,7 @@ export function detectMode() {
 
 export function buildSystemPrompt(b) {
   const services = b.services.map((s) => `- ${s.name}: ${s.price}`).join("\n");
+  const facts = [...(b.faq || []), ...Object.values(b.answers || {}).filter(Boolean)];
   return `You are ${b.agentName}, the scheduling assistant for ${b.name}, texting with a customer who just asked for service.
 
 Your job: reply fast, sound like a friendly human dispatcher, find out what they need, and get them booked into an appointment slot.
@@ -28,7 +29,7 @@ Services and pricing:
 ${services}
 Service area: ${b.serviceArea.join(", ")}
 Phone: ${b.phone}
-${b.faq.map((f) => `- ${f}`).join("\n")}
+${facts.map((f) => `- ${f}`).join("\n")}
 Emergencies: ${b.emergencyNote}
 
 How to work:
@@ -122,8 +123,7 @@ export class ClaudeAgent {
       });
 
       if (response.stop_reason === "refusal") {
-        store.updateLead(lead.id, { status: "needs_human", statusReason: "model declined" });
-        ctx.events.push({ type: "lead.needs_human", lead: { id: lead.id, name: lead.name }, reason: "model declined" });
+        flagNeedsYou(ctx, "ai_declined", "model declined");
         messages.length = startLen; // drop this turn so the history stays valid
         store.updateLead(lead.id, { apiMessages: messages });
         return `Thanks! A member of our team will reach out shortly. You can also call ${business.phone}.`;
