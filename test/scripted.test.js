@@ -6,11 +6,14 @@ import { Store } from "../src/store.js";
 import { ScriptedAgent } from "../src/agent.js";
 import { LeadService } from "../src/leads.js";
 import { loadBusiness, ROOT } from "../src/config.js";
-import { parseWhen } from "../src/timing.js";
+import * as timing from "../src/timing.js";
+import { isSalesPitch, readQuestions } from "../src/answers.js";
+import { availableSlots } from "../src/scheduling.js";
 import * as reading from "../src/reading.js";
 
 const { normalize, isClearStop, urgency, findAddress, readPick } = reading;
-const READERS = Object.entries(reading).filter(([name, f]) => typeof f === "function" && /^(is|wants|asks|cancels|mentions)/.test(name)).map(([, f]) => f);
+const { chooseSlot, parseWhen } = timing;
+const READERS = Object.entries({ ...reading, ...timing }).filter(([name, f]) => typeof f === "function" && /^(is|wants|asks|cancels|mentions)/.test(name)).map(([, f]) => f);
 
 const load = (id) => loadBusiness(path.join(ROOT, "config", "businesses", `${id}.json`));
 const roofer = load("blue-ribbon-roofing");
@@ -189,14 +192,43 @@ test("stops and emergencies get through past the message cap and past the cut-of
 });
 
 test("a 5,000-character message is read in a few milliseconds", () => {
-  const texts = ["ok ", "stop texting ", "no more ", "1 ", "12 oak ", "water the ceiling ", "do not call or ", "corner of a ", "not a ", "a", " ", "it is the ", "yes please thanks ", "roof hole ", "p.", "i want ", "'", "#1 ", "12a "]
+  const texts = ["ok ", "stop texting ", "no more ", "1 ", "12 oak ", "water the ceiling ", "do not call or ", "corner of a ", "not a ", "a", " ", "it is the ", "yes please thanks ", "roof hole ", "p.", "i want ", "'", "#1 ", "12a ", "your crew ", "not on the monday ", "monday and ", "between 1 to ", "can you do ", "how much is the ", "and do you ", "? ", "i work monday or ", "agua a "]
     .map((s) => s.repeat(5000).slice(0, 5000));
-  const readers = { normalize, isClearStop, urgency, findAddress: (t) => findAddress(t, { asked: true }), readPick: (t) => readPick(t, 3), all: (t) => READERS.forEach((f) => f(t)) };
+  const readers = { normalize, isClearStop, urgency, findAddress: (t) => findAddress(t, { asked: true }), readPick: (t) => readPick(t, 3), isSalesPitch,
+    readQuestions: (t) => readQuestions(t, roofer), chooseSlot: (t) => chooseSlot(t, { business: roofer, open: availableSlots(roofer, new Set(), now(), 200), now: now() }), all: (t) => READERS.forEach((f) => f(t)) };
   for (const [name, read] of Object.entries(readers)) {
     for (const text of texts) {
       const t = normalize(text);
       const times = [1, 2, 3].map(() => { const at = performance.now(); read(t); return performance.now() - at; });
       assert.ok(Math.min(...times) < 25, `${name} took ${Math.min(...times).toFixed(1)} ms on "${text.slice(0, 20)}"`);
     }
+  }
+});
+
+test("next tuesday is next week's, and spans of the day are read", () => {
+  const at = (text) => parseWhen(text, roofer, now());
+  assert.deepEqual(at("next tuesday at 8"), { dates: ["2026-11-17"], minutes: 480, part: null });
+  assert.deepEqual(at("this tuesday"), { dates: ["2026-11-10"], minutes: null, part: null });
+  assert.deepEqual(at("a week from tuesday").dates, ["2026-11-17"]);
+  assert.deepEqual(at("after 3"), { dates: null, minutes: null, part: [15 * 60, 24 * 60] });
+  assert.deepEqual(at("before noon").part, [0, 12 * 60]);
+  assert.equal(at("7 in the morning").minutes, 7 * 60);
+  // On a sunday, next tuesday is two days off.
+  assert.deepEqual(parseWhen("next tuesday", roofer, new Date("2026-11-08T17:00:00Z")).dates, ["2026-11-10"]);
+});
+
+test("a full calendar gives one clear message with the phone number", async () => {
+  const c = await chat(roofer);
+  for (const slot of availableSlots(roofer, new Set(), now(), 200)) c.service.store.addBooking({ leadId: "other", slot, service: "x" });
+  for (const text of ["tuesday", "after 3", "not mornings", "any day works"]) {
+    assert.match(await c.say(text), /^We're fully booked right now; someone from .* will call you to find a time\. You can also call \(910\) 483-7663\.$/, text);
+  }
+});
+
+test("every reply that promises a call or an answer gives the phone number", async () => {
+  for (const text of ["do yall do gutters", "call me", "yall never showed up", "hola necesito ayuda", "i work monday through friday"]) {
+    const c = await chat(roofer);
+    assert.match(await c.say(text), /\(910\) 483-7663/, text);
+    assert.equal(c.lead.status, "needs_human", text);
   }
 });

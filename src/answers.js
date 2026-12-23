@@ -23,7 +23,8 @@ const TOPICS = {
   freeEstimates: [
     `${DO} (?:do|give|offer|have|provide|get) (?:any )?free ${LOOK}`, `(?:are|is) ${LOOK} (?:really |all |always )?free`, `free ${LOOK}`,
     `${DO} charge (?:anything |money |a fee |us |me )?(?:for|to (?:do|give|get)) ${LOOK}`, `${DO} charge (?:anything |a fee |me )?(?:to|for) (?:come|coming) (?:out|look|out and look|by|out to look)(?: at (?:it|my roof|the roof))?`,
-    `(?:does|will|would|is) (?:it|there) (?:cost|a (?:charge|fee|cost))(?: anything| money| me)? (?:for|to (?:get|have)) ${LOOK}`,
+    `(?:does|will|would|is) (?:it|there) (?:cost|a (?:charge|fee|cost))(?: anything| money| me)? (?:for|to (?:get|have)) ${LOOK}`, `how much (?:is|are|does|for|would|will)(?: it (?:be )?for)? (?:an?|the|your) (?:roof )?(?:estimate|quote|bid)(?: (?:cost|be|run))?`,
+    `(?:is it free|(?:does|will) it cost (?:anything|money)) (?:for ${YOU} )?to (?:come|have you come)(?: (?:out|and|by|to|look|see|at|it|my|the|roof))*`,
   ],
   licensedInsured: [
     `${ARE} (?:a |an |all |fully |properly |both )*(?:licensed|insured)(?: (?:and|or) (?:fully )?(?:licensed|insured))?(?: (?:roofers?|contractors?|company|business|and all that))?`,
@@ -36,7 +37,7 @@ const TOPICS = {
   warranty: [
     `${DO} (?:have|offer|give|provide|do|got) (?:a |any |some |your )?(?:kind of |sort of |type of )?(?:workmanship )?(?:warranty|warranties|guarantees?)(?: (?:on|for|with) ${ROOF_JOB})?`,
     `what (?:is (?:your|the) |kind of |type of |sort of |kinda )?(?:a )?(?:warranty|warranties|guarantee)(?: (?:do|does|is) ${YOU}(?: (?:have|offer|give|provide))?)?(?: (?:on|for|like|with)(?: ${ROOF_JOB})?)?`,
-    "how long is (?:your|the) (?:warranty|guarantee)", `${DO} (?:guarantee|warranty|warrant|stand behind) your (?:work|repairs|roofs)`, `is (?:your|the) work (?:guaranteed|warrantied|warranted|under warranty)`,
+    "how long is (?:your|the) (?:warranty|guarantee)(?: good(?: for)?)?", `${DO} (?:guarantee|warranty|warrant|stand behind) your (?:work|repairs|roofs)`, `is (?:your|the) work (?:guaranteed|warrantied|warranted|under warranty)`,
     "(?:is there|does it come with|does it have) (?:a |any )?(?:warranty|guarantee)", "warranty|warranties",
   ],
   materials: [
@@ -44,7 +45,7 @@ const TOPICS = {
     `what (?:kind|type|brand) (?:do|does) ${YOU} (?:use|install)`, `what (?:shingles?|materials) (?:is|are) (?:used|you using)`,
   ],
   financing: [
-    `${DO} (?:have|offer|do|provide|take|got|accept) (?:any |a )?(?:kind of )?(?:financing|finance|payment plans?|payments)(?: (?:options?|plans?|available))?(?: (?:on|for) ${ROOF_JOB})?`,
+    `${DO} (?:have|offer|do|provide|take|got|accept) (?:any |a )?(?:kind of )?(?:financing|finance|payment plans?|monthly payments)(?: (?:options?|plans?|available))?(?: (?:on|for) ${ROOF_JOB})?`,
     `${DO} finance(?: ${ROOF_JOB})?`, "is (?:there )?(?:any )?financing(?: available)?", `(?:can|could) (?:i|we) (?:finance|make payments on|get financing (?:on|for)) (?:a |the |my )?(?:it|this|new roof|roof|roof replacement)`,
     "(?:can|could) (?:i|we) (?:make payments|do payments|get financing|finance)", "financing(?: available| options)?",
   ],
@@ -62,7 +63,7 @@ const TOPIC_RX = Object.entries(TOPICS).map(([topic, patterns]) => [topic, all(p
 
 const DAY = "(?:(?:on |this |the )?(?:mon|tues|wednes|thurs|fri|satur|sun)days?|on (?:the )?weekends?|(?:the )?weekends?|weekdays|today|now|right now|tomorrow)";
 const HOURS = all([
-  "what (?:are|is) (?:your|the) (?:business |office |normal |regular )?hours(?: like)?", `what hours (?:are|do|is) ${YOU}(?: (?:open|work|keep|there))?`, "(?:your |business |office )?hours", `what (?:time|day|days) (?:do|does|are) ${YOU} (?:open|close|work|open up|get off|get in|start|quit)(?: (?:at|up|until|${DAY}))*`,
+  "what (?:are|is) (?:your|the) (?:business |office |normal |regular )?hours(?: like)?", `what hours (?:are|do|is) ${YOU}(?: (?:open|work|keep|there))?`, "(?:your |business |office )?hours", `what (?:time|day|days) (?:(?:do|does|are) )?${YOU} (?:open|close|work|open up|get off|get in|start|quit)(?: (?:at|up|until|${DAY}))*`,
   `when (?:do|does|are) ${YOU} (?:open|close|closed|work)(?: (?:up|${DAY}))*`, `(?:what is the latest|how (?:late|early)) (?:do|are|can|will|would|does) ${YOU} (?:open|work|come|stay open|come out|start|run)(?: (?:until|${DAY}))*`,
   `(?:what is )?the (?:latest|earliest) (?:time )?${YOU} (?:open|work|close|can come|will come|come)(?: out)?`, `what is the latest(?: time)?(?: ${YOU} (?:can|will) come(?: out)?)?`, `${ARE} (?:open|closed)(?: (?:until|${DAY}))*`, `${DO} (?:work|open|come out|do (?:jobs|work|visits|estimates))(?: ${DAY})+`,
 ].join("|"));
@@ -78,7 +79,7 @@ const CONTACT = all([
   `(?:do ${YOU} have|is there|can i (?:get|have)) (?:a|your|the) (?:phone |office )?number(?: (?:i|we) can call| to call)?`, `how (?:do|can|would) (?:i|we) (?:call|reach|get (?:a )?hold of|get in touch with|contact) (?:you|someone|somebody|the office)(?: guys)?`, "can i (?:just )?call you",
 ].join("|"));
 const SERVICES = all([
-  `what (?:all )?(?:(?:kind|kinds|type|types|sort) of )?(?:services?|work|jobs?|stuff|things|repairs|roofing) (?:do|does|can) ${YOU} (?:do|offer|provide|have|handle)`, `what (?:all )?(?:do|does|can) ${YOU} (?:do|offer|fix|work on)`, "what (?:are )?your services", "(?:your )?services",
+  `what (?:all )?(?:(?:kind|kinds|type|types|sort) of )?(?:services?|work|jobs?|stuff|things|repairs|roofing) (?:(?:do|does|can) )?${YOU} (?:do|offer|provide|have|handle)`, `what (?:all )?(?:do|does|can) ${YOU} (?:do|offer|fix|work on)`, "what (?:are )?your services", "(?:your )?services",
   `${DO} (?:do|offer|handle) (?:roofs?|roofing|roof work|roofing work)`, `${ARE} (?:a )?(?:roofers?|roofing company)`,
 ].join("|"));
 
@@ -97,7 +98,8 @@ const ROOFING_JOBS = [
   { tell: "inspection", with: "roof", named: [/^(?!.*(?:storm|hail)).*(?:inspection|check)/i] },
   { tell: "new replacement reroof tear", with: "roof whole full complete entire old off installation", named: [/replacement/i] },
   { tell: "leak", with: "roof repair small stop bad ceiling", named: [/leak/i, /repair/i] },
-  { tell: "repair shingle flashing", with: "roof replacement missing few couple loose small minor", named: [/roof repair/i, /repair/i] },
+  { tell: "repair", with: "roof shingle flashing missing few couple loose small minor", named: [/roof repair/i, /repair/i] },
+  { tell: "replacement", with: "shingle flashing missing few couple loose", named: [/roof repair/i, /repair/i] }, // "replace some shingles"
 ].map((j) => ({ ...j, tell: setOf(j.tell), with: setOf(j.with) }));
 
 // The listed service these words name, and nothing else. Undefined when any word is left over.
@@ -132,14 +134,14 @@ function serviceAnswer(piece, business) {
 
 // ---- prices: only for the one service named, or the one on their request when none is
 
-const ASKS_PRICE = /\bhow much\b|\b(?:what|whats)\b.*\b(?:cost|costs|charge|price|prices|pricing|rates?|run)\b|^(?:(?:do|does|can|could) (?:you|i|we) (?:have|get|give me) )?(?:a |the |your |any )?(?:rough |ballpark )?(?:price|cost|pricing|prices|quote)\b/;
+const ASKS_PRICE = /\bhow much\b|\b(?:what|whats)\b.*\b(?:cost|costs|charge|price|prices|pricing|rates?|run)\b|^(?:(?:do|does|can|could) (?:you|i|we) (?:have|get|give me) |(?:i |we )?(?:just )?(?:need|want|would like|looking for) (?:to get )?)?(?:a |the |your |any |some )?(?:rough |ballpark )?(?:price|cost|pricing|prices)\b/;
 const PRICE_WORDS = setOf("how much what is are was be does do would will it this that cost costs price prices pricing charge charges run rate rates for of on to get have having give can could you your the a an my me us i we usually typically normally about roughly around average ballpark rough going so approximately need like quote quotes estimate estimates if want wanted looking at done all if please");
 const VISIT_WORDS = setOf("come out look visit");
+
 function priceAnswer(piece, business, lead) {
   if (!ASKS_PRICE.test(piece)) return null;
   const left = words(piece).filter((w) => !PRICE_WORDS.has(w));
-  const isVisit = left.length ? left.every((w) => VISIT_WORDS.has(w)) : /\b(?:for|is|get|would) (?:an? |the |your )?(?:estimate|quote)\b/.test(piece);
-  if (isVisit) return topicAnswer("freeEstimates", business, { asked: true });
+  if (left.length && left.every((w) => VISIT_WORDS.has(w))) return topicAnswer("freeEstimates", business, { asked: true });
   const wanted = left.length ? serviceFor(left.join(" "), business) : business.services.find((s) => s.name === lead.service);
   return wanted ? { fact: `Pricing: ${wanted.name}: ${wanted.price}.`, exact: true } : null;
 }
@@ -179,7 +181,7 @@ function topicAnswer(topic, business, { asked = false } = {}) {
 
 const townsOf = (business) => business.serviceArea.map((area) => {
   const name = area.replace(/ and (?:the )?surrounding areas?$/i, "");
-  return { name, plain: bare(normalize(name)).replace(/ s\b/g, "s") };
+  return { name, plain: bare(normalize(name)).replace(/ s\b/g, "s").replace(/\bsaint\b/g, "st") };
 });
 const areaLine = (business) => `We serve ${listWords(business.serviceArea)}.`;
 
@@ -196,7 +198,7 @@ function placeAnswer(piece, business) {
 
 const PITCH = new RegExp([
   "\\b(?:are |is )?(?:you|your company)(?: guys| all)? (?:currently |still )?hiring\\b", "\\blooking for (?:some |any |roofing |a |full time |part time )*(?:work|jobs?|employment|position)(?: as\\b.*| with you.*)?$", "\\b(?:need|needing|hire|hiring) (?:any |some |more |extra )*(?:help|workers|hands|laborers|labor|roofers|subs|subcontractors|installers|crews)\\b",
-  "\\b(?:apply|application|applying) (?:for|to work)\\b", "\\bjob (?:openings?|application|opportunit\\w+)\\b", "\\b(?:any|have|open) positions?\\b", "\\bi am (?:a )?(?:roofer|sub|subcontractor)\\b.*\\b(?:work|crew|years|experience)\\b",
+  "\\b(?:apply|application|applying) (?:for|to work)\\b", "\\bjob (?:openings?|application|opportunit\\w+|posting|listing|ad)\\b", "^(?:(?:hey|hi|hello) )*(?:hiring|can i apply)$", "\\b(?:buy|need|want|sell) (?:any |some |more |roofing )*leads\\b", "\\bwe buy (?:houses|homes)\\b", "\\b(?:top|first page|page one) of google\\b", "\\byou (?:need|want) (?:a |an )?(?:new |better )?(?:website|web site)\\b", "\\b(?:any|have a|have any|have|open) positions?\\b", "\\bi am (?:a )?(?:roofer|sub|subcontractor)\\b.*\\b(?:work|crew|years|experience)\\b",
   "\\b(?:get|bring|send|generate|give|sell|provide) (?:you|your (?:company|business)) (?:\\w+ ){0,3}(?:leads|customers|clients|jobs|traffic)\\b", "\\b(?:roofing|qualified|exclusive|more) leads\\b",
   "\\bwe (?:do|build|make|offer|provide|design|sell|help) (?:\\w+ ){0,5}(?:for|with|to|other) (?:\\w+ )?(?:roofers|contractors|roofing companies|companies|businesses|your business)\\b", "\\b(?:seo|your google (?:ranking|listing|reviews)|web ?design|grow your (?:business|company)|your (?:website|web site) (?:could|is|needs|looks))\\b",
 ].join("|"));
@@ -205,8 +207,9 @@ export const isSalesPitch = (t) => PITCH.test(bare(t));
 // ---- reading the whole message
 
 // Words around a question that ask nothing themselves.
-const LEAD_IN = /^(?:(?:hey|hi|hello|ok|okay|so|and|also|well|but|plus|just|please|thanks|yes|yeah|no|sir|maam|good morning|good afternoon|good evening|morning|quick question|question|one more (?:question|thing)|i have a (?:quick )?question|by the way|btw|(?:i |we |i am |we are |my \w+ |was |just |is |he |she )*(?:wondering|curious|asking|(?:want|wants|need|needs|would like|wanted) to (?:know|ask|see))(?: (?:if|about|whether))?|(?:can|could|would|will) (?:you|someone|anyone) (?:please )?tell me(?: (?:if|about|whether))?|do you know(?: (?:if|whether))?|let me know(?: (?:if|whether))?|any chance(?: that)?|if) )+/;
+const LEAD_IN = /^(?:(?:hey|hi|hello|ok|okay|so|and|also|well|but|plus|just|please|thanks|yes|yeah|no|sir|maam|good morning|good afternoon|good evening|morning|quick question|question|one more (?:question|thing)|i have a (?:quick )?question|by the way|btw|(?:i |we |i am |we are |my \w+ |was |just |is |he |she )*(?:wondering|curious|asking|(?:want|wants|need|needs|would like|wanted) to (?:know|ask|see))(?: (?:if|about|whether))?|(?:can|could|would|will) (?:you|someone|anyone) (?:please )?tell me(?: (?:if|about|whether))?|do you know(?: (?:if|whether))?|let me know(?: (?:if|whether))?|any chance(?: that)?|if|(?:what|how) about) )+/;
 const TAIL = /(?: (?:please|thanks|thank you|too|as well|also|by the way|btw|at all|or not|or no|or what|right|ok|sir|maam|anyway|though|there|then|exactly|again|if so|if you do not mind me asking|if you do not mind))+$/;
+const NAME_ONLY = /^(?:(?:hey|hi|hello|good \w+) )*(?:my name is|this is) \w+(?: \w+)?$/;
 const HARMLESS = setOf("hey hi hello ok okay yes yeah no please thanks thank you sir maam just i we need want would like looking am are get a an the my our for free estimate estimates quote quotes roof here this is pat good morning afternoon evening curious wondering question quick have trying to of some prices price ballpark");
 const QUESTION_NEXT = / (?:and|but|so|also|or|plus)(?: also)? (?=(?:what|when|where|who|why|how|(?:do|does|can|could|will|would|are|is|have|has) (?:you|your|i|we|it|there|someone|the|my|this|that))\b)/;
 
@@ -215,7 +218,7 @@ const RUN_ON = / (?=(?:(?:do|does|can|could|will|would|are) you|how (?:much|soon
 const ALREADY_ASKING = /\b(?:what|when|where|who|why|how|which|if|whether|know|tell|see|wondering|curious|that|than|as|do|does|can|could|will|would|are|is)\b/;
 function splitRunOn(p) {
   const m = RUN_ON.exec(p);
-  return m && !ALREADY_ASKING.test(p.slice(0, m.index).replace(/\b(?:is|are|will|can) (?=\w+)/g, "")) ? [p.slice(0, m.index), ...splitRunOn(p.slice(m.index + 1))] : [p];
+  return m && !ALREADY_ASKING.test(p.slice(0, m.index).replace(/\b(?:(?:do|does|did|can) not|is|are|will|can)\b/g, "")) ? [p.slice(0, m.index), ...splitRunOn(p.slice(m.index + 1))] : [p];
 }
 const pieces = (t) => (t.replace(/\bst\. (?=[a-z])/g, "st ").replace(/\b(?:etc|vs|approx)\./g, " ").match(/[^.!?;,\n]+[?]?/g) || [])
   .flatMap((p) => p.split(QUESTION_NEXT).map((s, i, list) => (i < list.length - 1 && p.endsWith("?") ? `${s}?` : s)))
@@ -223,13 +226,13 @@ const pieces = (t) => (t.replace(/\bst\. (?=[a-z])/g, "st ").replace(/\b(?:etc|v
 
 function answerPiece(piece, business, lead) {
   if (words(bare(piece)).length > 18) return null; // a stored sentence is for a short question
-  const core = bare(piece).replace(LEAD_IN, "").replace(TAIL, "");
+  const core = bare(piece).replace(LEAD_IN, "").replace(TAIL, "").replace(/ n /g, " and ").replace(/\bkinda\b/g, "kind of").replace(/\bsaint\b/g, "st");
   if (words(core).length > 12) return null;
   for (const [topic, rx] of TOPIC_RX) {
-    if (rx.test(core)) return topicAnswer(topic, business, { asked: /\bcharge\b|\bcost\b/.test(core) }) || { unsure: true };
+    if (rx.test(core)) return topicAnswer(topic, business, { asked: /\bcharge\b|\bcost\b|\bhow much\b/.test(core) }) || { unsure: true };
   }
   if (HOURS.test(core)) return { fact: hoursLine(business) };
-  if (AREA.test(core)) return { fact: areaLine(business) };
+  if (AREA.test(core)) return { fact: areaLine(business), here: /\b(?:here|way|far|my|this|our|the)\b/.test(core) };
   if (CONTACT.test(core)) return { fact: `You can reach us at ${business.phone}.` };
   if (SERVICES.test(core)) return { fact: `We do ${listWords(business.services.map((s) => lowerFirst(s.name)))}.` };
   // "...in Hope Mills" adds nothing when we go there; any other town is a condition we can't answer.
@@ -240,6 +243,7 @@ function answerPiece(piece, business, lead) {
 // What a message asks:
 //   facts - sentences on file that answer it     unsure - something is asked that the file can't answer
 //   times - they want to know when we can come   rest   - what is left to read for a day or time
+//   timing - a question about a day or time is in "rest"
 //   statement - they also told us something worth keeping
 export function readQuestions(t, business, lead = {}) {
   const facts = [];
@@ -247,6 +251,7 @@ export function readQuestions(t, business, lead = {}) {
   const told = [];
   let unsure = false;
   let times = false;
+  let timing = false;
   let exact = [];
   const insured = /\binsur(?:ance|ed)\b/.test(t);
   for (const raw of pieces(t).slice(0, 20)) {
@@ -257,14 +262,16 @@ export function readQuestions(t, business, lead = {}) {
       if (answer.exact) exact.push(answer.fact);
       if (answer.fact) facts.push(answer.fact);
       if (answer.unsure) unsure = true;
+      if (answer.here && told.length) unsure = true; // "I'm in Laurinburg, do you come out here?"
     } else if (asksForTimes(piece)) times = true;
     else if (!isQuestion(piece) || asksForVisitTime(piece) || wantsOtherTimes(piece)) {
       rest.push(raw);
-      if (!isQuestion(piece) && !isThanks(piece) && !words(bare(piece)).every((w) => HARMLESS.has(w))) told.push(raw);
+      if (isQuestion(piece)) timing = true;
+      if (!isQuestion(piece) && !isThanks(piece) && !NAME_ONLY.test(bare(piece)) && !words(bare(piece)).every((w) => HARMLESS.has(w))) told.push(raw);
     } else unsure = true;
   }
   // "It's a double wide. Do you do roof replacement?" A yes or a price could be wrong here.
   if (told.length && exact.length) unsure = true;
   else exact = [];
-  return { facts: [...new Set(facts)].filter((f) => !exact.includes(f)), unsure, times, rest: rest.join(", "), statement: told.length > 0 };
+  return { facts: [...new Set(facts)].filter((f) => !exact.includes(f)), unsure, times, timing, rest: rest.join(", "), statement: told.length > 0 };
 }

@@ -9,12 +9,13 @@ import { isSalesPitch, readQuestions } from "./answers.js";
 import { chooseSlot, copiedFromMenu, openSlots, wantsEarlier, wantsOtherTimes } from "./timing.js";
 import {
   normalize, bare, tapback, isYes, isNo, isThanks, isUnclearStop, isContactPreference, isCorrection, isWrongNumber, asksWho, asksIfBot, isClearNo,
-  urgency, isComplaint, wantsPerson, isSpanish, readPick, mentionsPick, isQuestion, isFlexible, wantsChange, cancelsVisit, findAddress,
+  urgency, isComplaint, wantsPerson, isSpanish, sentences, readPick, mentionsPick, isQuestion, isFlexible, wantsChange, cancelsVisit, findAddress,
 } from "./reading.js";
 
 const FORM = "[Form submission]";
 const FOLLOW_UP_KINDS = ["emergency", "person", "upset", "reschedule"];
 const GREETING = /^(?:(?:hey|hi|hello|good|morning|afternoon|evening|there|you|all|hola|buenos dias|buenas tardes) ?)+$/;
+const HAS_QUESTION = /^(?:(?:hey|hi|hello|ok|well|yes|so) )*(?:(?:i |we )?(?:have|got) (?:a |some |another |one more )?(?:quick |few )?questions?|(?:can|could|may) i ask (?:you )?(?:a (?:quick )?question|something)|quick question)(?: (?:please|for you|first|real quick))*$/;
 const WAITING = /\b(?:waiting|nobody|no one|no answer|not (?:called|heard)|has not|hello|it is been|did not (?:call|answer))\b/;
 
 export class ScriptedAgent {
@@ -60,7 +61,7 @@ export class ScriptedAgent {
       if (isNo(t)) return say("No problem. What day would suit you better?");
       if (yesWithMore(answer)) {
         if (bare(answer).split(" ").length > 1) this.#keep(ctx, visit, said);
-        return this.#askToConfirm(ctx, pending, say);
+        return this.#askToConfirm(ctx, pending, say, this.#answer(ctx, t, pass)); // "yes, and are you licensed?"
       }
     }
 
@@ -68,8 +69,10 @@ export class ScriptedAgent {
     if (asksWho(t)) {
       return say(`This is ${business.agentName}, the automated assistant for ${business.name.replace(/\.$/, "")}.${lead.service ? ` You asked us about ${lead.service.toLowerCase()}.` : ""} You can reach the office at ${business.phone}.`);
     }
-    if (asksIfBot(t)) {
-      const honest = `Yes, I'm the automated assistant for ${business.name.replace(/\.$/, "")}. If you'd rather talk to a person, reply "call me" or call ${business.phone}.`;
+    const others = sentences(t).filter((s) => !asksIfBot(s)).join(". "); // "Is this a bot? I need a new roof."
+    if (asksIfBot(t) || (others.length < bare(t).length && !isQuestion(others) && !wantsPerson(others) && !isComplaint(others))) {
+      if (!asksIfBot(t)) this.#keep(ctx, visit, others);
+      const honest = `I'm ${business.agentName}, the automated assistant for ${business.name.replace(/\.$/, "")}. If you'd rather talk to a person, reply "call me" or call ${business.phone}.`;
       return isForm ? this.#offer(ctx, null, say, honest) : say(honest);
     }
     if (isWrongNumber(t, firstName(lead))) {
@@ -93,7 +96,8 @@ export class ScriptedAgent {
     if (waitingOn && !isForm && !(pick?.pure && !visit)) return this.#followUp(ctx, waitingOn, t, pass, say);
 
     if (isSpanish(t)) {
-      pass("person", "Spanish speaker");
+      const change = visit && /\b(?:cancelar|cambiar|no puedo|otr[oa] (?:hora|dia))\b/.test(t);
+      pass(change ? "reschedule" : "person", change ? "Spanish speaker, wants to change the visit" : "Spanish speaker");
       return say(`Gracias. Alguien de ${business.name} le llamará pronto. También puede llamar al ${business.phone}. / Thanks. Someone from ${business.name} will call you soon. You can also call ${business.phone}.`);
     }
     if (isComplaint(t)) {
@@ -112,6 +116,7 @@ export class ScriptedAgent {
     }
 
     if (urgent === "maybe") leadIn.unshift(business.emergencyNote);
+    if (HAS_QUESTION.test(bare(t)) && !isForm) return say("Sure, go ahead. What would you like to know?");
     if (visit) return this.#afterBooking(ctx, { visit, found, said, t, pass, say });
 
     // A choice of time. Only a pure pick books; a choice with anything else in it is asked back.
@@ -136,10 +141,11 @@ export class ScriptedAgent {
     // Facts and "I'll have someone get back to you" go in front of whatever comes next.
     let answered = null;
     const info = () => (answered ||= this.#answer(ctx, asked, pass));
-    const toRead = asked.rest;
-    const choice = found ? null : chooseSlot(toRead, { offered: lead.offeredSlots, business, open, now: ctx.now() });
-    const soonest = !isForm && isFlexible(t) && (lead.offeredSlots || []).find((s) => open.includes(s));
-    if (soonest) return this.#askToConfirm(ctx, soonest, say);
+    const choice = found ? null : chooseSlot(asked.rest, { offered: lead.offeredSlots, business, open, now: ctx.now() });
+    if (!isForm && isFlexible(t)) {
+      const soonest = (lead.offeredSlots || []).find((s) => open.includes(s)) || open[0];
+      return soonest ? this.#askToConfirm(ctx, soonest, say) : this.#offer(ctx, null, say);
+    }
     if (choice?.ask && !isForm) {
       this.#keep(ctx, visit, said, bare(t).split(" ").length > 6);
       return this.#askToConfirm(ctx, choice.ask, say, info());
@@ -151,8 +157,8 @@ export class ScriptedAgent {
       if (!choice.offer.length && open.length) return this.#noTimes(ctx, say, info());
       return this.#offer(ctx, choice.offer, say, ...info(), open.length ? choice.note : "");
     }
-    if (wantsOtherTimes(toRead) && !isForm) return this.#laterTimes(ctx, open, say, info());
-    if (wantsEarlier(toRead) && !isForm) return this.#earlierTimes(ctx, open, say, info());
+    if (wantsOtherTimes(asked.rest) && !isForm) return this.#laterTimes(ctx, open, say, info());
+    if (wantsEarlier(asked.rest) && !isForm) return this.#earlierTimes(ctx, open, say, info());
 
     if (cancelsVisit(t) && !isForm) {
       pass("reschedule", "wants to cancel or change a visit we don't have on file here");
@@ -163,6 +169,7 @@ export class ScriptedAgent {
       return say(`No problem, thanks for letting us know! If anything changes, call ${business.phone} or just write back here.`);
     }
 
+    if (asked.timing) asked.unsure = true; // "can you come when it stops raining?" named no time we could read
     if (asked.facts.length || asked.unsure || asked.times) {
       this.#keep(ctx, visit, said, asked.statement);
       return this.#offer(ctx, null, say, ...info());
@@ -209,7 +216,7 @@ export class ScriptedAgent {
     if (!bare(t) || isThanks(t) || isYes(t)) return say(askAddress ? `Thanks! ${askAddress}` : `Great, see you ${when}!`);
     const asked = readQuestions(t, business, lead);
     const choice = chooseSlot(asked.rest, { offered: lead.offeredSlots, business, open: openSlots(ctx), now: ctx.now() });
-    const asksVisitTime = /\b(?:what time|when)\b.*\b(?:it|you|visit|appointment|someone)\b|\b(?:visit|appointment|we|you) still (?:on|coming|good)\b/.test(bare(t));
+    const asksVisitTime = /\b(?:what time|when)\b.*\b(?:it|you|visit|appointment|someone)\b|\b(?:it|this|that|visit|appointment|we|you) still (?:on|coming|good|a go)\b/.test(bare(t));
     if (!asksVisitTime && (wantsChange(t) || isClearNo(t) || mentionsPick(t) || choice || wantsEarlier(t) || wantsOtherTimes(t))) {
       pass("reschedule", "wants to change or cancel the visit");
       return say(thanks, `No problem. I've let the team at ${business.name} know, and someone will call you to sort it out. Your visit is still down for ${when} until then. You can also call ${business.phone}.`);
@@ -217,6 +224,7 @@ export class ScriptedAgent {
     if (isNo(t)) return say(`Okay. You're booked for ${when}.`, askAddress);
     const onlyTime = !asked.facts.length && ((asksVisitTime && isQuestion(t)) || (asked.times && !asked.unsure));
     if (onlyTime) return say(thanks, `You're booked for ${when}.`);
+    if (asked.timing) asked.unsure = true;
     if (asked.facts.length || asked.unsure) {
       this.#keep(ctx, visit, said, asked.statement);
       return say(thanks, ...this.#answer(ctx, { ...asked, times: false }, pass), `You're booked for ${when}.`);

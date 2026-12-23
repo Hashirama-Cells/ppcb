@@ -19,9 +19,9 @@ const CLOCK = "(?:\\d{1,2}(?::\\d\\d)? ?(?:am|pm)|\\d{1,2}:\\d\\d|noon|(?:at|aro
 // ---- is this about a visit at all?
 
 // A time inside a sentence about something else is not a request: "I work at 2", "it stormed all day saturday".
-const STORY = /\b(?:i|we|he|she|husband|wife|shift) (?:\w+ )?(?:work|works|get off|gets off|got off)\b|\blets out\b|\b(?:stormed|rained|hailed|hail|noticed|started|hit|fell|came|happened|leaked|since|ago|shift|church|been|supposed to rain|pitch|was|were)\b|\bhave (?:a|an|my) \b|\bdoctors?\b|\blast (?:night|week|month|year|time|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/;
-const ASKS_FOR_TIME = /\b(?:can|could|come|stop by|book|schedule|appointment|visit|open|available|availability|works?|want|need|prefer|better|best|good|fine|great|how about|what about|free|anytime|any time|home|like|put me down|please|earliest|instead|one|lets|do)\b/;
-const TIMING_WORDS = new RegExp(`\\b(?:this|next|the|on|at|in|around|about|by|after|before|between|from|to|until|till|or|and|also|then|later|than|no|not|any time|anytime|ok|yes|nope|hi|hey|maybe|make it|any|day|days|week|weekdays?|weekends?|sometime|time|today|tonight|tomorrow|mornings?|noon|midday|lunch|afternoons?|evenings?|nights?|after work|${WEEKDAY}|${MONTH}|\\d{1,2}(?::\\d\\d)? ?(?:am|pm)?|\\d{1,2}(?:st|nd|rd|th)|\\d{1,2} \\d{1,2}|am|pm|oclock|o clock|right now|now|minutes?|hours?|an)\\b`, "g");
+const STORY = /\b(?:i|we|he|she|husband|wife|shift) (?:\w+ )?(?:work|works|get off|gets off|got off)\b|\blets out\b|\bkids? (?:get|gets|nap|come|are)\b|\b(?:stormed|rained|hailed|hail|noticed|started|hit|fell|came|happened|leaked|since|ago|shift|church|been|supposed to rain|pitch|was|were)\b|\bhave (?:a|an|my) \b|\bdoctors?\b|\blast (?:night|week|month|year|time|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/;
+const ASKS_FOR_TIME = /\b(?:(?:i am|we are) off(?= (?:on |all |tomorrow|today|[a-z]+days?\b))|ok|okay|possible|able|suits?|looks?|can|could|come|stop by|book|schedule|appointment|visit|open|available|availability|works?|want|need|prefer|rather|better|best|good|fine|great|how about|what about|free|anytime|any time|home|like|put me down|please|earliest|instead|one|lets|do)\b/;
+const TIMING_WORDS = new RegExp(`\\b(?:this|next|the|on|at|in|around|about|by|after|before|between|from|to|until|till|or|and|also|then|later|than|no|not|any time|anytime|ok|yes|nope|hi|hey|maybe|make it|any|day|days|week|weekdays?|weekends?|sometime|time|today|tonight|tomorrow|mornings?|noon|midday|lunch|afternoons?|evenings?|nights?|after work|${WEEKDAY}|${MONTH}|\\d{1,2}(?::\\d\\d)? ?(?:am|pm)?|\\d{1,2}(?:st|nd|rd|th)|\\d{1,2} \\d{1,2}|am|pm|oclock|o clock|right now|now|minutes?|hours?|an|a|only|early|late|lunchtime|first thing|end of|month|year|couple|few|weeks?|of|through)\\b`, "g");
 
 // The part of the message that asks for a day or time, or null.
 export function timeRequest(t) {
@@ -37,25 +37,27 @@ const OUT = "(?: (?:come|be|get|make it|stop|swing|send|look|start|available|ope
 const FOR_A_LOOK = "(?:come|come out|come by|stop by|swing by|come over|send (?:someone|somebody|a guy|one of your guys)|take a look|look at|check out|check on|give (?:me|us) (?:an?|some)|schedule|set up|get (?:someone|somebody)|get (?:an?|my|me|us)|book)";
 const TIMES_QUESTION = new RegExp(`^(?:(?:hey|hi|hello|ok|so|and|also|well|yes|just|please|wondering|i was|i am|do you know|any idea|need to know|want to know|was) )*(?:${[
   `(?:how (?:soon|quick|quickly|fast|early)|when|what (?:time|day|days|times)|what is (?:the )?(?:soonest|earliest|earliest time|first day|next day)(?: that)?|how long (?:before|until|till)) (?:can|could|will|would|is|are|do|might) ${WHO}${OUT}`,
-  `(?:how soon|how long (?:before|until|till)|when) ${WHO} (?:can|could|will|would|are|is)${OUT}`, "how soon", "when can (?:we|i) (?:get|have|schedule|book|set up|do)(?: (?:this|it|an?|my|the|someone|somebody|estimate|quote|inspection|appointment|out|here|to|come|look|at|roof|over|by|visit))*",
+  `(?:how soon|how long (?:before|until|till)|when) ${WHO} (?:can|could|will|would|are|is)${OUT}`, "how soon", "when (?:is|are) (?:your|the) (?:next|first|soonest|earliest) (?:openings?|available|appointments?|slots?|times?)(?: (?:open|available|slot|time|appointment|opening))*", "what (?:are|were) (?:the|those|your) (?:times?|options|openings)(?: (?:again|open|available|you have))*", "when can (?:we|i) (?:get|have|schedule|book|set up|do)(?: (?:this|it|an?|my|the|someone|somebody|estimate|quote|inspection|appointment|out|here|to|come|look|at|roof|over|by|visit))*",
   `what (?:is|are) your (?:next |first |earliest |soonest )?(?:availability|available times?|openings?|open times?|schedule)(?: like| look like| looking like)?(?: (?:this|next) week)?`, "what does your (?:schedule|availability|calendar|week) look like", `what (?:times?|days?|openings?|appointments?|slots?) (?:do you have|are|is|you have|you got|have you got)(?: (?:open|available|free|left))*`,
   `(?:do )?you (?:have|got) (?:any|some) (?:openings?|availability|times?|appointments?|slots?|spots?)(?: (?:open|available|left|soon|this week|coming up))*`, "(?:is there )?any (?:openings?|availability|times?)(?: (?:open|available|left|soon|this week))*", `are ${WHO} (?:available|free)(?: soon)?`,
   "how (?:far out|booked up|busy|backed up|far behind) are you(?: (?:booked|scheduled|booking|running|right now|guys))*", `what is (?:the |your )?(?:soonest|earliest|next (?:opening|available))(?: (?:appointment|time|opening|you (?:can|could|have|got)))?${OUT}`, "(?:your )?(?:earliest|soonest|availability)(?: (?:available|time|appointment|opening))?",
   `(?:can|could|will|would) (?:you|someone|somebody|i|we|you guys) (?:please )?(?:just )?${FOR_A_LOOK}(?: (?:come|out|by|over|here|to|and|look|take|a|an|at|my|the|our|this|it|roof|house|home|place|leak|damage|free|estimate|quote|inspection|appointment|visit|for|on|someone|somebody|me|us|scheduled|set|up|check|soon|sometime|see|give|get|with|you))*`,
 ].join("|")})(?: (?:please|thanks|soon|sir|maam|then|about it))*$`);
-export const asksForTimes = (piece) => bare(piece).length < 160 && TIMES_QUESTION.test(bare(piece));
+// "Are you able to come", "is it possible to get someone out": the same question as "can you".
+const plainly = (piece) => bare(piece).replace(/\b(?:(?:are|would|will) you (?:guys )?(?:be )?(?:able|free) to|do you (?:guys )?have (?:the )?time to|(?:is|would) it (?:be )?possible (?:for (?:you|someone) )?to|(?:is there )?any (?:chance|way) (?:you|someone|we|i) (?:can|could)|think you (?:can|could)) /, "can you ");
+export const asksForTimes = (piece) => bare(piece).length < 160 && TIMES_QUESTION.test(plainly(piece));
 
 // "Can you come tuesday?" asks for a visit; "do I need to be home tuesday?" is a question for the owner.
-const VISIT_QUESTION = new RegExp(`\\b(?:can|could|will|would|may|might|is|are|does|do) (?:\\w+ ){0,2}(?:come|be here|be out|make it|stop by|swing by|do|get|schedule|book|send|have|set|work|open|available|free|ok|okay|good|possible|fine|taken|still|too)\\b|\\b(?:how|what) about\\b|\\bany (?:openings?|times?|chance|way|thing)\\b|\\banything\\b|^(?:(?:on|at|this|next|the|maybe|or|ok|how) )*(?:${WEEKDAY}|today|tomorrow|tonight|${PART}|\\d)`);
+const VISIT_QUESTION = new RegExp(`\\b(?:can|could|will|would|may|might|is|are|does|do) (?:\\w+ ){0,2}(?:come|be here|be out|make it|stop by|swing by|do|get|schedule|book|send|have|set|work|open|available|free|ok|okay|good|possible|fine|taken|still|too)\\b|\\b(?:how|what) about\\b|^how (?:does|is) |^you (?:available|free|open)\\b|\\bany (?:openings?|times?|chance|way|thing)\\b|\\banything\\b|^(?:(?:is|does|will|would|are|on|at|this|next|the|maybe|or|ok|how) )*(?:${WEEKDAY}|today|tomorrow|tonight|${PART}|\\d)`);
 const NOT_A_VISIT = /\b(?:do|does|should|will|would|can|did|must) (?:i|we|my \w+) (?:have to|need|be|leave|move|pay|still|get my|stay|use|expect|hear)\b|\bneed (?:me|us|my)\b|^(?:why|how long|how much|how many|who|where)\b/;
 const NAMES_A_TIME = new RegExp(`\\b(?:${WEEKDAY}|${MONTH} \\d|today|tomorrow|tonight|${PART}|week|weekends?|weekdays?|\\d{1,2}(?: ?(?:am|pm))?|noon|now|later|earlier|sooner)\\b`);
-export const asksForVisitTime = (piece) => NAMES_A_TIME.test(piece) && VISIT_QUESTION.test(bare(piece)) && !NOT_A_VISIT.test(bare(piece));
+export const asksForVisitTime = (piece) => NAMES_A_TIME.test(piece) && VISIT_QUESTION.test(plainly(piece)) && !NOT_A_VISIT.test(bare(piece));
 
 const SOME = "(?:(?:ok|yes|no|hey|well|please|maybe|how about|what about|do you have|you have|have you got|got|is there|can (?:we|i|you) (?:do|come|make it)|could (?:we|i|you) (?:do|come|make it)|make it|i need|we need|i would like|we would like|something|anything|any times?|some ?time|a little(?: bit)?|a bit|much) )*";
-const LATER = new RegExp(`^${SOME}later(?: (?:in the week|that week|this week|on|times?|dates?|please|instead|than that|than those|would be better|is better|works better))*$`);
+const LATER = new RegExp(`^(?!maybe )(?:(?:no |nope |nah )?(?:that is |it is |those are |they are )?(?:a (?:little|bit) |kind of |way )?too (?:early|soon)(?: (?:for me|for us))?$)|^(?!maybe )${SOME}later(?: (?:in the week|that week|this week|on|times?|dates?|please|instead|than that|than those|would be better|is better|works better))*$`);
 const EARLIER = new RegExp(`^${SOME}(?:earlier|sooner)(?: (?:in the week|times?|dates?|please|instead|than that|than those|would be better|is better|works better))*$`);
 const LATER_IN_DAY = /\b(?:later|late) (?:in the|that|in) (?:day|afternoon)\b/;
-const EARLY_IN_DAY = /\b(?:earlier|early|first thing) (?:in the|that) (?:day|morning)\b|\bfirst thing\b/;
+const EARLY_IN_DAY = /\bearly (?:on )?(?:today|tomorrow|[a-z]+day)\b|\b(?:earlier|early|first thing) (?:in the|that) (?:day|morning)\b|\bfirst thing\b/;
 const OTHER_TIMES = /\b(?:none|neither|other (?:times?|days?|options?)|another (?:time|day)|different (?:time|day)|later (?:in the week|time|date)|(?:do|does|will) not work|can not do (?:any|those|that|them|[1-3])|anything else|any other)\b/;
 export const wantsOtherTimes = (t) => OTHER_TIMES.test(t) || LATER.test(bare(t));
 export const wantsEarlier = (t) => EARLIER.test(bare(t));
@@ -78,8 +80,21 @@ function calendarDate(text, today) {
   return dayRun(today, 366).find((x) => Number(x.slice(8)) === day && (!month || Number(x.slice(5, 7)) === month)) || null;
 }
 
+const COUNT = { a: 1, one: 1, "a couple": 2, "a couple of": 2, couple: 2, two: 2, "a few": 3, three: 3, four: 4 };
+
 // The dates a piece of text names, or null.
 function datesIn(text, today) {
+  const range = new RegExp(`\\b(${WEEKDAY}) (?:to|through) (${WEEKDAY})\\b`).exec(text);
+  if (range) {
+    const from = dayRun(today, 7).find((d) => dayOfWeek(d) === WEEKDAYS[range[1].slice(0, 3)]);
+    return dayRun(from, 7).slice(0, dayRun(from, 7).findIndex((d) => dayOfWeek(d) === WEEKDAYS[range[2].slice(0, 3)]) + 1);
+  }
+  // "In 2 weeks", "next month": mostly further ahead than can be booked here, and chooseSlot says so.
+  const weeks = /\bin (?:about )?(\d|a couple(?: of)?|a few|a|one|two|three|four) weeks?\b/.exec(text);
+  if (weeks) return dayRun(addDays(today, 7 * (COUNT[weeks[1]] || Number(weeks[1]))), 7);
+  const monthEnd = dayRun(today, 32).findIndex((d, i, list) => i < 31 && list[i + 1].slice(5, 7) !== d.slice(5, 7));
+  if (/\bnext month\b/.test(text)) return dayRun(addDays(today, monthEnd + 1), 28);
+  if (/\bend of the month\b/.test(text)) return dayRun(today, monthEnd + 1).slice(-7);
   if (/\b(?:today|tonight|right now|this (?:morning|afternoon|evening))\b/.test(text)) return [today];
   const sinceMonday = (dayOfWeek(today) + 6) % 7;
   const nextMonday = addDays(today, 7 - sinceMonday);
@@ -98,6 +113,7 @@ function datesIn(text, today) {
   if (!dates.length) {
     if (/\bnext week\b/.test(text)) dates = dayRun(nextMonday, 7);
     else if (/\bthis week\b/.test(text)) dates = dayRun(today, 7 - sinceMonday);
+    else if (/\b(?:end of|late(?:r)? in) the week\b/.test(text)) dates = dayRun(today, 7).filter((d) => [4, 5].includes(dayOfWeek(d)));
     if (/\bweekends?\b/.test(text)) dates = (dates.length ? dates : dayRun(today, 7)).filter((d) => [0, 6].includes(dayOfWeek(d)));
     else if (/\bweekdays?\b/.test(text)) dates = (dates.length ? dates : dayRun(today, 14)).filter((d) => ![0, 6].includes(dayOfWeek(d)));
   }
@@ -151,7 +167,7 @@ function spanIn(text) {
 }
 
 // "After wednesday", "before friday", "by thursday", "starting monday".
-const DAY_SPAN = new RegExp(`\\b(not (?:until|till|before)|after|past|before|by|until|till|starting|beginning|from) (?:on )?((?:next |this )?${WEEKDAY}|tomorrow|today)\\b(?! (?:to|through)\\b)|\\b((?:next |this )?${WEEKDAY}|tomorrow) (?:or (?:later|after)|on(?:ward|wards)?)\\b(?! \\d)`);
+const DAY_SPAN = new RegExp(`\\b(not (?:until|till|before)|after|past|before|by|until|till|starting|beginning|(?<!week )from) (?:on )?((?:next |this )?${WEEKDAY}|tomorrow|today)\\b(?! (?:to|through)\\b)|\\b((?:next |this )?${WEEKDAY}|tomorrow) (?:or (?:later|after)|on(?:ward|wards)?)\\b(?! \\d)`);
 function daySpan(text, today) {
   const m = DAY_SPAN.exec(text);
   if (!m) return null;
@@ -178,14 +194,14 @@ export function parseWhen(text, business, now) {
 
 // ---- what they rule out
 
-const WHENS = `(?:(?:next |this )?(?:${WEEKDAY}|today|tomorrow|tonight|weekends?|weekdays?|week)(?: ${PART})?(?: ${CLOCK})?|${PART}|${CLOCK})`;
+const WHENS = `(?:(?:next |this )?(?:${WEEKDAY}|today|tomorrow|tonight|weekends?|weekdays?|week)(?: ${PART})?(?: ${CLOCK})?|${PART}|${CLOCK})(?!\\w)`;
 const WHEN_LIST = `(?:on |in |at |for |the |this |any |a )*${WHENS}(?:(?: ?, ?(?:and |or )?| and | or )(?:on |in |the |at )*${WHENS})*`;
 const NOT_THEN = [
   // "any day but tuesday", "not mornings", "I can't do monday", "I work wednesdays"
   `(?:any ?(?:day|time|thing)|every ?day|all ?days?|most ?days|any ?where|all week|whenever)(?: \\w+){0,2} (?:but|except(?: for)?|besides|other than|not|just not) (${WHEN_LIST})`,
   `(?<!\\bwhy )\\b(?:except(?: for)?|just not|but not|not|besides|other than|avoid|never|unavailable) (?:be |available |free |home |here |able |do |doing |good |make it |come |there |around |have |to |on |in |any )*(${WHEN_LIST})(?! (?:is|are|would be|works?) (?:good|fine|better|best|ok|great|perfect))`,
   "\\bno ((?:(?:sun|mon|tues|wednes|thurs|fri|satur)days|mornings|afternoons|evenings|nights|weekends|weekdays)(?:(?: or | and )(?:(?:sun|mon|tues|wednes|thurs|fri|satur)days|mornings|afternoons|evenings|nights|weekends))*)\\b",
-  `\\b(?:i|we|husband|wife|he|she)(?: am| are| is| have to| got to)? (?:work|works|working|busy|at work|gone|out of town|booked|tied up|away)(?: all day)? (?:on |every )?(${WEEKDAY}(?:(?: and | or |, ?)${WEEKDAY})*(?: ${PART})?)(?! (?:at|until|till|from|\\d))`,
+  `\\b(?:i|we|husband|wife|he|she)(?: am| are| is| have to| got to)? (?:work|works|working|busy|at work|gone|out of town|booked|tied up|away)(?: all day)? (?:on |every |in the )?((?:${WEEKDAY}|today|tomorrow|mornings?|afternoons?|weekdays|weekends)(?:(?: and | or | through | to |, ?)(?:${WEEKDAY}|tomorrow))*(?: ${PART})?)(?! (?:at|until|till|from|\\d))`,
   // "mondays don't work", "mornings are bad for me"
   `(${WHEN_LIST}) (?:(?:is|are|do|does|will|would|can)(?: (?:just|really|probably))? not (?:be |going to |really )*(?:work|good|suit|possible|great|ideal|do|an option|available|gonna work)|(?:is|are) (?:\\w+ )?(?:bad|out|no good|tough|hard|impossible|busy|hectic|crazy|too (?:early|late|soon))|no good)`,
 ].map((s) => new RegExp(s, "g"));
@@ -232,7 +248,8 @@ const AT_ONCE = /\b(?:right now|right away|immediately|(?:in|within) (?:the next
 // What to do about a day or time: {ask: slot} when it names one open slot (a confirm prompt comes next),
 // {offer: [...], note} for times to choose from ([] when they ruled out every one), or null if they named none.
 export function chooseSlot(said, { offered = [], business, open: every, now }) {
-  const t = said.replace(HELLO, " ");
+  // "Between 1 and 4" is one span; the "and" would split it.
+  const t = said.replace(HELLO, " ").replace(/\b(between (?:\d{1,2}(?::\d\d)? ?(?:am|pm)?|noon)) and (?=\d|noon)/g, "$1 to ");
   const local = localNow(business, now);
   const { rules, rest } = ruledOut(t, local.date);
   const text = timeRequest(rest);
@@ -264,6 +281,12 @@ export function chooseSlot(said, { offered = [], business, open: every, now }) {
     return { offer: near, note: "That exact time isn't open, but here's what's closest." };
   }
   if (cands.length) return { offer: cands.slice(0, 3), note: "Here's what we have then." };
+  const thatDay = dates ? open.filter((s) => dates.includes(s.slice(0, 10))) : open;
+  if (part && thatDay.length && (part[0] > 12 * 60 || dates)) { // "after 3" with a last visit at 2
+    const off = (s) => Math.max(part[0] - minutesOf(s), minutesOf(s) - part[1], 0);
+    const near = [...thatDay].sort((a, b) => off(a) - off(b) || (a < b ? -1 : 1)).slice(0, 3).sort();
+    return { offer: near, note: "That exact time isn't open, but here's what's closest." };
+  }
   const lastDay = addDays(local.date, business.bookingDaysAhead || 7);
   if (dates && dates.every((d) => d > lastDay)) return { offer: open.slice(0, 3), note: `I can't book that far ahead here. For a later date, call ${business.phone}. These are the next openings.` };
   return { offer: open.slice(0, 3), note: "Nothing's open then, but here are the next openings." };
