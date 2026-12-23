@@ -15,12 +15,13 @@ export const isActiveBooking = (b) => !b.cancelledAt && b.status !== "cancelled"
 // Every hand-off to the owner goes through here: it is kept on the lead, and the owner is told.
 // Repeating an open one tells him again without listing it twice. Questions are the exception:
 // each different question gets its own line, so a second one is never lost.
-export function flagNeedsYou(ctx, kind, reason) {
+// note: something the owner should know ("text, don't call") that doesn't put the conversation on hold.
+export function flagNeedsYou(ctx, kind, reason, { note = false } = {}) {
   const { store, lead, events } = ctx;
   if (!HANDOFF_KINDS.includes(kind)) throw new Error(`unknown hand-off kind "${kind}"`);
   const handoffs = [...(lead.handoffs || [])];
-  const repeat = openHandoffs(lead, kind).some((h) => kind !== "question" || h.reason === reason);
-  if (!repeat) handoffs.push({ at: ctx.now().toISOString(), kind, reason });
+  const repeat = openHandoffs(lead, kind).some((h) => (kind !== "question" && !note && !h.note) || h.reason === reason);
+  if (!repeat) handoffs.push({ at: ctx.now().toISOString(), kind, reason, ...(note && { note }) });
   while (handoffs.length > MAX_HANDOFFS) {
     // Make room with something handled, then with an old question; an open emergency stays.
     const handled = handoffs.findIndex((h) => h.handledAt);
@@ -42,7 +43,7 @@ export function runTool(name, input, ctx) {
     return slots.length ? slots.map((s) => `${s} (${formatSlot(s)})`).join("\n") : "No open slots in the next week.";
   }
   if (name === "book_appointment") {
-    const existing = store.listBookings().find((b) => b.leadId === lead.id);
+    const existing = store.listBookings().find((b) => b.leadId === lead.id && isActiveBooking(b));
     if (existing) {
       return { error: true, text: `This customer is already booked for ${formatSlot(existing.slot)}. Do not book again; tell them to call ${business.phone} to change it.` };
     }

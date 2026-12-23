@@ -6,7 +6,11 @@ import { Store } from "../src/store.js";
 import { ScriptedAgent } from "../src/agent.js";
 import { LeadService } from "../src/leads.js";
 import { loadBusiness, ROOT } from "../src/config.js";
-import { parseWhen, looksLikeAddress, cleanAddress } from "../src/scripted.js";
+import { parseWhen } from "../src/timing.js";
+import * as reading from "../src/reading.js";
+
+const { normalize, isClearStop, urgency, findAddress, readPick } = reading;
+const READERS = Object.entries(reading).filter(([name, f]) => typeof f === "function" && /^(is|wants|asks|cancels|mentions)/.test(name)).map(([, f]) => f);
 
 const load = (id) => loadBusiness(path.join(ROOT, "config", "businesses", `${id}.json`));
 const roofer = load("blue-ribbon-roofing");
@@ -40,14 +44,23 @@ test("an unknown question goes to the owner instead of being ignored", async () 
 test("picks times said in plain words", async () => {
   for (const [text, slot] of [
     ["the first one works", "2026-11-09 12:00"],
-    ["second", "2026-11-09 14:00"],
+    ["the second one", "2026-11-09 14:00"],
     ["3", "2026-11-10 08:00"],
+  ]) {
+    const c = await chat(roofer);
+    assert.match(await c.say(text), /You're booked/, text);
+    assert.equal(c.service.store.listBookings()[0].slot, slot, text);
+  }
+  // A day and time in the customer's own words is asked back once.
+  for (const [text, slot] of [
     ["Can you do Tuesday at 10?", "2026-11-10 10:00"],
     ["what about 2pm tuesday", "2026-11-10 14:00"],
     ["tomorrow at 12:00", "2026-11-10 12:00"],
   ]) {
     const c = await chat(roofer);
-    assert.match(await c.say(text), /You're booked/, text);
+    assert.match(await c.say(text), /^Book Tue, Nov 10, \d+:00 [AP]M\? Reply YES to confirm\.$/, text);
+    assert.equal(c.service.store.listBookings().length, 0, text);
+    assert.match(await c.say("yes"), /You're booked/, text);
     assert.equal(c.service.store.listBookings()[0].slot, slot, text);
   }
 });
@@ -96,13 +109,13 @@ test("handles a person request, cancelling, not interested and wrong number", as
   const b = await chat(roofer);
   await b.say("1");
   assert.match(await b.say("actually I need to cancel"), /someone will call you to sort it out/);
-  assert.match(b.lead.statusReason, /cancel or reschedule/);
+  assert.match(b.lead.statusReason, /cancel the visit: "actually I need to cancel"/);
   const c = await chat(roofer);
   assert.match(await c.say("not interested anymore, thanks"), /thanks for letting us know/);
   assert.equal(c.lead.status, "not_a_fit");
   const d = await chat(roofer);
-  assert.match(await d.say("wrong number"), /won't get any more texts/);
-  assert.equal(d.lead.status, "opted_out");
+  assert.match(await d.say("wrong number"), /^Sorry about that\. If you didn't contact Blue Ribbon .*, reply STOP/);
+  assert.equal(d.lead.status, "contacted");
 });
 
 test("emergencies in the form go straight to the owner", async () => {
@@ -119,9 +132,71 @@ test("helpers", () => {
   assert.equal(parseWhen("at 3", b, n).minutes, 15 * 60);
   assert.equal(parseWhen("12am", b, n).minutes, 0);
   assert.equal(parseWhen("I need 2 estimates", b, n), null);
-  assert.ok(looksLikeAddress("123 Main St"));
-  assert.equal(cleanAddress("I'm at 410 Pine St."), "410 Pine St");
-  assert.equal(cleanAddress("it's 77 Elm Rd Raeford"), "77 Elm Rd Raeford");
-  assert.ok(!looksLikeAddress("2pm"));
-  assert.ok(!looksLikeAddress("2"));
+});
+
+test("cleans up the way people text", () => {
+  for (const [typed, clean] of [
+    ["Yall comin thru tmrw?", "you coming through tomorrow?"],
+    ["I’d like 2 👍🏽", "i would like 2 yes"],
+    ["it AIN'T leakin, dont worry :)", "it is not leaking, do not worry"],
+    ["Sí, mañana", "si, manana"],
+    ["water threw the cieling", "water through the ceiling"],
+    ["he threw it out", "he threw it out"],
+    [null, ""],
+  ]) assert.equal(normalize(typed), clean);
+});
+
+test("finds the customer's address and leaves the rest of the message", () => {
+  assert.deepEqual(findAddress("I'm at 410 Pine St."), { address: "410 Pine St", rest: "" });
+  assert.deepEqual(findAddress("it's 77 Elm Rd Raeford"), { address: "77 Elm Rd Raeford", rest: "" });
+  assert.deepEqual(findAddress("123 Main St, St. Pauls NC 28384. gate code is 11"), { address: "123 Main St, St. Pauls NC 28384", rest: "gate code is 11" });
+  assert.equal(findAddress("2pm"), null);
+  assert.equal(findAddress("519 Cliffdale"), null);
+  assert.equal(findAddress("519 Cliffdale", { asked: true }).address, "519 Cliffdale");
+});
+
+test("a late ok books nothing, and an address can come with the yes", async () => {
+  const c = await chat(roofer);
+  await c.say("tuesday at 10");
+  assert.equal(c.lead.pendingSlot, "2026-11-10 10:00");
+  await c.say("who is this");
+  assert.equal(c.lead.pendingSlot, null);
+  await c.say("ok");
+  assert.equal(c.service.store.listBookings().length, 0);
+  await c.say("tuesday at 10");
+  assert.match(await c.say("yes, 12 Oak St Raeford"), /got your address! Book Tue, Nov 10, 10:00 AM\?/);
+  assert.match(await c.say("yes"), /We'll come to 12 Oak St Raeford/);
+});
+
+test("what a customer adds to a choice of time reaches the visit", async () => {
+  const c = await chat(roofer);
+  assert.match(await c.say("2 works my husband will be home"), /^Book Mon, Nov 9, 2:00 PM\?/);
+  await c.say("yes");
+  assert.match(c.service.store.listBookings()[0].notes, /my husband will be home/);
+});
+
+test("stops and emergencies get through past the message cap and past the cut-off", async () => {
+  const events = [];
+  const service = new LeadService({ store: new Store(null).forBusiness("x"), business: { ...roofer, limits: { messagesPerLead: 1, textChars: 40 } }, agent: new ScriptedAgent(), now, smsEnabled: false, notify: async (e) => events.push(e) });
+  const { lead } = await service.intake({ name: "Pat Jones", phone: "9105550123" });
+  await service.message(lead.id, "its a metal roof");
+  assert.equal((await service.message(lead.id, "hello")).reply, null);
+  assert.match((await service.message(lead.id, "water is pouring in")).reply, /call \(910\) 483-7663/);
+  assert.equal((await service.message(lead.id, "water is still pouring in")).reply, null);
+  assert.equal(events.filter((e) => e.kind === "emergency").length, 1);
+  assert.match((await service.message(lead.id, `${"the roof is old and grey. ".repeat(4)} STOP`)).reply, /unsubscribed/);
+  assert.equal(lead.status, "opted_out");
+});
+
+test("a 5,000-character message is read in a few milliseconds", () => {
+  const texts = ["ok ", "stop texting ", "no more ", "1 ", "12 oak ", "water the ceiling ", "do not call or ", "corner of a ", "not a ", "a", " ", "it is the ", "yes please thanks ", "roof hole ", "p.", "i want ", "'", "#1 ", "12a "]
+    .map((s) => s.repeat(5000).slice(0, 5000));
+  const readers = { normalize, isClearStop, urgency, findAddress: (t) => findAddress(t, { asked: true }), readPick: (t) => readPick(t, 3), all: (t) => READERS.forEach((f) => f(t)) };
+  for (const [name, read] of Object.entries(readers)) {
+    for (const text of texts) {
+      const t = normalize(text);
+      const times = [1, 2, 3].map(() => { const at = performance.now(); read(t); return performance.now() - at; });
+      assert.ok(Math.min(...times) < 25, `${name} took ${Math.min(...times).toFixed(1)} ms on "${text.slice(0, 20)}"`);
+    }
+  }
 });

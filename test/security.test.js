@@ -24,7 +24,7 @@ test("a customer can only book one appointment (scripted)", async () => {
   const again = await service.message(lead.id, "2");
   assert.doesNotMatch(again.reply, /You're booked for Mon, Nov 9, 2:00 PM/);
   assert.equal(service.store.listBookings().length, 1);
-  assert.match((await service.message(lead.id, "2")).reply, /To change or cancel, call us/);
+  assert.match((await service.message(lead.id, "2")).reply, /passed that on too/);
   assert.equal(service.store.listBookings().length, 1);
 });
 

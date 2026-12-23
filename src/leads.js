@@ -1,6 +1,7 @@
 // Ties one business's store view, the agent, SMS and notifications together.
 import { formSubmissionText } from "./agent.js";
-import { flagNeedsYou, isActiveBooking, openHandoffs } from "./tools.js";
+import { flagNeedsYou, isActiveBooking, openHandoffs, runTool } from "./tools.js";
+import { isClearStop, isThanks, normalize, urgency } from "./reading.js";
 import { normalizePhone, sendSms, smsAllowed, twilioConfigured, ownerAlertText } from "./sms.js";
 
 // Abuse limits. Each AI reply costs money and each text goes to a real phone, so cap what
@@ -80,9 +81,38 @@ export class LeadService {
     if (!result.sent) console.error(`reply to lead ${lead.id} not texted: ${result.reason}`);
   }
 
-  async #turn(lead, userText) {
+  #holdsVisit(lead) {
+    return this.store.listBookings().some((b) => b.leadId === lead.id && isActiveBooking(b));
+  }
+
+  #isStop(lead, text) {
+    // "Cancel" is about the visit, or a no to "Reply YES to confirm", when there is one.
+    const cancelIsStop = !this.#holdsVisit(lead) && !lead.pendingSlot;
+    return isClearStop(text, { cancelIsStop, agentName: this.business.agentName });
+  }
+
+  // Someone asked us to stop. The owner still hears about water coming in.
+  #unsubscribe(ctx, text) {
+    ctx.store.updateLead(ctx.lead.id, { pendingSlot: null });
+    runTool("update_lead_status", { status: "opted_out", reason: "asked to stop" }, ctx);
+    const done = "You're unsubscribed and won't get more messages from us.";
+    if (urgency(normalize(text)) !== "sure") return done;
+    flagNeedsYou(ctx, "emergency", `possible emergency, and asked for no more messages: "${text.slice(0, 100)}"`);
+    return `${done} ${this.business.emergencyNote}`;
+  }
+
+  // They unsubscribed earlier and wrote again: nothing is sent, but nothing important is lost.
+  async #afterStop(lead, text) {
+    const about = `wrote after unsubscribing: "${text.slice(0, 140)}"`;
+    if (urgency(normalize(text)) === "sure") await this.#needsYou(lead, "emergency", about);
+    else if (this.#holdsVisit(lead) && !isThanks(normalize(text)) && !this.#isStop(lead, text)) await this.#needsYou(lead, "reschedule", `has a visit booked and ${about}`);
+  }
+
+  // Stops are honoured here, before any assistant sees the message.
+  async #turn(lead, userText, ownWords = userText) {
     const events = [];
-    const reply = await this.agent.respond(this.ctx(lead, events), userText);
+    const ctx = this.ctx(lead, events);
+    const reply = this.#isStop(lead, ownWords) ? this.#unsubscribe(ctx, ownWords) : await this.agent.respond(ctx, userText);
     lead.transcript.push({ role: "agent", text: reply, at: new Date().toISOString() });
     this.store.save();
     await this.#deliver(lead, reply);
@@ -102,7 +132,7 @@ export class LeadService {
     const started = Date.now();
     const lead = this.#newLead(fields);
     await this.#emit({ type: "lead.created", lead: { id: lead.id, name: lead.name, phone: lead.phone, service: lead.service } });
-    const reply = await this.#turn(lead, formSubmissionText(lead));
+    const reply = await this.#turn(lead, formSubmissionText(lead), lead.message);
     const patch = { firstResponseMs: Date.now() - started };
     if (lead.status === "new") patch.status = "contacted";
     this.store.updateLead(lead.id, patch);
@@ -118,18 +148,31 @@ export class LeadService {
   async message(leadId, text) {
     const lead = this.store.getLead(leadId);
     if (!lead) throw new NotFoundError("lead not found");
-    const clean = String(text || "").trim().slice(0, this.limits.textChars);
+    const full = String(text || "").trim();
+    const clean = full.slice(0, this.limits.textChars);
     if (!clean) throw new ValidationError("text is required");
-    if (lead.status === "opted_out") return { lead, reply: null };
-    if (lead.transcript.filter((t) => t.role === "lead").length >= this.limits.messagesPerLead) {
-      lead.transcript.push({ role: "lead", text: clean, at: new Date().toISOString() });
-      this.store.save();
+    const tooMany = lead.transcript.filter((t) => t.role === "lead").length >= this.limits.messagesPerLead;
+    lead.transcript.push({ role: "lead", text: clean, at: new Date().toISOString() });
+    this.store.save();
+    if (lead.status === "opted_out") {
+      await this.#afterStop(lead, full);
+      return { lead, reply: null };
+    }
+    if (tooMany && !this.#isStop(lead, full)) {
+      // A new emergency still gets through, once.
+      if (urgency(normalize(full)) === "sure" && !openHandoffs(lead, "emergency").length) {
+        await this.#needsYou(lead, "emergency", `possible emergency: "${clean.slice(0, 100)}"`);
+        const reply = `That sounds urgent. ${this.business.emergencyNote}`;
+        lead.transcript.push({ role: "agent", text: reply, at: new Date().toISOString() });
+        this.store.save();
+        await this.#deliver(lead, reply);
+        return { lead, reply };
+      }
       // Told once, even if something else already needs the owner: from here on the assistant is silent.
       if (!openHandoffs(lead, "long").length) await this.#needsYou(lead, "long", "long conversation; please take over");
       return { lead, reply: null };
     }
-    lead.transcript.push({ role: "lead", text: clean, at: new Date().toISOString() });
-    const reply = await this.#turn(lead, clean);
+    const reply = await this.#turn(lead, clean, full);
     return { lead: this.store.getLead(lead.id), reply };
   }
 
