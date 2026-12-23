@@ -93,11 +93,6 @@ export class Store {
         return store.data.leads.filter(mine).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
       },
 
-      // Newest lead for this phone number (E.164), used for incoming texts.
-      findLeadByPhone(e164) {
-        return this.listLeads().find((l) => l.phoneE164 === e164) || null;
-      },
-
       // demo: made while trying the assistant out. It never takes a time from a real customer, and the
       // same time can be booked again later (see openSlots in tools.js).
       addBooking({ leadId, slot, service, notes, at = new Date(), demo = false }) {

@@ -3,8 +3,8 @@
 // to match a question from start to end, so "are you licensed" is answered and "do I need a license
 // for a new roof" goes to the owner. When in doubt nothing is stated: the question is passed on.
 // Every text given to these functions has been through normalize().
-import { bare, isQuestion, isThanks, normalize } from "./reading.js";
-import { asksForTimes, asksForVisitTime, wantsOtherTimes } from "./timing.js";
+import { bare, isQuestion, isThanks, mentionsPick, normalize } from "./reading.js";
+import { asksDeadline, asksForTimes, asksForVisitTime, wantsOtherTimes } from "./timing.js";
 
 const all = (part) => new RegExp(`^(?:${part})$`);
 const words = (s) => s.split(" ").filter(Boolean);
@@ -211,7 +211,7 @@ const LEAD_IN = /^(?:(?:hey|hi|hello|ok|okay|so|and|also|well|but|plus|just|plea
 const TAIL = /(?: (?:please|thanks|thank you|too|as well|also|by the way|btw|at all|or not|or no|or what|right|ok|sir|maam|anyway|though|there|then|exactly|again|if so|if you do not mind me asking|if you do not mind))+$/;
 const NAME_ONLY = /^(?:(?:hey|hi|hello|good \w+) )*(?:my name is|this is) \w+(?: \w+)?$/;
 const HARMLESS = setOf("hey hi hello ok okay yes yeah no please thanks thank you sir maam just i we need want would like looking am are get a an the my our for free estimate estimates quote quotes roof here this is pat good morning afternoon evening curious wondering question quick have trying to of some prices price ballpark");
-const QUESTION_NEXT = / (?:and|but|so|also|or|plus)(?: also)? (?=(?:what|when|where|who|why|how|(?:do|does|can|could|will|would|are|is|have|has) (?:you|your|i|we|it|there|someone|the|my|this|that))\b)/;
+const QUESTION_NEXT = / (?:and|but|so|also|or|plus)(?: also)? (?=(?:what|when|where|who|why|how|(?:is|are|do|does|will|can) (?:today|tomorrow|any(?:one|body|thing)?|some(?:one|body)|[a-z]+days?)|(?:do|does|can|could|will|would|are|is|have|has) (?:you|your|i|we|it|there|someone|the|my|this|that))\b)/;
 
 // "My roof is leaking do you do repairs": a question typed straight after a statement.
 const RUN_ON = / (?=(?:(?:do|does|can|could|will|would|are) you|how (?:much|soon|long)|(?:do|should|can|will) i|is there|what (?:is|are|do|does)|when (?:can|do|will|could))\b)/;
@@ -224,12 +224,18 @@ const pieces = (t) => (t.replace(/\bst\. (?=[a-z])/g, "st ").replace(/\b(?:etc|v
   .flatMap((p) => p.split(QUESTION_NEXT).map((s, i, list) => (i < list.length - 1 && p.endsWith("?") ? `${s}?` : s)))
   .flatMap(splitRunOn).map((p) => p.trim()).filter((p) => bare(p));
 
+// What is left of "2 and do yall do gutters?" once the choice is taken out.
+export const besidesPick = (t) => pieces(t).filter((p) => !mentionsPick(p)).join(", ");
+
 function answerPiece(piece, business, lead) {
   if (words(bare(piece)).length > 18) return null; // a stored sentence is for a short question
   const core = bare(piece).replace(LEAD_IN, "").replace(TAIL, "").replace(/ n /g, " and ").replace(/\bkinda\b/g, "kind of").replace(/\bsaint\b/g, "st");
   if (words(core).length > 12) return null;
   for (const [topic, rx] of TOPIC_RX) {
-    if (rx.test(core)) return topicAnswer(topic, business, { asked: /\bcharge\b|\bcost\b|\bhow much\b/.test(core) }) || { unsure: true };
+    if (!rx.test(core)) continue;
+    // Financing for replacements says nothing about a repair.
+    if (topic === "financing" && /\b(?:repair\w*|leak\w*|patch\w*)\b/.test(core) && !/repair/i.test(business.answers?.financing || "")) return { unsure: true };
+    return topicAnswer(topic, business, { asked: /\bcharge\b|\bcost\b|\bhow much\b/.test(core) }) || { unsure: true };
   }
   if (HOURS.test(core)) return { fact: hoursLine(business) };
   if (AREA.test(core)) return { fact: areaLine(business), here: /\b(?:here|way|far|my|this|our|the)\b/.test(core) };
@@ -263,7 +269,8 @@ export function readQuestions(t, business, lead = {}) {
       if (answer.fact) facts.push(answer.fact);
       if (answer.unsure) unsure = true;
       if (answer.here && told.length) unsure = true; // "I'm in Laurinburg, do you come out here?"
-    } else if (asksForTimes(piece)) times = true;
+    } else if (asksDeadline(piece)) unsure = true;
+    else if (asksForTimes(piece)) times = true;
     else if (!isQuestion(piece) || asksForVisitTime(piece) || wantsOtherTimes(piece)) {
       rest.push(raw);
       if (isQuestion(piece)) timing = true;

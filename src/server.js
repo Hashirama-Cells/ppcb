@@ -1,5 +1,6 @@
 // HTTP server: JSON API + static pages. No framework, only Node built-ins.
 import http from "node:http";
+import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
@@ -47,10 +48,23 @@ function clientIp(req, env) {
     const behindCloudflare = Boolean(env.RENDER) || env.TRUST_PROXY === "cloudflare";
     const cloudflare = behindCloudflare ? String(req.headers["cf-connecting-ip"] || "").trim() : "";
     if (cloudflare) return cloudflare;
-    const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
-    if (forwarded) return forwarded;
+    // Each proxy adds the address it saw at the end; everything before that is whatever the visitor sent.
+    const proxies = Math.max(1, Number.parseInt(env.TRUST_PROXY, 10) || 1);
+    const forwarded = String(req.headers["x-forwarded-for"] || "").split(",").map((s) => s.trim()).filter(Boolean);
+    if (forwarded.length) return forwarded.at(-proxies) || forwarded[0];
   }
   return req.socket.remoteAddress || "unknown";
+}
+
+// What the limits count by. One household gets a whole block of IPv6 addresses (its first four
+// groups), so the rest of the address is left out.
+export function visitorKey(ip) {
+  const v4 = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/i.exec(ip);
+  if (v4) return v4[1];
+  if (!net.isIPv6(ip)) return ip;
+  const [head, tail] = ip.toLowerCase().split("%")[0].split("::").map((part) => part.split(":").filter(Boolean));
+  const groups = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill("0"), ...tail] : head;
+  return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
 const isProduction = (env) => env.NODE_ENV === "production" || Boolean(env.RENDER);
@@ -114,7 +128,8 @@ function adminDenied(req, url, env) {
   return crypto.timingSafeEqual(sha256(given), sha256(token)) ? null : [401, "unauthorized"];
 }
 
-const publicLead = (l) => ({ id: l.id, name: l.name, status: l.status, transcript: l.transcript });
+// What a visitor may see. No status: it would show whether the number he typed already has a visit.
+const publicLead = (l) => ({ id: l.id, name: l.name, stopped: l.status === "opted_out", transcript: l.transcript.map(({ role, text, at }) => ({ role, text, at })) });
 const publicBusiness = ({ id, name, agentName, phone, services, serviceArea, demo }) => ({ id, name, agentName, phone, services, serviceArea, demo: demo === true });
 
 // services: Map of business id -> LeadService
@@ -169,14 +184,14 @@ export function createServer({ services, defaultId, env = process.env, limits = 
         if (req.method === "GET" && rest === "/business") return send(res, 200, publicBusiness(service.business));
         if (req.method === "POST" && rest === "/leads") {
           const allow = service.business.demo === true ? demoLeadLimit : leadLimit;
-          if (!allow(clientIp(req, env))) return tooMany(res);
+          if (!allow(visitorKey(clientIp(req, env)))) return tooMany(res);
           const { lead, reply } = await service.intake(leadFields(await readJson(req)));
           return send(res, 201, { lead: publicLead(lead), reply });
         }
         const m = rest.match(/^\/leads\/([\w-]+)\/messages$/);
         if (req.method === "POST" && m) {
           const allow = service.business.demo === true ? demoMessageLimit : messageLimit;
-          if (!allow(clientIp(req, env))) return tooMany(res);
+          if (!allow(visitorKey(clientIp(req, env)))) return tooMany(res);
           const { lead, reply } = await service.message(m[1], messageText(await readJson(req)));
           return send(res, 200, { lead: publicLead(lead), reply });
         }
@@ -184,7 +199,7 @@ export function createServer({ services, defaultId, env = process.env, limits = 
           const denied = adminDenied(req, url, env);
           if (denied) return send(res, denied[0], { error: denied[1] });
           if (rest === "/admin/leads") return send(res, 200, service.leadList());
-          if (rest === "/admin/bookings") return send(res, 200, service.store.listBookings());
+          if (rest === "/admin/bookings") return send(res, 200, service.bookingList());
           if (rest === "/admin/stats") return send(res, 200, service.stats());
           if (rest === "/admin/slots") return send(res, 200, openSlots({ store: service.store, business: service.business, now: service.now }, 20));
         }

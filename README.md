@@ -83,6 +83,7 @@ How LeadBot behaves once SMS is on:
 
 - **Form leads are only texted if they ticked the consent box.** The demo form has the standard wording; copy it onto the client's real form. Leads without consent are marked "needs human" and the owner is alerted to call them.
 - **Anyone who texts the number first counts as opted in.** They get a reply and become a lead.
+- **A form's first answer is texted; what follows is answered where it was written.** Someone who answers that text carries on by text, with the times it gave.
 - **"STOP" opts the person out.** Twilio also blocks texts to them at the carrier level.
 - Incoming texts are checked against Twilio's signature, so nobody can fake them. If you use a custom domain, set `PUBLIC_URL` to it; on Render the address is detected automatically.
 
@@ -92,17 +93,18 @@ How LeadBot behaves once SMS is on:
 
 | Risk | Protection |
 |---|---|
-| Someone floods the form to run up your AI bill | 5 new leads and 40 messages per visitor per 10 minutes; 100 new leads per business per day; 30 messages per customer, then the owner takes over. Demos allow more (20 leads, 200 messages, 500 leads a day), because one person tries them many times |
-| Someone enters a stranger's number to harass them | At most 3 leads per phone number per day (demos don't count), and only people who ticked the consent box are texted |
+| Someone floods the form to run up your AI bill | 5 new leads and 40 messages per visitor per 10 minutes (one IPv6 household counts as one visitor); 100 new leads per business per day; 30 messages per customer, then the owner takes over. Demos allow more (20 leads, 200 messages, 500 leads a day), because one person tries them many times |
+| Someone enters a stranger's number to harass them | Anyone can tick the consent box for someone else, so forms cause at most one text per number per day, and messages typed on the web are never texted. A number that texted STOP gets nothing more until that phone writes again. The greeting repeats a name only if it is a plain name, never a link. At most 3 leads per phone number per day (demos don't count) |
 | "SMS pumping" fraud with expensive foreign numbers | Only US/Canada (+1) numbers are texted unless you set `SMS_ALLOWED_COUNTRY_CODES` |
 | Fake incoming texts | Every incoming text must carry Twilio's signature; none are accepted until `TWILIO_AUTH_TOKEN` is set |
 | Strangers reading your leads | The dashboard needs `ADMIN_TOKEN`, and online it refuses to open without one |
+| Someone types a customer's number to read that customer's texts | Texts are kept in a conversation of their own, which no web page can open. The dashboard shows which form it continues |
 | A customer tells the AI to "ignore your rules" | The AI can only offer and book real slots (one per customer) or flag the lead; it's told to ignore instructions in customer messages |
 | Reading files off the server | Only files in `public/` are served |
 | Customer details in the server log | The log holds event names and lead ids only |
 | Odd or malformed requests | They get a 400; the lead and message routes accept a fixed list of text fields and drop the rest |
 
-A customer who already holds a visit and sends another request (same phone number) isn't offered a second one. The message goes to the owner as "Needs you", and the reply doesn't mention the visit, because anyone can type someone else's number.
+A customer who already holds a visit and sends another request (same phone number) can't book a second one. Every message goes to the owner as "Needs you". The form gets its normal answer, and later messages are answered "Thanks, I've passed that on", without mentioning the visit, because anyone can type someone else's number.
 
 You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay": 300 }`.
 
@@ -127,7 +129,7 @@ You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay":
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | Turn on real texting. |
 | `PUBLIC_URL` | Your public address, e.g. `https://leads.example.com`. Optional on Render. |
 | `SMS_ALLOWED_COUNTRY_CODES` | Country codes LeadBot may text, comma-separated (default `1`, US/Canada). |
-| `TRUST_PROXY` | Set to `true` behind a hosting proxy so rate limits see real visitor addresses (already set in `render.yaml`). If you put Cloudflare in front of another host, use `cloudflare`. |
+| `TRUST_PROXY` | Set to `true` behind a hosting proxy so rate limits see real visitor addresses (already set in `render.yaml`). It reads the last address in `X-Forwarded-For`, the only one a visitor can't make up; behind two or more proxies, set their number instead, such as `2`. If you put Cloudflare in front of another host, use `cloudflare`. |
 | `NOTIFY_WEBHOOK_URL` | Every event (new lead, booking, needs a person, opted out) is POSTed here as JSON. Use it for Zapier, Make, n8n or Slack. |
 | `DEFAULT_BUSINESS` | Which business `/demo.html` shows with no `?b=`. Defaults to the first alphabetically. If its file is broken, the setup checklist says so and its older records are kept for it. |
 | `PORT` | Web port (default 3000). |
@@ -147,7 +149,7 @@ POST /api/sms/inbound   Twilio webhook (all businesses; matched by the "To" numb
 - **Website form:** POST the form to `/api/b/<business>/leads`. Form-encoded and JSON bodies both work. Every value must be text (put phone numbers in quotes in JSON), and a phone or email is required. Include a consent checkbox named `smsConsent` with value `true`.
 - **Facebook/Google lead ads:** use a Zapier or Make "new lead" trigger, then a webhook step to the same address.
 
-The reply comes back in the response, and by text when texting is on and the customer agreed to it. **Without texting, a customer who used the website form doesn't see the reply**, unless the website shows it to them.
+The reply comes back in the response, and the form's first answer also goes out by text when texting is on and the customer agreed to it. `lead` holds `id`, `name`, `stopped` (they asked for no more messages) and `transcript` (this web conversation only). **Without texting, a customer who used the website form doesn't see the reply**, unless the website shows it to them.
 
 Admin endpoints need `ADMIN_TOKEN` when it's set:
 - `GET /api/admin/businesses`

@@ -1,7 +1,7 @@
 // Days and times (R12): what the customer asked for, what they ruled out, and which open slots are left.
 // Every text given to these functions has been through normalize().
 import { formatSlot, localParts, addDays } from "./scheduling.js";
-import { bare, normalize } from "./reading.js";
+import { bare, isQuestion, normalize } from "./reading.js";
 
 const WEEKDAYS = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
 const WEEKDAY = "(?:sun(?:days?)?|mon(?:days?)?|tuesdays?|wed(?:s|nesdays?)?|thursdays?|fri(?:days?)?|sat(?:urdays?)?)";
@@ -21,8 +21,8 @@ const CLOCK = "(?:\\d{1,2}(?::\\d\\d)? ?(?:am|pm)|\\d{1,2}:\\d\\d|noon|(?:at|aro
 
 // A time inside a sentence about something else is not a request: "I work at 2", "it stormed all day saturday".
 const STORY = /\b(?:i|we|he|she|husband|wife|shift) (?:\w+ )?(?:work|works|get off|gets off|got off)\b|\blets out\b|\bkids? (?:get|gets|nap|come|are)\b|\b(?:stormed|rained|hailed|hail|noticed|started|hit|fell|came|happened|leaked|since|ago|shift|church|been|supposed to rain|pitch|was|were)\b|\bhave (?:a|an|my) \b|\bdoctors?\b|\blast (?:night|week|month|year|time|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/;
-const ASKS_FOR_TIME = /\b(?:(?:i am|we are) off(?= (?:on |all |tomorrow|today|[a-z]+days?\b))|ok|okay|possible|able|suits?|looks?|can|could|come|stop by|book|schedule|appointment|visit|open|available|availability|works?|want|need|prefer|rather|better|best|good|fine|great|how about|what about|free|anytime|any time|home|like|put me down|please|earliest|instead|one|lets|do)\b/;
-const TIMING_WORDS = new RegExp(`\\b(?:this|next|the|on|at|in|around|about|by|after|before|between|from|to|until|till|or|and|also|then|later|than|no|not|any time|anytime|ok|yes|nope|hi|hey|maybe|make it|any|day|days|week|weekdays?|weekends?|sometime|time|today|tonight|tomorrow|mornings?|noon|midday|lunch|afternoons?|evenings?|nights?|after work|${WEEKDAY}|${MONTH}|\\d{1,2}(?::\\d\\d)? ?(?:am|pm)?|\\d{1,2}(?:st|nd|rd|th)|\\d{1,2} \\d{1,2}|am|pm|oclock|o clock|right now|now|minutes?|hours?|an|a|only|early|late|lunchtime|first thing|end of|month|year|couple|few|weeks?|of|through)\\b`, "g");
+const ASKS_FOR_TIME = /\b(?:(?:i am|we are) off(?= (?:on |all |tomorrow|today|[a-z]+days?\b))|ok|okay|possible|able|suits?|openings?|(?:my |our )?(?:only |one )?days? off|anything(?= (?:\w+ ){0,3}(?:[a-z]+day|this|next|today|tomorrow|mornings?|afternoons?|open|available)\b)|(?:gone|away|out of town|vacation|busy) (?:until|till?)|nothing (?:before|after|until|till?)|no (?:earlier|later) than|(?:has|have|got|needs?) to be|looks?|can|could|come|stop by|book|schedule|appointment|visit|open|available|availability|works?|want|need|prefer|rather|better|best|good|fine|great|how about|what about|free|anytime|any time|home|like|put me down|please|earliest|instead|one|lets|do)\b/;
+const TIMING_WORDS = new RegExp(`\\b(?:this|next|the|on|at|in|around|about|by|after|before|between|from|to|until|till?|or|and|lol|haha|hah|lmao|also|then|later|than|no|not|any time|anytime|ok|yes|nope|hi|hey|maybe|make it|any|day|days|week|weekdays?|weekends?|sometime|time|today|tonight|tomorrow|mornings?|noon|midday|lunch|afternoons?|evenings?|nights?|after work|${WEEKDAY}|${MONTH}|\\d{1,2}(?::\\d\\d)? ?(?:am|pm)?|\\d{1,2}(?:st|nd|rd|th)|\\d{1,2} \\d{1,2}|am|pm|oclock|o clock|right now|now|minutes?|hours?|an|a|only|early|late|lunchtime|first thing|end of|month|year|couple|few|weeks?|of|through)\\b`, "g");
 
 // The part of the message that asks for a day or time, or null.
 export function timeRequest(t) {
@@ -52,6 +52,9 @@ export const asksForTimes = (piece) => bare(piece).length < 160 && TIMES_QUESTIO
 const VISIT_QUESTION = new RegExp(`\\b(?:can|could|will|would|may|might|is|are|does|do) (?:\\w+ ){0,2}(?:come|be here|be out|make it|stop by|swing by|do|get|schedule|book|send|have|set|work|open|available|free|ok|okay|good|possible|fine|taken|still|too)\\b|\\b(?:how|what) about\\b|^how (?:does|is) |^you (?:available|free|open)\\b|\\bany (?:openings?|times?|chance|way|thing)\\b|\\banything\\b|^(?:(?:is|does|will|would|are|on|at|this|next|the|maybe|or|ok|how) )*(?:${WEEKDAY}|today|tomorrow|tonight|${PART}|\\d)`);
 const NOT_A_VISIT = /\b(?:do|does|should|will|would|can|did|must) (?:i|we|my \w+) (?:have to|need|be|leave|move|pay|still|get my|stay|use|expect|hear)\b|\bneed (?:me|us|my)\b|^(?:why|how long|how much|how many|who|where)\b/;
 const NAMES_A_TIME = new RegExp(`\\b(?:${WEEKDAY}|${MONTH} \\d|today|tomorrow|tonight|${PART}|week|weekends?|weekdays?|\\d{1,2}(?: ?(?:am|pm))?|noon|now|later|earlier|sooner)\\b`);
+// "Can you do my whole roof by friday?" is about when the work is finished, and no visit time answers that.
+const DEADLINE = /^(?!.*\b(?:come|look|stop by|swing by|inspect\w*|estimate|quote|someone|somebody|appointment|visit)\b).*\b(?:do|finish|fix|replace|repair|complete|have|get|done|patch)\b.*\b(?:repairs?|roof|it|job|leak|replacement|work)\b.*\b(?:by|before|this week|this weekend|in (?:a|one|two|three|\d) (?:days?|weeks?))\b/;
+export const asksDeadline = (piece) => bare(piece).length < 160 && isQuestion(piece) && DEADLINE.test(bare(piece));
 export const asksForVisitTime = (piece) => NAMES_A_TIME.test(piece) && VISIT_QUESTION.test(plainly(piece)) && !NOT_A_VISIT.test(bare(piece));
 
 const SOME = "(?:(?:ok|yes|no|hey|well|please|maybe|how about|what about|do you have|you have|have you got|got|is there|can (?:we|i|you) (?:do|come|make it)|could (?:we|i|you) (?:do|come|make it)|make it|i need|we need|i would like|we would like|something|anything|any times?|some ?time|a little(?: bit)?|a bit|much) )*";
@@ -169,7 +172,7 @@ function spanIn(text) {
 }
 
 // "After wednesday", "before friday", "by thursday", "starting monday".
-const DAY_SPAN = new RegExp(`\\b(not (?:\\w+ ){0,3}(?:until|till?|before)|after|past|before|by|until|till|starting|beginning|(?<!week )from) (?:on )?((?:next |this )?${WEEKDAY}|tomorrow|today|${DATE})(?!\\w)(?! (?:to|through)\\b)|\\b((?:next |this )?${WEEKDAY}|tomorrow|${DATE}) (?:or (?:later|after)|on(?:ward|wards)?)\\b(?! \\d)`);
+const DAY_SPAN = new RegExp(`\\b((?:not|gone|away|out of town|vacation|busy|booked|working|nothing) (?:\\w+ ){0,3}(?:until|till?|before)|after|past|before|by|until|till?|starting|beginning|(?<!week )from|no earlier than) (?:on )?((?:next |this )?${WEEKDAY}|tomorrow|today|${DATE})(?!\\w)(?! (?:to|through)\\b)|\\b((?:next |this )?${WEEKDAY}|tomorrow|${DATE}) (?:or (?:later|after)|on(?:ward|wards)?)\\b(?! \\d)`);
 function daySpan(text, today) {
   const m = DAY_SPAN.exec(text);
   if (!m) return null;
@@ -178,7 +181,7 @@ function daySpan(text, today) {
   const how = m[1] || "from";
   const keep = /^(?:after|past)$/.test(how) ? (d) => d > day
     : how === "before" ? (d) => d < day
-      : /^(?:by|until|till)$/.test(how) ? (d) => d <= day
+      : /^(?:by|until|till?)$/.test(how) ? (d) => d <= day
         : (d) => d >= day;
   return dayRun(today, 61).filter(keep);
 }

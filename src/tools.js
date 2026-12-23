@@ -14,7 +14,7 @@ export const openHandoffs = (lead, kind) =>
 export const isActiveBooking = (b) => !b.cancelledAt && b.status !== "cancelled";
 
 // Visits booked while a business was a demo were people trying it out. They stop counting once it is live.
-const countsHere = (business, booking) => business.demo === true || !booking.demo;
+export const countsHere = (business, booking) => business.demo === true || !booking.demo;
 
 // Does someone at the business still have to do something for this lead? Asked of the hand-offs, not
 // the status: a customer who books after "please call me" is still waiting for that call.
@@ -75,10 +75,10 @@ export function flagNeedsYou(ctx, kind, reason, { note = false } = {}) {
   const repeat = openHandoffs(lead, kind).some((h) => (!KEPT_APART.includes(kind) && !note && !h.note) || h.reason === reason);
   if (!repeat) handoffs.push({ at: ctx.now().toISOString(), kind, reason, ...(note && { note }) });
   while (handoffs.length > MAX_HANDOFFS) {
-    // Make room with something handled, then with an old question or message; an open emergency stays.
-    const handled = handoffs.findIndex((h) => h.handledAt);
-    const minor = handoffs.findIndex((h) => KEPT_APART.includes(h.kind));
-    handoffs.splice(handled >= 0 ? handled : Math.max(minor, 0), 1);
+    // Make room with something handled, then a note, then an old question or message; an open emergency stays.
+    const first = [(h) => h.handledAt, (h) => h.note, (h) => KEPT_APART.includes(h.kind), (h) => h.kind !== "emergency", () => true]
+      .map((test) => handoffs.findIndex(test)).find((i) => i >= 0);
+    handoffs.splice(first, 1);
   }
   // Someone who unsubscribed stays unsubscribed, even when the owner has to hear about it.
   const patch = lead.status === "opted_out" ? {} : { status: "needs_human", statusReason: reason };

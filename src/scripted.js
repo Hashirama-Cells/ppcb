@@ -4,12 +4,12 @@
 // rulebook's order (R1). How a message is read is in reading.js, days and times in timing.js,
 // answers in answers.js. Clear stops never get here: leads.js handles them for every assistant.
 import { formatSlot } from "./scheduling.js";
-import { runTool, flagNeedsYou, isActiveBooking, openHandoffs, openSlots, upcomingBookingFor } from "./tools.js";
-import { isSalesPitch, readQuestions } from "./answers.js";
+import { countsHere, runTool, flagNeedsYou, isActiveBooking, openHandoffs, openSlots, upcomingBookingFor } from "./tools.js";
+import { besidesPick, isSalesPitch, readQuestions } from "./answers.js";
 import { chooseSlot, copiedFromMenu, wantsEarlier, wantsOtherTimes } from "./timing.js";
 import {
   normalize, bare, tapback, isYes, isNo, isThanks, isUnclearStop, isContactPreference, isCorrection, isWrongNumber, asksWho, asksIfBot, isClearNo,
-  urgency, isComplaint, wantsPerson, isSpanish, sentences, readPick, mentionsPick, isQuestion, isFlexible, wantsChange, cancelsVisit, findAddress,
+  agreesTo, refusedPick, urgency, urgentAdvice, isComplaint, wantsPerson, isSpanish, sentences, readPick, mentionsPick, isQuestion, isFlexible, wantsChange, cancelsVisit, findAddress,
 } from "./reading.js";
 
 const FORM = "[Form submission]";
@@ -25,17 +25,20 @@ export class ScriptedAgent {
     const raw = isForm ? lead.message : userText;
     const visit = upcomingBookingFor(ctx, { leadId: lead.id });
     // Their visit is over: the menu it came from is history, and "thanks!" is about the work.
-    const visited = !visit && store.listBookings().find((b) => b.leadId === lead.id && isActiveBooking(b));
+    const visited = !visit && store.listBookings().find((b) => b.leadId === lead.id && isActiveBooking(b) && countsHere(business, b));
     if (visited && lead.offeredSlots?.includes(visited.slot)) store.updateLead(lead.id, { offeredSlots: [] });
     const lastReply = lead.transcript.findLast((x) => x.role === "agent")?.text || "";
 
     // Only the very next message can say yes to "Reply YES to confirm".
     const pending = lead.pendingSlot || null;
     if (pending) store.updateLead(lead.id, { pendingSlot: null });
-    if (lead.status === "not_a_fit") store.updateLead(lead.id, { status: "contacted" }); // they're back
+    if (lead.status === "not_a_fit") {
+      if (isThanks(normalize(raw)) && !/^(?:yes|yeah|yep)$/.test(bare(normalize(raw)))) return "You're welcome."; // still goodbye
+      store.updateLead(lead.id, { status: "contacted" }); // they're back
+    }
 
     const intro = isForm || !lastReply
-      ? `Hi ${firstName(lead) || "there"}, this is ${business.agentName} with ${business.name.replace(/\.$/, "")}. Thanks for reaching out${lead.service ? ` about ${lead.service.toLowerCase()}` : ""}!`
+      ? `Hi ${firstName(lead) || "there"}, this is ${business.agentName} with ${business.name.replace(/\.$/, "")}. Thanks for reaching out${serviceAsked(ctx) ? ` about ${serviceAsked(ctx)}` : ""}!`
       : "";
     const leadIn = []; // sentences that come before whatever the reply turns out to be
     const say = (...parts) => [intro, ...leadIn, ...parts].filter(Boolean).join(" ").replace(/! Thanks, I've/g, "! I've");
@@ -50,17 +53,17 @@ export class ScriptedAgent {
     if (found && !visit) leadIn.push("Thanks, got your address!");
     let said = found ? found.rest : raw;
     let t = normalize(said);
-    const urgent = urgency(normalize(raw));
+    const urgent = urgency(normalize(raw), business.niche);
 
     if (urgent === "sure") {
       pass("emergency", "possible emergency");
       if (isSpanish(t)) leadIn.push(`Eso suena urgente. Llame ahora al ${business.phone}. /`);
-      return say(`That sounds urgent${firstName(lead) ? `, ${firstName(lead)}` : ""}. ${business.emergencyNote} I've also flagged this as urgent for ${business.name}`.replace(/\.$/, "") + ".");
+      return say(`That sounds urgent${firstName(lead) ? `, ${firstName(lead)}` : ""}. ${urgentAdvice(normalize(raw), business)} I've also flagged this as urgent for ${business.name}`.replace(/\.$/, "") + ".");
     }
 
     if (pending) {
       const answer = t.replace(/\b(?:it is )?(?:not|no) (?:an |a )?(?:emergency|rush|hurry)\b/, "");
-      if (isYes(answer) && !found) return this.#book(ctx, pending, say);
+      if ((isYes(answer) || agreesTo(answer, waysToSay(pending))) && !found) return this.#book(ctx, pending, say);
       if (isNo(t)) return say("No problem. What day would suit you better?");
       if (yesWithMore(answer)) {
         if (bare(answer).split(" ").length > 1) this.#keep(ctx, visit, said);
@@ -70,7 +73,7 @@ export class ScriptedAgent {
 
     // What they say about being contacted.
     if (asksWho(t)) {
-      return say(`This is ${business.agentName}, the automated assistant for ${business.name.replace(/\.$/, "")}.${lead.service ? ` You asked us about ${lead.service.toLowerCase()}.` : ""} You can reach the office at ${business.phone}.`);
+      return say(`This is ${business.agentName}, the automated assistant for ${business.name.replace(/\.$/, "")}.${serviceAsked(ctx) ? ` You asked us about ${serviceAsked(ctx)}.` : ""} You can reach the office at ${business.phone}.`);
     }
     const others = sentences(t).filter((s) => !asksIfBot(s)).join(". "); // "Is this a bot? I need a new roof."
     if (asksIfBot(t) || others.length < sentences(t).join(". ").length) {
@@ -90,8 +93,10 @@ export class ScriptedAgent {
     } else if (isContactPreference(t)) {
       pass("person", "how to contact them", { note: true });
       const noted = `Thanks, I've passed that on to ${business.name}`.replace(/\.$/, "") + ".";
-      // "Don't call me, friday works": the day still counts.
-      const rest = t.split(/[.!?;,]+|\bbut\b/).filter((c) => !isContactPreference(c)).join(", ");
+      // "Don't call me, friday works": the day still counts, and so does a yes or a pick.
+      const rest = t.split(/[.!?;,]+|\bbut\b|\band\b(?= (?:please )?(?:do not|just|only|text|no)\b)/).filter((c) => bare(c) && !isContactPreference(c)).map((c) => c.trim()).join(", ");
+      const chosen = isForm || found || visit ? null : pending && (isYes(rest) || agreesTo(rest, waysToSay(pending))) ? pending : lead.offeredSlots?.[readPick(rest, lead.offeredSlots.length)?.index];
+      if (chosen && openSlots(ctx).includes(chosen)) return this.#askToConfirm(ctx, chosen, say, [noted]);
       const timed = !isForm && chooseSlot(rest, { offered: lead.offeredSlots, business, open: openSlots(ctx), now: ctx.now() });
       if (!isForm && !timed) return say(noted);
       if (timed) { leadIn.push(noted); t = rest; }
@@ -102,8 +107,9 @@ export class ScriptedAgent {
 
     // Someone at the business already has to call them: keep passing things on.
     const pick = !found && !isForm ? readPick(t, lead.offeredSlots?.length || 0) : null;
+    const picking = pick && !visit;
     const waitingOn = openHandoffs(lead).find((h) => !h.note && FOLLOW_UP_KINDS.includes(h.kind));
-    if (waitingOn && !isForm && !(pick?.pure && !visit)) return this.#followUp(ctx, waitingOn, t, pass, say);
+    if (waitingOn && !isForm && !(picking && pick.pure)) return this.#followUp(ctx, waitingOn, t, pass, say);
 
     if (isSpanish(t) && !isYes(t) && !isNo(t) && !isClearNo(t) && !isThanks(t)) {
       const change = visit && /\b(?:cancelar|cambiar|no puedo|otr[oa] (?:hora|dia))\b/.test(t);
@@ -117,7 +123,9 @@ export class ScriptedAgent {
     if (wantsPerson(t)) {
       pass("person", "asked for a call");
       const promise = `Sure! I've asked someone from ${business.name} to call you${lead.phone ? ` at ${lead.phone}` : ""}. You can also reach them at ${business.phone}.`;
-      return isForm ? this.#offer(ctx, null, say, promise) : say(promise);
+      if (isForm) return this.#offer(ctx, null, say, promise);
+      if (!picking) return say(promise);
+      leadIn.push(promise); // "2 and please have somebody call me before": the choice still counts
     }
 
     if (isSalesPitch(t)) {
@@ -141,9 +149,16 @@ export class ScriptedAgent {
       }
       if (open.includes(slot)) {
         this.#keep(ctx, visit, said);
-        return this.#askToConfirm(ctx, slot, say);
+        return this.#askToConfirm(ctx, slot, say, this.#answer(ctx, besidesPick(t), pass));
       }
       return this.#offer(ctx, open.slice(0, 3), say, "Sorry, that time just got taken.");
+    }
+    const refused = !found && !isForm ? refusedPick(t, lead.offeredSlots?.length || 0) : null;
+    if (refused) {
+      const slot = lead.offeredSlots[refused.index];
+      const others = [...new Set([...lead.offeredSlots, ...open])].filter((s) => open.includes(s) && s !== slot && !(refused.tooSoon && s < slot));
+      if (!others.length) return this.#noTimes(ctx, say, []);
+      return this.#offer(ctx, others.slice(0, 3).sort(), say, "No problem! Here are some other times.");
     }
     if (isThanks(t) && !isForm && !lead.offeredSlots?.length) return say("You're welcome.");
     if (GREETING.test(bare(t)) && !isForm) return this.#offer(ctx, null, say, "Happy to help!");
@@ -226,14 +241,14 @@ export class ScriptedAgent {
     const { lead, business } = ctx;
     const when = formatSlot(visit.slot);
     const thanks = found ? "Got your address, thanks!" : "";
-    if (found && bare(t).split(" ").length < 3 && !wantsChange(t)) return say(`Got it, thanks! See you ${when}.`);
+    if (found && (!bare(t) || isThanks(t) || isYes(t))) return say(`Got it, thanks! See you ${when}.`);
     // Ask for the address twice, then let it be: the owner calls anyway.
     const askAddress = !visit.address && !found && lead.transcript.filter((x) => x.role === "agent" && /street address/i.test(x.text)).length < 3
       ? "What's the street address for the visit?" : "";
     if (!bare(t) || isThanks(t) || isYes(t)) return say(askAddress ? `Thanks! ${askAddress}` : `Great, see you ${when}!`);
     const asked = readQuestions(t, business, lead);
     const choice = chooseSlot(asked.rest, { offered: lead.offeredSlots, business, open: openSlots(ctx), now: ctx.now() });
-    const asksVisitTime = /\b(?:what time|when)\b.*\b(?:it|you|visit|appointment|someone)\b|\b(?:it|this|that|visit|appointment|we|you) still (?:on|coming|good|a go)\b/.test(bare(t));
+    const asksVisitTime = /\b(?:what time|when)\b.*\b(?:it|you|visit|appointment|someone)\b|\b(?:it|this|that|visit|appointment|we|you) still (?:on|coming|good|a go)\b/.test(bare(t)) && !/\bcall\b.*\bwhen\b/.test(bare(t));
     if (!asksVisitTime && (wantsChange(t) || isClearNo(t) || mentionsPick(t) || choice || wantsEarlier(t) || wantsOtherTimes(t))) {
       pass("reschedule", "wants to change or cancel the visit");
       return say(thanks, `No problem. I've let the team at ${business.name} know, and someone will call you to sort it out. Your visit is still down for ${when} until then. You can also call ${business.phone}.`);
@@ -321,8 +336,19 @@ export class ScriptedAgent {
   }
 }
 
-const firstName = (lead) => (lead.name || "").split(" ")[0];
+// Anyone can type anything into the form, and this goes out as a text: only a plain name is repeated.
+const firstName = (lead) => /^\p{L}[\p{L}'’-]{0,19}\.?$/u.exec((lead.name || "").trim().split(/\s+/)[0])?.[0] || "";
+const serviceAsked = ({ lead, business }) => business.services.find((s) => s.name.toLowerCase() === (lead.service || "").toLowerCase())?.name.toLowerCase() || "";
+// The words that can stand for a time in "yes, tuesday at 10".
+function waysToSay(slot) {
+  const [weekday, month, date] = normalize(formatSlot(slot)).replace(/,/g, "").split(" ");
+  const [h, m] = slot.slice(11).split(":").map(Number);
+  const hour = ((h + 11) % 12) + 1;
+  const half = h < 12 ? "am|in the morning" : h < 17 ? "pm|in the afternoon" : "pm";
+  const minutes = m ? `[ :]${String(m).padStart(2, "0")}` : "(?:[ :]00)?";
+  return { day: `${weekday}(?: (?:the )?${date}(?:th|st|nd|rd)?)?|the ${date}(?:th|st|nd|rd)|${month}\\w* ${date}(?:th|st|nd|rd)?`, hour: `${hour}${minutes}(?: ?(?:${half}|o ?clock))?${h === 12 && !m ? "|noon" : ""}` };
+}
 const replyWith = (n) => (n === 1 ? "Reply 1" : n === 2 ? "Reply 1 or 2" : "Reply 1, 2 or 3");
 // "Yes my husband will be home": agreed, with something added. Asked once more rather than booked.
 const yesWithMore = (t) => /^(?:yes|yeah|yep|yup|ok|okay|sure)\b/.test(t) && !isQuestion(t) && !wantsPerson(t) && !isComplaint(t) && !isContactPreference(t)
-  && !/\b(?:but|not|no|wait|instead|other|another|different|if|unless|who|stop)\b|\d/.test(bare(t));
+  && !/\b(?:but|not|no|wait|instead|other|another|different|if|unless|who|stop|cancel|never mind|hold on|hold off)\b|\d/.test(bare(t));

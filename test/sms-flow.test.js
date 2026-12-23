@@ -30,7 +30,7 @@ test("consenting form lead is texted; booking alerts the owner", async () => {
   const { lead, reply } = await svc.intake({ name: "Kim", phone: "(555) 010-7788", service: "Leak repair", smsConsent: true });
   assert.equal(lead.phoneE164, "+15550107788");
   assert.deepEqual(sent[0], { to: "+15550107788", from: "+15550100001", body: reply });
-  await svc.message(lead.id, "1");
+  await svc.inboundSms({ from: "+15550107788", body: "1" });
   assert.equal(sent.length, 3); // offer, confirmation, owner alert
   assert.match(sent[1].body, /You're booked/);
   assert.equal(sent[2].to, "(555) 010-9999");

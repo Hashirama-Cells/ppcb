@@ -76,7 +76,7 @@ $("restart").addEventListener("click", () => {
 
 // After STOP, or when a person takes over, the assistant is silent. Say so, or it looks broken.
 function afterTurn(lead, reply) {
-  if (lead.status === "opted_out") {
+  if (lead.stopped) {
     notice('You asked for no more messages, so the assistant has stopped. Press "Start over" to begin again.');
     setReply(false);
     return;

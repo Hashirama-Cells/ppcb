@@ -204,7 +204,7 @@ test("http: fields that aren't text get a plain 400, and nothing is saved", asyn
     assert.equal(svc.store.listLeads().length, 0);
     const form = await post(`${api}/leads`, "name=Pat&phone=9105550123&smsConsent=on&status=booked", { "content-type": "application/x-www-form-urlencoded" });
     const { lead } = await form.json();
-    assert.deepEqual([form.status, lead.status, svc.store.getLead(lead.id).smsConsent], [201, "contacted", true]);
+    assert.deepEqual([form.status, lead.status, svc.store.getLead(lead.id).status, svc.store.getLead(lead.id).smsConsent], [201, undefined, "contacted", true]);
     assert.equal((await post(`${api}/leads/${lead.id}/messages`, { text: ["1"] })).status, 400);
     assert.equal((await post(`${api}/leads`, { phone: "1", message: "x".repeat(200_000) })).status, 413);
     assert.equal(svc.store.listLeads().length, 1);
@@ -309,23 +309,25 @@ test("live: a second form from someone who holds a visit is passed on, without s
   const { svc, events } = service(live);
   const first = (await svc.intake(PAT)).lead;
   await svc.message(first.id, "1");
+  // The form gets the answer any other number gets, so it can't be used to find out who has a visit.
   const again = await svc.intake({ ...PAT, phone: "910-555-0123", message: "can you look at the gutters too" });
-  assert.equal(again.reply, "Thanks, I've passed that on to Sample Roofing Co. If it's urgent, call (555) 010-4400.");
-  assert.doesNotMatch(again.reply, /visit|booked|already|Nov|Mon|\d:\d\d/i);
+  assert.equal(again.reply, (await svc.intake({ ...PAT, phone: "9105550177", message: "can you look at the gutters too" })).reply);
+  assert.match(again.reply, /Reply 1, 2 or 3 to book/);
+  const passedOn = "Thanks, I've passed that on to Sample Roofing Co. If it's urgent, call (555) 010-4400.";
   assert.notEqual(again.lead.id, first.id);
-  assert.deepEqual(again.lead.handoffs.map((h) => h.kind), ["other"]);
-  assert.match(events.at(-1).reason, /already has a visit on Mon, Nov 9, 12:00 PM: "can you look at the gutters too"/);
+  assert.deepEqual(again.lead.handoffs.map((h) => h.kind), ["other", "question"]);
+  assert.match(events.find((e) => e.kind === "other").reason, /already has a visit on Mon, Nov 9, 12:00 PM: "can you look at the gutters too"/);
 
   // Nothing they type on that second request books, or shows what the first one holds.
   for (const text of ["1", "tuesday at 10", "yes", "when is my visit?", "what address do you have"]) {
-    assert.equal((await svc.message(again.lead.id, text)).reply, again.reply, text);
+    assert.equal((await svc.message(again.lead.id, text)).reply, passedOn, text);
   }
   assert.equal(svc.store.listBookings().length, 1);
-  assert.equal(svc.leadList().find((l) => l.id === again.lead.id).waitingFor.length, 6, "the owner sees every one of them");
+  assert.equal(svc.leadList().find((l) => l.id === again.lead.id).waitingFor.length, 7, "the owner sees every one of them");
   // What must always work still does.
   assert.match((await svc.message(again.lead.id, "water is pouring through the ceiling")).reply, /^That sounds urgent/);
   assert.match((await svc.message(again.lead.id, "STOP")).reply, /unsubscribed/);
-  assert.match((await svc.intake({ ...PAT, message: "its leaking and a storm is coming" })).reply, /^If water is coming in right now, call/);
+  assert.match((await svc.intake({ ...PAT, message: "its leaking and a storm is coming" })).reply, / If water is coming in right now, call/);
 });
 
 test("live: an unbooked older request can't book a second visit either", async () => {
@@ -366,8 +368,8 @@ test("a demo can be booked again and again from one phone", async () => {
 
 test("texts from someone with a visit stay with that visit, whoever filled in a form since", async () => {
   const { svc } = service(live);
-  const { lead } = await svc.intake(PAT);
-  await svc.message(lead.id, "1");
+  const { lead } = await svc.inboundSms({ from: "+19105550123", body: "need a roof repair" });
+  await svc.inboundSms({ from: "+19105550123", body: "1" });
   await svc.intake({ name: "Someone Else", phone: PAT.phone });
   const r = await svc.inboundSms({ from: "+19105550123", body: "123 Main St" });
   assert.equal(r.lead.id, lead.id);
@@ -394,7 +396,7 @@ test("someone who stopped and signed up again is answered", async () => {
   await svc.inboundSms({ from: PAT.phone, body: "STOP" });
   const c = (await svc.intake({ ...PAT, smsConsent: true })).lead;
   const r = await svc.inboundSms({ from: PAT.phone, body: "do yall do gutters?" });
-  assert.equal(r.lead.id, c.id);
+  assert.equal(r.lead.continues, c.id);
   assert.match(r.reply, /passed that on/);
 });
 

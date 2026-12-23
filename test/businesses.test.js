@@ -2,6 +2,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import { urgency } from "../src/reading.js";
 import path from "node:path";
 import { Store } from "../src/store.js";
 import { ScriptedAgent, buildSystemPrompt } from "../src/agent.js";
@@ -55,4 +56,11 @@ test("the fictional sample roofer has the answers and services the demo needs", 
   assert.equal(b.phone, "(555) 010-4400");
   assert.equal(Object.values(b.answers).filter(Boolean).length, 6);
   for (const name of ["Roof repair", "Leak repair", "Roof replacement"]) assert.ok(b.services.some((s) => s.name === name), name);
+});
+
+test("a leaking appliance is a plumber's emergency and not a roofer's", () => {
+  for (const said of ["water heater is leaking all over", "my dishwasher is leaking everywhere"]) {
+    assert.equal(urgency(said, "plumbing"), "sure", said);
+    assert.equal(urgency(said, "roofing"), null, said);
+  }
 });
