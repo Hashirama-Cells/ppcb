@@ -311,7 +311,7 @@ export const mentionsPick = (t) => LOOKS_PICKED.some((rx) => bare(t).search(rx) 
 
 // ---- questions (R10 decides what to answer)
 
-const QUESTION = /^(?:(?:hey|hi|hello|ok|so|and|also|well|but|quick question|just|please|thanks) )*(?:what|when|where|who|why|how|which|any chance|wondering|i was wondering|need to know|want to know|(?:do|does|did|can|could|would|will|should|is|are|am|was|were|have|has) (?:(?<!(?:have|has) )(?:someone|somebody)|i|you|your|we|it|this|that|these|those|there|the|a|an|my|our|he|she|they|any|anyone|anybody|one|all)\b)\b/;
+const QUESTION = /^(?:(?:hey|hi|hello|ok|so|and|also|well|but|quick question|just|please|thanks) )*(?:what|when|where|who|why|how|which|any chance|wondering|i was wondering|need to know|want to know|(?:do|does|did|can|could|would|will|should|is|are|am|was|were|have|has) (?:(?<!(?:have|has) )(?:someone|somebody|a|an|the)|i|you|your|we|it|this|that|these|those|there|my|our|he|she|they|any|anyone|anybody|one|all)\b)\b/;
 export const isQuestion = (t) => t.trim().endsWith("?") || QUESTION.test(bare(t));
 
 // ---- R11: a visit is booked and they want something changed
