@@ -102,10 +102,12 @@ export class LeadService {
   }
 
   // They unsubscribed earlier and wrote again: nothing is sent, but nothing important is lost.
-  async #afterStop(lead, text) {
+  // Past the message cap the owner is told once of each kind, so nobody can flood him.
+  async #afterStop(lead, text, tooMany) {
     const about = `wrote after unsubscribing: "${text.slice(0, 140)}"`;
-    if (urgency(normalize(text)) === "sure") await this.#needsYou(lead, "emergency", about);
-    else if (this.#holdsVisit(lead) && !isThanks(normalize(text)) && !this.#isStop(lead, text)) await this.#needsYou(lead, "reschedule", `has a visit booked and ${about}`);
+    const tell = (kind, reason) => (tooMany && openHandoffs(lead, kind).length ? null : this.#needsYou(lead, kind, reason));
+    if (urgency(normalize(text)) === "sure") await tell("emergency", about);
+    else if (this.#holdsVisit(lead) && !isThanks(normalize(text)) && !this.#isStop(lead, text)) await tell("reschedule", `has a visit booked and ${about}`);
   }
 
   // Stops are honoured here, before any assistant sees the message.
@@ -155,7 +157,7 @@ export class LeadService {
     lead.transcript.push({ role: "lead", text: clean, at: new Date().toISOString() });
     this.store.save();
     if (lead.status === "opted_out") {
-      await this.#afterStop(lead, full);
+      await this.#afterStop(lead, full, tooMany);
       return { lead, reply: null };
     }
     if (tooMany && !this.#isStop(lead, full)) {

@@ -9,7 +9,7 @@ import { answers } from "./answers.js";
 import { chooseSlot, copiedFromMenu, openSlots } from "./timing.js";
 import {
   normalize, bare, tapback, isYes, isNo, isThanks, isUnclearStop, isContactPreference, isCorrection, isWrongNumber, asksWho, isClearNo,
-  urgency, isComplaint, wantsPerson, readPick, mentionsPick, isQuestion, wantsChange, cancelsVisit, findAddress,
+  urgency, isComplaint, wantsPerson, readPick, mentionsPick, isQuestion, isFlexible, wantsChange, cancelsVisit, findAddress,
 } from "./reading.js";
 
 const FORM = "[Form submission]";
@@ -35,7 +35,7 @@ export class ScriptedAgent {
       ? `Hi ${firstName(lead) || "there"}, this is ${business.agentName} with ${business.name.replace(/\.$/, "")}. Thanks for reaching out${lead.service ? ` about ${lead.service.toLowerCase()}` : ""}!`
       : "";
     const leadIn = []; // sentences that come before whatever the reply turns out to be
-    const say = (...parts) => [intro, ...leadIn, ...parts].filter(Boolean).join(" ");
+    const say = (...parts) => [intro, ...leadIn, ...parts].filter(Boolean).join(" ").replace(/! Thanks, I've/g, "! I've");
     const pass = (kind, reason, options) => flagNeedsYou(ctx, kind, `${reason}: "${raw.slice(0, 140)}"`, options);
 
     const reaction = tapback(raw);
@@ -122,6 +122,8 @@ export class ScriptedAgent {
     }
     const info = answers(t, business);
     const choice = found ? null : chooseSlot(t, { offered: lead.offeredSlots, business, open, now: ctx.now() });
+    const soonest = !isForm && isFlexible(t) && (lead.offeredSlots || []).find((s) => open.includes(s));
+    if (soonest) return this.#askToConfirm(ctx, soonest, say);
     if (choice?.ask && !isForm) {
       this.#keep(ctx, visit, said, bare(t).split(" ").length > 6);
       return this.#askToConfirm(ctx, choice.ask, say, info);
@@ -177,9 +179,10 @@ export class ScriptedAgent {
       pass("reschedule", "wants to change or cancel the visit");
       return say(thanks, `No problem. I've let the team at ${business.name} know, and someone will call you to sort it out. Your visit is still down for ${when} until then. You can also call ${business.phone}.`);
     }
+    if (isNo(t)) return say(`Okay. You're booked for ${when}.`, askAddress);
     const info = answers(t, business);
     if (info.length) return say(thanks, ...info, `You're booked for ${when}.`);
-    if (asksVisitTime && /\b(?:what time|when are you)\b/.test(t)) return say(thanks, `You're booked for ${when}.`);
+    if (/\b(?:what time|when are you|(?:visit|appointment|we|you) still (?:on|coming|good))\b/.test(t) && isQuestion(t)) return say(thanks, `You're booked for ${when}.`);
     if (isQuestion(t)) {
       pass("question", "customer asked");
       return say(thanks, `Good question. I'll have someone from ${business.name} get back to you on that. You're booked for ${when}.`);

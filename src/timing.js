@@ -15,9 +15,9 @@ const PARTS = [
 ];
 
 // A time inside a sentence about something else is not a request: "I work at 2", "it stormed all day saturday".
-const STORY = /\b(?:i|we|he|she|husband|wife|shift) (?:\w+ )?(?:work|works|get off|gets off|got off)\b|\blets out\b|\b(?:stormed|rained|hailed|hail|noticed|started|hit|fell|came|happened|leaked|since|ago|shift|church|been|supposed to rain|pitch|was|were)\b|\blast (?:night|week|month|year|time|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/;
+const STORY = /\b(?:i|we|he|she|husband|wife|shift) (?:\w+ )?(?:work|works|get off|gets off|got off)\b|\blets out\b|\b(?:stormed|rained|hailed|hail|noticed|started|hit|fell|came|happened|leaked|since|ago|shift|church|been|supposed to rain|pitch|was|were)\b|\bhave (?:a|an|my) \b|\bdoctors?\b|\blast (?:night|week|month|year|time|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/;
 const ASKS_FOR_TIME = /\b(?:can|could|come|stop by|book|schedule|appointment|visit|open|available|availability|works?|want|need|prefer|better|best|good|fine|great|how about|what about|free|anytime|any time|home|like|put me down|please|earliest|instead|one|lets|do)\b/;
-const TIMING_WORDS = /\b(?:this|next|the|on|at|in|around|about|by|after|before|or|and|also|then|ok|yes|hi|hey|maybe|any|day|sometime|time|today|tonight|tomorrow|morning|noon|midday|lunch|afternoon|evening|after work|(?:sun|mon|tues|wednes|thurs|fri|satur)days?|sun|mon|wed|fri|sat|\d{1,2}(?::\d\d)?|am|pm|oclock|o clock)\b/g;
+const TIMING_WORDS = /\b(?:this|next|the|on|at|in|around|about|by|after|before|or|and|also|then|ok|yes|no|nope|hi|hey|maybe|make it|any|day|sometime|time|today|tonight|tomorrow|morning|noon|midday|lunch|afternoon|evening|after work|(?:sun|mon|tues|wednes|thurs|fri|satur)days?|sun|mon|wed|fri|sat|\d{1,2}(?::\d\d)? ?(?:am|pm)?|am|pm|oclock|o clock)\b/g;
 
 // The part of the message that asks for a day or time, or null.
 export function timeRequest(t) {
@@ -52,6 +52,8 @@ export function parseWhen(text, business, now) {
     || text.match(/\b(?:at|@|around|about|by)\s*(\d{1,2})(?::(\d{2}))?\b/)
     || text.match(/\b(\d{1,2}):(\d{2})\b/)
     || text.match(/\b(\d{1,2})() ?o'? ?clock\b/)
+    || text.match(/\b(?:today|tomorrow|[a-z]+day),? (\d{1,2})()(?=$|[ ,.?!]*$| (?:please|works|would|is)\b)/)
+    || text.match(/\b(\d{1,2})() (?:on )?(?=today\b|tomorrow\b|(?:sun|mon|tues|wednes|thurs|fri|satur)day\b)/)
     || text.match(/^(?:ok |yes )?(?:how about |what about |can you do |make it )?(1[0-2]|[4-9])()\W*$/);
   if (m) {
     let h = Number(m[1]);
@@ -67,6 +69,8 @@ export function parseWhen(text, business, now) {
   const part = PARTS.find(([rx]) => rx.test(text))?.[1] || null;
   return dates || minutes != null || part ? { dates, minutes, part } : null;
 }
+
+const RULED_OUT = /\bnot\b|\bexcept\b/;
 
 export const openSlots = ({ business, store, now }) => availableSlots(business, store.bookedSlots(), now(), 200);
 
@@ -89,6 +93,9 @@ export function chooseSlot(t, { offered = [], business, open, now }) {
   if (minutes != null) {
     const at = (list) => list.filter((s) => minutesOf(s) === minutes);
     const named = !dates && at(offered.filter((s) => open.includes(s))).length ? at(offered) : at(cands);
+    if (named.length === 1 && RULED_OUT.test(text)) {
+      return { offer: open.filter((s) => s.slice(0, 10) !== named[0].slice(0, 10)).slice(0, 3), note: "No problem! Here are some other times." };
+    }
     if (named.length === 1) return { ask: named[0] };
     if (named.length) return { offer: named.slice(0, 3), note: "Here's what we have then." };
     const near = [...(cands.length ? cands : open)].sort((a, b) => Math.abs(minutesOf(a) - minutes) - Math.abs(minutesOf(b) - minutes)).slice(0, 3).sort();
