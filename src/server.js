@@ -256,6 +256,7 @@ export function buildServices({ businesses, store, agent, notify = webhookNotify
   const services = new Map();
   for (const business of businesses.values()) {
     if (business.demo === true) store.forBusiness(business.id).markTrials();
+    store.forBusiness(business.id).markHandoffs();
     services.set(business.id, new LeadService({ store: store.forBusiness(business.id), business, agent, notify, sms, smsEnabled, now }));
   }
   return services;

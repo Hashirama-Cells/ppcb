@@ -104,9 +104,10 @@ export function validateBusiness(b) {
 // takes a leaking appliance seriously.
 function guessNiche({ name, services }) {
   const about = [name, ...(Array.isArray(services) ? services.map((s) => s?.name) : [])].join(" ");
-  if (/roof|shingle/i.test(about)) return "roofing";
-  if (/plumb|drain|toilet|water heater/i.test(about)) return "plumbing";
+  if (/\b(?:roofs?|roofers?|roofing|shingles?)\b/i.test(about)) return "roofing"; // not "Waterproofing" or "Rooftop AC"
+  if (/plumb/i.test(about)) return "plumbing";
   if (/hvac|heating|cooling|furnace|\bac\b/i.test(about)) return "hvac";
+  if (/drain|toilet|water heater/i.test(about)) return "plumbing";
   return /clean/i.test(about) ? "cleaning" : "plumbing";
 }
 

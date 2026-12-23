@@ -147,3 +147,55 @@ test("a promised call holds the conversation for two days, then new messages are
   assert.match(await say("nobody ever called me"), /passed that on too|sorry about that/);
   assert.ok(openHandoffs(lead, "person").length, "still on the owner's list");
 });
+
+test("small follow-ups never push the request that opened a hand-off off the list", async () => {
+  for (const request of ["please cancel my appointment", "call me please", "refund me you ripped me off"]) {
+    const { service, lead, say } = await chat();
+    await say("friday at 10");
+    await say("yes");
+    await say("415 Oak Dr");
+    await say(request);
+    for (const letter of "abcdefghijkl") await say(`the gate code is ${letter}`);
+    const waiting = service.leadList().find((l) => l.id === lead.id).waitingFor;
+    assert.equal(waiting.length, 10);
+    assert.ok(waiting.some((w) => w.includes(request)), request);
+  }
+});
+
+test("a cancellation after a call request is not just an added detail", async () => {
+  const { service, lead, say } = await chat();
+  await say("1");
+  await say("call me please");
+  await say("cancel my appointment");
+  for (const letter of "abcdefghijkl") await say(`the gate code is ${letter}`);
+  assert.ok(openHandoffs(service.store.getLead(lead.id), "reschedule").some((h) => h.reason.includes("cancel my appointment")));
+});
+
+test("thanks, days after asking to cancel, is not answered with see you there", async () => {
+  let now = new Date("2026-11-09T15:00:00Z");
+  const { lead, say } = await chat(undefined, undefined, () => now);
+  await say("friday at 10");
+  await say("yes");
+  await say("415 Oak Dr");
+  await say("please cancel my appointment");
+  now = new Date("2026-11-12T15:00:00Z");
+  assert.equal(await say("thanks"), "You're welcome.");
+  assert.ok(openHandoffs(lead, "reschedule").length);
+});
+
+test("an emergency past the cut-off raises the alarm and is quoted", async () => {
+  const filler = "We bought this house from my aunt and we like the porch and the yard a lot. ".repeat(13);
+  for (const start of ["Can someone come friday at 10? ", "1. ", "friday at 10 works for us. "]) {
+    const { lead, say } = await chat();
+    const reply = await say(`${start}${filler}Water is pouring through my ceiling right now.`);
+    assert.match(reply, /That sounds urgent.*call \(555\) 010-4400/, start);
+    assert.match(openHandoffs(lead, "emergency")[0].reason, /Water is pouring through my ceiling/);
+  }
+});
+
+test("the emergency line is said once", async () => {
+  const { say } = await chat();
+  await say("water is pouring through my ceiling");
+  const reply = await say("can someone come right now its urgent");
+  assert.equal(reply.split("If water is coming in right now").length, 2, reply);
+});

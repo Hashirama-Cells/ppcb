@@ -9,7 +9,7 @@ import { besidesPick, isSalesPitch, readQuestions } from "./answers.js";
 import { chooseSlot, copiedFromMenu, wantsEarlier, wantsOtherTimes } from "./timing.js";
 import {
   normalize, bare, tapback, isYes, isNo, isThanks, isUnclearStop, isContactPreference, isCorrection, isWrongNumber, asksWho, asksIfBot, isClearNo,
-  agreesTo, questionsTime, refusedPick, urgency, urgentAdvice, isComplaint, wantsPerson, isSpanish, sentences, readPick, mentionsPick, isQuestion, isFlexible, replacesAddress, sameAddress, wantsChange, cancelsVisit, findAddress,
+  agreesTo, questionsTime, refusedPick, urgency, urgentAdvice, isComplaint, wantsPerson, isSpanish, sentences, readPick, mentionsPick, isQuestion, isFlexible, replacesAddress, sameAddress, saysMore, wantsChange, cancelsVisit, findAddress,
 } from "./reading.js";
 
 const FORM = "[Form submission]";
@@ -52,17 +52,30 @@ export class ScriptedAgent {
     // An address is kept wherever it turns up. What else they said is then read on its own.
     const found = findAddress(raw, { asked: Boolean(visit) && !visit.address && /\baddress\b/i.test(lastReply) });
     // A second address while a visit is booked somewhere else: the crew keeps going where it was sent.
-    const second = found && visit?.address && !sameAddress(visit.address, found.address) && !replacesAddress(normalize(raw));
-    if (found && !second) this.#saveAddress(ctx, visit, found.address);
+    const replaces = found && visit?.address && replacesAddress(normalize(raw));
+    const same = found && visit?.address && sameAddress(visit.address, found.address);
+    const second = found && visit?.address && !same && !replaces;
+    if (found && !second && !(same && !replaces && !saysMore(visit.address, found.address))) this.#saveAddress(ctx, visit, found.address);
+    else if (same && !saysMore(found.address, visit.address)) this.#keep(ctx, visit, raw); // "415 oak dr raeford": the town is noted
+    if (replaces && !same) leadIn.push(`Your visit is now for ${found.address}.`);
     if (found && !visit) leadIn.push("Thanks, got your address!");
     let said = found ? found.rest : raw;
     let t = normalize(said);
-    const urgent = urgency(normalize(raw), business.niche);
+    // A long message is cut before it gets here, so what they wrote is judged whole.
+    const whole = ctx.ownWords || raw;
+    const urgent = urgency(normalize(whole), business.niche);
+    const ifUrgent = urgent ? "" : `If it's urgent, call ${business.phone}.`;
+    // Nothing read the rest of a longer message, so the number goes with whatever is said about the part that was.
+    const unread = (info, kept) => (kept && !info.some((s) => s.includes(business.phone)) ? [...info, ifUrgent] : info);
 
     if (urgent === "sure") {
-      pass("emergency", "possible emergency");
+      if (urgency(normalize(raw), business.niche) === "sure") pass("emergency", "possible emergency");
+      else {
+        const part = whole.split(/(?<=[.!?\n])\s+/).find((s) => urgency(normalize(s), business.niche) === "sure") || whole.slice(-140);
+        flagNeedsYou(ctx, "emergency", `possible emergency, late in a long message: "${part.trim().slice(0, 140)}"`);
+      }
       if (isSpanish(t)) leadIn.push(`Eso suena urgente. Llame ahora al ${business.phone}. /`);
-      return say(`That sounds urgent${firstName(lead) ? `, ${firstName(lead)}` : ""}. ${urgentAdvice(normalize(raw), business)} I've also flagged this as urgent for ${business.name}`.replace(/\.$/, "") + ".");
+      return say(`That sounds urgent${firstName(lead) ? `, ${firstName(lead)}` : ""}. ${urgentAdvice(normalize(whole), business)} I've also flagged this as urgent for ${business.name}`.replace(/\.$/, "") + ".");
     }
 
     if (second) {
@@ -120,12 +133,13 @@ export class ScriptedAgent {
     const pick = !found && !isForm ? readPick(t, lead.offeredSlots?.length || 0) : null;
     const picking = pick && !visit;
     const promised = openHandoffs(lead).filter((h) => !h.note && FOLLOW_UP_KINDS.includes(h.kind));
-    // It stays on the owner's list, but after two days a new message is read as a new message.
-    const waitingOn = promised.find((h) => ctx.now() - Date.parse(h.at) < ON_HOLD_MS) || (WAITING.test(t) && !GREETING.test(bare(t)) ? promised[0] : undefined);
+    // It stays on the owner's list, but after two days a new message is read as a new message. A change
+    // to a visit still coming up waits for as long as the visit does.
+    const waitingOn = promised.find((h) => ctx.now() - Date.parse(h.at) < ON_HOLD_MS || (visit && h.kind === "reschedule")) || (WAITING.test(t) && !GREETING.test(bare(t)) ? promised[0] : undefined);
     if (waitingOn && !isForm && this.#asksForTime(ctx, visit, t, lastReply)) {
       pass(waitingOn.kind, "asked for a visit time");
       if (waitingOn.kind === "emergency") leadIn.push(business.emergencyNote);
-    } else if (waitingOn && !isForm && !(picking && pick.pure)) return this.#followUp(ctx, waitingOn, t, pass, say);
+    } else if (waitingOn && !isForm && !(picking && pick.pure)) return this.#followUp(ctx, visit, waitingOn, t, pass, say);
 
     if (isSpanish(t) && !isYes(t) && !isNo(t) && !isClearNo(t) && !isThanks(t)) {
       const change = visit && /\b(?:cancelar|cambiar|no puedo|otr[oa] (?:hora|dia))\b/.test(t);
@@ -149,10 +163,11 @@ export class ScriptedAgent {
       return say(`Thanks, I've passed that on to ${business.name}`.replace(/\.$/, "") + ".");
     }
 
-    if (urgent === "maybe") leadIn.unshift(business.emergencyNote);
+    if (urgent === "maybe" && !leadIn.includes(business.emergencyNote)) leadIn.unshift(business.emergencyNote);
     if (HAS_QUESTION.test(bare(t)) && !isForm) return say("Sure, go ahead. What would you like to know?");
-    if (visit) return this.#afterBooking(ctx, { visit, found, said, t, pass, say });
+    if (visit) return this.#afterBooking(ctx, { visit, found, said, t, pass, say, unread });
 
+    const long = bare(t).split(" ").length > 6;
     // A choice of time. Only a pure pick books; a choice with anything else in it is asked back.
     const open = openSlots(ctx);
     const copied = !found && !isForm && copiedFromMenu(t, lead.offeredSlots || []);
@@ -165,7 +180,7 @@ export class ScriptedAgent {
       }
       if (open.includes(slot)) {
         this.#keep(ctx, visit, said);
-        return this.#askToConfirm(ctx, slot, say, this.#answer(ctx, besidesPick(t), pass));
+        return this.#askToConfirm(ctx, slot, say, this.#answer(ctx, besidesPick(t), pass), long && ifUrgent);
       }
       return this.#offer(ctx, open.slice(0, 3), say, "Sorry, that time just got taken.");
     }
@@ -189,15 +204,15 @@ export class ScriptedAgent {
       return soonest ? this.#askToConfirm(ctx, soonest, say) : this.#offer(ctx, null, say);
     }
     if (choice?.ask && !isForm) {
-      this.#keep(ctx, visit, said, bare(t).split(" ").length > 6);
-      return this.#askToConfirm(ctx, choice.ask, say, info());
+      this.#keep(ctx, visit, said, long);
+      return this.#askToConfirm(ctx, choice.ask, say, info(), long && ifUrgent);
     }
     // The form turn never books or asks: it shows the time they named first.
-    if (choice?.ask) return this.#offer(ctx, [choice.ask, ...open.filter((s) => s > choice.ask)].slice(0, 3), say, ...info());
+    if (choice?.ask) return this.#offer(ctx, [choice.ask, ...open.filter((s) => s > choice.ask)].slice(0, 3), say, ...unread(info(), long));
     if (choice) {
-      this.#keep(ctx, visit, said, !isForm && bare(t).split(" ").length > 6);
+      this.#keep(ctx, visit, said, !isForm && long);
       if (!choice.offer.length && open.length) return this.#noTimes(ctx, say, info());
-      return this.#offer(ctx, choice.offer, say, ...info(), open.length ? choice.note : "");
+      return this.#offer(ctx, choice.offer, say, ...unread(info(), long), open.length ? choice.note : "");
     }
     if (wantsOtherTimes(asked.rest) && !isForm) return this.#laterTimes(ctx, open, say, info());
     if (wantsEarlier(asked.rest) && !isForm) return this.#earlierTimes(ctx, open, say, info());
@@ -214,9 +229,9 @@ export class ScriptedAgent {
     if (asked.timing) asked.unsure = true; // "can you come when it stops raining?" named no time we could read
     if (asked.facts.length || asked.unsure || asked.times) {
       this.#keep(ctx, visit, said, asked.statement);
-      return this.#offer(ctx, null, say, ...info());
+      return this.#offer(ctx, null, say, ...unread(info(), asked.statement));
     }
-    if (isForm || !bare(t)) return this.#offer(ctx, null, say); // the form is already saved with the lead
+    if (isForm || !bare(t)) return this.#offer(ctx, null, say, bare(t) ? ifUrgent : ""); // the form is already saved with the lead
     if (isNo(t)) return say("No problem. What day would suit you better?");
     if ((isYes(t) || isThanks(t)) && lead.offeredSlots?.length) return say(`Great! Which time works best? ${replyWith(lead.offeredSlots.length)}.`);
     if (visited && !lead.offeredSlots?.length) {
@@ -226,8 +241,7 @@ export class ScriptedAgent {
     }
     this.#keep(ctx, visit, said);
     // Nothing above could read this one, so the number goes with it: no list of words covers every emergency.
-    const ifUrgent = urgent ? "" : ` If it's urgent, call ${business.phone}.`;
-    return this.#offer(ctx, null, say, intro ? "" : `Thanks, I've added that to your request.${ifUrgent}`);
+    return this.#offer(ctx, null, say, intro ? "" : "Thanks, I've added that to your request.", ifUrgent);
   }
 
   // R10: the sentences on file that answer them, and the owner is told about anything else they asked.
@@ -253,17 +267,18 @@ export class ScriptedAgent {
   }
 
   // R8: the owner is told again, and the customer isn't sent back to the menu.
-  #followUp(ctx, handoff, t, pass, say) {
+  #followUp(ctx, visit, handoff, t, pass, say) {
     if (isYes(t) || isThanks(t)) return say("You're welcome.");
     if (isComplaint(t)) pass("upset", "unhappy customer");
     else if (isQuestion(t) && !WAITING.test(t)) pass("question", "customer asked");
+    else if (visit && (wantsChange(t) || isClearNo(t))) pass("reschedule", "wants to change or cancel the visit");
     else pass(handoff.kind, WAITING.test(t) ? STILL_WAITING : "added");
     if (isSpanish(t)) return say(`Gracias, ya les avisé también. Si es urgente, llame al ${ctx.business.phone}. / Thanks, I've passed that on too. If it's urgent, call ${ctx.business.phone}.`);
     return say(`Thanks, I've passed that on too. If it's urgent, call ${ctx.business.phone}.`);
   }
 
   // R11: they hold a visit. It stays booked whatever they say; the owner sorts out changes.
-  #afterBooking(ctx, { visit, found, said, t, pass, say }) {
+  #afterBooking(ctx, { visit, found, said, t, pass, say, unread }) {
     const { lead, business } = ctx;
     const when = formatSlot(visit.slot);
     const thanks = found ? "Got your address, thanks!" : "";
@@ -285,7 +300,7 @@ export class ScriptedAgent {
     if (asked.timing) asked.unsure = true;
     if (asked.facts.length || asked.unsure) {
       this.#keep(ctx, visit, said, asked.statement);
-      return say(thanks, ...this.#answer(ctx, { ...asked, times: false }, pass), `You're booked for ${when}.`);
+      return say(thanks, ...unread(this.#answer(ctx, { ...asked, times: false }, pass), asked.statement), `You're booked for ${when}.`);
     }
     this.#keep(ctx, visit, said);
     return say(thanks, `Thanks, I've added that to the notes for your visit. If it's urgent, call ${business.phone}.`, askAddress);
@@ -309,9 +324,9 @@ export class ScriptedAgent {
   }
 
   // The only place that sets pendingSlot.
-  #askToConfirm(ctx, slot, say, info = []) {
+  #askToConfirm(ctx, slot, say, info = [], after = "") {
     ctx.store.updateLead(ctx.lead.id, { pendingSlot: slot });
-    return say(...info, `Book ${formatSlot(slot)}? Reply YES to confirm.`);
+    return say(...info, `Book ${formatSlot(slot)}? Reply YES to confirm.`, info.some((s) => s.includes(ctx.business.phone)) ? "" : after);
   }
 
   #laterTimes(ctx, open, say, info) {

@@ -111,7 +111,9 @@ function serviceFor(text, business, lead = null) {
   const byName = business.services.filter((s) => said.every((w) => nameWords(s).includes(w)));
   if (lead && byName.length > 1) {
     const exact = byName.filter((s) => nameWords(s).every((w) => said.includes(w)));
-    return exact.length === 1 ? exact[0] : byName.find((s) => s.name === lead.service);
+    if (exact.length === 1) return exact[0];
+    // Several fit: the one on their request, or the plainest when they all cost the same.
+    return byName.find((s) => s.name === lead.service) || (byName.every((s) => s.price === byName[0].price) ? byName.sort((a, b) => a.name.length - b.name.length)[0] : undefined);
   }
   if (byName.length) return byName.sort((a, b) => a.name.length - b.name.length)[0];
   if (business.niche !== "roofing") return undefined;
@@ -141,15 +143,17 @@ function serviceAnswer(piece, business) {
 // ---- prices: only for the one service named, or the one on their request when none is
 
 const ASKS_PRICE = /\bhow much\b|\b(?:what|whats)\b.*\b(?:cost|costs|charge|price|prices|pricing|rates?|run)\b|^(?:(?:do|does|can|could) (?:you|i|we) (?:have|get|give me) |(?:i |we )?(?:just )?(?:need|want|would like|looking for) (?:to get )?)?(?:a |the |your |any |some )?(?:rough |ballpark )?(?:price|cost|pricing|prices)\b/;
+// "Ballpark on a new roof for 1800 sq ft": a price question without a question in it.
+const WANTS_FIGURE = /^(?:(?:i|we|just|need|needs|want|would|like|looking|for|to|get|give|me|us|can|you|a|an|some|any) )*(?:ballpark|rough (?:price|cost|estimate|quote|idea|number|figure))\b/;
 const PRICE_WORDS = setOf("how much what is are was be does do would will it this that cost costs price prices pricing charge charges run rate rates for of on to get have having give can could you your the a an my me us i we usually typically normally about roughly around average ballpark rough going so approximately need like quote quotes estimate estimates if want wanted looking at done all if please");
 const VISIT_WORDS = setOf("come out look visit");
 
 function priceAnswer(piece, business, lead) {
-  if (!ASKS_PRICE.test(piece)) return null;
+  if (!ASKS_PRICE.test(piece) && !WANTS_FIGURE.test(bare(piece))) return null;
   const left = words(piece).filter((w) => !PRICE_WORDS.has(w));
   if (left.length && left.every((w) => VISIT_WORDS.has(w))) return topicAnswer("freeEstimates", business, { asked: true });
   const wanted = left.length ? serviceFor(left.join(" "), business, lead) : business.services.find((s) => s.name === lead.service);
-  return wanted ? { fact: `Pricing: ${wanted.name}: ${wanted.price}.`, exact: true } : null;
+  return wanted ? { fact: `Pricing: ${wanted.name}: ${wanted.price}.`, exact: true } : WANTS_FIGURE.test(bare(piece)) ? { unsure: true } : null;
 }
 
 // ---- the sentences

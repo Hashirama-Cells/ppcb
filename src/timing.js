@@ -21,7 +21,7 @@ const CLOCK = "(?:\\d{1,2}(?::\\d\\d)? ?(?:am|pm)|\\d{1,2}:\\d\\d|noon|(?:at|aro
 
 // A time inside a sentence about something else is not a request: "I work at 2", "it stormed all day saturday".
 const STORY = /\b(?:i|we|he|she|husband|wife|shift) (?:\w+ )?(?:work|works|get off|gets off|got off)\b|\blets out\b|\bkids? (?:get|gets|nap|come|are)\b|\b(?:stormed|rained|hailed|hail|noticed|started|hit|fell|came|happened|leaked|since|ago|shift|church|been|supposed to rain|pitch|was|were)\b|\bhave (?:a|an|my) \b|\bdoctors?\b|\blast (?:night|week|month|year|time|sunday|monday|tuesday|wednesday|thursday|friday|saturday)\b/;
-const ASKS_FOR_TIME = /\b(?:(?:i am|we are) off(?= (?:on |all |tomorrow|today|[a-z]+days?\b))|ok|okay|possible|able|suits?|openings?|(?:my |our )?(?:only |one )?days? off|anything(?= (?:\w+ ){0,3}(?:[a-z]+day|this|next|today|tomorrow|mornings?|afternoons?|open|available)\b)|(?:gone|away|out of town|vacation|busy) (?:until|till?)|nothing (?:before|after|until|till?)|no (?:earlier|later) than|(?:has|have|got|needs?) to be|looks?|can|could|come|stop by|book|schedule|appointment|visit|open|available|availability|works?|want|need|prefer|rather|better|best|good|fine|great|how about|what about|free|anytime|any time|home|like|put me down|please|earliest|instead|one|lets|do)\b/;
+const ASKS_FOR_TIME = /\b(?:(?:i am|we are) off(?= (?:on |all |tomorrow|today|[a-z]+days?\b))|ok|okay|possible|able|suits?|openings?|(?:my |our )?(?:only |one )?days? off|anything(?= (?:\w+ ){0,3}(?:[a-z]+day|this|next|today|tomorrow|mornings?|afternoons?|open|available)\b)|(?:gone|away|out of town|vacation|busy) (?:until|till?)|nothing (?:before|after|until|till?)|no (?:earlier|later) than|(?:has|have|got|needs?) to be|looks?|can|could|come|stop by|book|schedule|appointment|visit|open|available|availability|works?|want|need|prefer|rather|better|best|good|fine|great|how about|what about|free|anytime|any time|home|like|put me (?:down|in)|please|earliest|instead|one|lets|do)\b/;
 const TIMING_WORDS = new RegExp(`\\b(?:this|next|the|on|at|in|around|about|by|after|before|between|from|to|until|till?|or|and|lol|haha|hah|lmao|also|then|later|than|no|not|any time|anytime|ok|yes|nope|hi|hey|maybe|make it|any|day|days|week|weekdays?|weekends?|sometime|time|today|tonight|tomorrow|mornings?|noon|midday|lunch|afternoons?|evenings?|nights?|after work|${WEEKDAY}|${MONTH}|\\d{1,2}(?::\\d\\d)? ?(?:am|pm)?|\\d{1,2}(?:st|nd|rd|th)|\\d{1,2} \\d{1,2}|am|pm|oclock|o clock|right now|now|minutes?|hours?|an|a|only|early|late|lunchtime|first thing|end of|month|year|couple|few|weeks?|of|through)\\b`, "g");
 
 // The part of the message that asks for a day or time, or null.
@@ -53,8 +53,11 @@ const VISIT_QUESTION = new RegExp(`\\b(?:can|could|will|would|may|might|is|are|d
 const NOT_A_VISIT = /\b(?:do|does|should|will|would|can|did|must) (?:i|we|my \w+) (?:have to|need|be|leave|move|pay|still|get my|stay|use|expect|hear)\b|\bneed (?:me|us|my)\b|^(?:why|how long|how much|how many|who|where)\b/;
 const NAMES_A_TIME = new RegExp(`\\b(?:${WEEKDAY}|${MONTH} \\d|today|tomorrow|tonight|${PART}|week|weekends?|weekdays?|\\d{1,2}(?: ?(?:am|pm))?|noon|now|later|earlier|sooner)\\b`);
 // "Can you do my whole roof by friday?" is about when the work is finished, and no visit time answers that.
-const DEADLINE = /^(?!.*\b(?:come|look|stop by|swing by|inspect\w*|estimate|quote|someone|somebody|appointment|visit)\b).*\b(?:do|finish|fix|replace|repair|complete|have|get|done|patch)\b.*\b(?:repairs?|roof|it|job|leak|replacement|work)\b.*\b(?:by|before|this week|this weekend|in (?:a|one|two|three|\d) (?:days?|weeks?))\b/;
-export const asksDeadline = (piece) => bare(piece).length < 160 && isQuestion(piece) && DEADLINE.test(bare(piece));
+const DEADLINE = /^(?!.*\b(?:come|look|stop by|swing by|inspect\w*|estimate|quote|someone|somebody|appointment|visit)\b).*\b(?:do|finish|fix|replace|repair|complete|have|get|done|patch|end|need|want|wrap up)\b.*\b(?:repairs?|roof|it|job|leak|replacement|work)\b.*\b(?:by|before|this week|this weekend|in (?:a|one|two|three|\d) (?:days?|weeks?))\b/;
+// "I need the roof finished by friday". Not "I finish work by 3 on friday", which is their own day.
+const FINISHED = /\b(?:finished|done|completed?|fixed|replaced|finish|end|wrap(?:ped)? up)\b/;
+const OWN_DAY = /\b(?:i|we|he|she|they) (?:(?:am|are|is|will|get|be|usually|should) )*(?:finish|finished|done|end|get off)\b/;
+export const asksDeadline = (piece) => bare(piece).length < 160 && DEADLINE.test(bare(piece)) && (isQuestion(piece) || (FINISHED.test(bare(piece)) && !OWN_DAY.test(bare(piece))));
 export const asksForVisitTime = (piece) => NAMES_A_TIME.test(piece) && VISIT_QUESTION.test(plainly(piece)) && !NOT_A_VISIT.test(bare(piece));
 
 const SOME = "(?:(?:ok|yes|no|hey|well|please|maybe|how about|what about|do you have|you have|have you got|got|is there|can (?:we|i|you) (?:do|come|make it)|could (?:we|i|you) (?:do|come|make it)|make it|i need|we need|i would like|we would like|something|anything|any times?|some ?time|a little(?: bit)?|a bit|much) )*";
@@ -148,7 +151,7 @@ function minutesIn(text) {
 }
 
 // "After 3", "before noon", "between 1 and 4", "not until 10": a span of the day, taken out of the text.
-const HOUR = "(\\d{1,2})(?::(\\d\\d))? ?(am|pm)?(?! ?(?:st|nd|rd|th|min|hour|hr|day|week|month|year|storm|bed|squ|people|layer|or \\d+ (?:day|week|year))|\\/)\\b";
+const HOUR = "(\\d{1,2})(?::(\\d\\d))? ?(am|pm)?(?! ?(?:(?:st|nd|rd|th)\\b|min|hour|hr|day|week|month|year|storm|bed|squ|people|layer|or \\d+ (?:day|week|year))|\\/)\\b";
 const SPAN = {
   between: new RegExp(`\\b(?:between|from|anytime from) ${HOUR} (?:and|to|until|till|-) ${HOUR}`),
   after: new RegExp(`\\b(?:not (?:\\w+ ){0,3}(?:before|until|till?)|no earlier than|nothing before|after|past|any ?time after) (?:${HOUR}|(noon|lunch))\\b(?! \\d)`),

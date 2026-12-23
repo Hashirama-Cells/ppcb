@@ -75,9 +75,9 @@ A message can hold two things. "2 please. do you need me to be home?" books opti
 ## R3. Unsubscribing needs a clear stop
 
 - **Clear stop** (unsubscribe, one confirmation, nothing else): a short message, about eight words or fewer, whose point is stop.
-  - The whole message is a stop word: stop, stopall, stop all, unsubscribe, end, quit, opt out, optout, alto, parar, and cancel when neither this request nor another with the same number holds an upcoming visit, and no confirm prompt is open. Filler is allowed: please, ok, yes, no, just, hey, now, thanks, already, i said, it, this, quote marks, the assistant's name. A message that ends with a stop word as its own sentence counts ("No thanks. STOP").
+  - The whole message is a stop word: stop, stopall, stop all, unsubscribe, end, quit, opt out, optout, alto, parar, and cancel when neither this request nor another with the same number holds an upcoming visit, and no confirm prompt is open. Filler is allowed: please, ok, yes, no, just, hey, now, thanks, already, i said, it, this, quote marks, the assistant's name. A message that ends with a stop word as its own sentence, or on its own line, counts ("No thanks. STOP").
   - Or a stop aimed at us: (stop|quit) texting|messaging|calling|contacting|bothering|harassing|spamming (me|us|this number); stop (the|these|all) texts|messages; (i want|i'd like) to unsubscribe|opt out; unsubscribe me|my number|this number|from this; opt me out; remove|delete|lose|take … my number|me … (off|from) your|the list; (don't|do not|never) text|message|contact me|us|this number (again|anymore); no more texts|messages; leave me alone; put me on your do not call list, I'm on the do not call list; how do I unsubscribe; go-away profanity (fuck off, piss off, go away, get lost). "Ever", "you" and "no more" around these change nothing.
-  - Or a short reason with the stop behind it, with or without a full stop between: "not interested stop texting", "wrong number stop texting me", "i sold the house stop texting me". The same the other way round: "stop, not interested", "stop texting me i found someone".
+  - Or a short reason with the stop behind it, with or without a full stop between: "not interested stop texting", "wrong number stop texting me", "i sold the house stop texting me". After a comma any short remark will do ("my husband handled it, stop messaging us"), unless it is about a visit, an "if" or someone else. The same the other way round: "stop, not interested", "stop texting me i found someone".
 - **Not a stop**, so no unsubscribe:
   - a contact preference: "don't call me, just text", "don't text, call me", "don't call me at work", "email me instead", a bare "don't call me", "no calls please". Reply that it has been passed on; hand-off kind `person` with the preference as the reason.
   - a visit: "take me off the schedule", "cancel my appointment", "stop by tomorrow". That is a change request (R11) or a time request.
@@ -121,11 +121,11 @@ Judge the customer's own words. Past and what-if stories are not live emergencie
   - water or rain with a room, wall, ceiling or light in words that aren't sure; a big or bad leak; a tree on the house or a lost roof put another way; lightning; a broken rafter; "help", "911", "come now";
   - a tarp request; "urgent" or "asap" with no water facts.
 - **Calm** → nothing urgent at all: "it ain't an emergency", "no rush", "not urgent", "no sagging in the ceiling", ordinary roofing words, weather talk, road names ("Flood Rd"), "right now" or "tonight" about the customer's own day ("I'm at work right now"), paint or dust falling, a spill, a leaking dishwasher or water heater (for a roofer), a phone "flooded" with calls, a fire pit, last year's fire.
-- No list of words covers every emergency. A message nothing could read (the "added to your request" and "added to the notes" replies) therefore always carries "If it's urgent, call `<phone>`."
+- No list of words covers every emergency. A message nothing could read (the "added to your request" and "added to the notes" replies) therefore always carries "If it's urgent, call `<phone>`." So does the answer to a form that had such a message, and a reply that read only part of a longer one ("friday works but the den is a swimming pool").
 - "Not" cancels only what it sits beside. "No power and water is coming in" is sure. "Hasn't stopped leaking" is sure. "Not leaking now", "stopped leaking", "no water coming in" are calm or maybe.
 - A question about services ("do you do emergency tarping?") is a question (R10).
 - A house number is not a year: "water is pouring in at 2015 Oak Dr" is sure. A spill is calm only up to the next "and", "but" or "because".
-- Of a message longer than 4,000 characters, the first and last 2,000 are read for stops and emergencies.
+- Of a message longer than 4,000 characters, the first and last 2,000 are read for stops and emergencies. That is so wherever the message is cut for everything else.
 
 ## R7. Complaints
 
@@ -140,8 +140,9 @@ While the lead has an open hand-off of kind emergency, person, upset or reschedu
 - "I called and nobody answered", "still waiting", "hello?": the same reply, and the owner is told again (a new `lead.needs_human` event with the reason "still waiting").
 - "ok" or "thanks": a short "You're welcome." No menu, no "Which time works best?".
 - A clear request for a visit time ("can someone come tuesday") from someone without a visit gets times, and the owner is told.
-- After two days a new message is read as a new message. "Nobody called" is still passed on. The hand-off stays on the owner's list either way.
-- Each different thing the customer wrote is its own line on the owner's list, so "running late" never hides "cancel it". Only "still waiting" adds no line.
+- After two days a new message is read as a new message. "Nobody called" is still passed on. A change to a visit that is still coming up holds until the visit is over. The hand-off stays on the owner's list either way.
+- Each different thing the customer wrote is its own line on the owner's list, so "running late" never hides "cancel it". Only "still waiting" adds no line. A full list drops follow-ups before the request that opened the hand-off.
+- Leads that needed a person before hand-offs were kept get one at start-up, from the reason saved with them.
 
 ## R9. A person, a bot
 
@@ -157,7 +158,7 @@ While the lead has an open hand-off of kind emergency, person, upset or reschedu
 - "Do you do X?" → "Yes, we do `<service>`" only when X maps to a listed service and the question has no other condition (a town outside the service area, a deadline, a building type). Otherwise pass it on. "Can you do my roof by friday?" is about when the work is finished: pass it on, and never answer it with visit times alone. Financing for replacements is not an answer about repairs.
 - "Do you come to `<town>`?" → yes when the town is in the service area. Otherwise give the service area and pass it on.
 - Timing: "how soon", "when can someone come", "what's your availability", "earliest" → the menu (with the `howSoon` sentence when on file). "How long will it take", "when do I pay", "how late do yall work" are not availability questions.
-- A price is given only for the service named. When the words fit several services, it is the one on their request; otherwise the question is passed on.
+- A price is given only for the service named. When the words fit several services, it is the one on their request; otherwise the question is passed on, unless they all have the same price.
 - Job seekers and sellers ("are you hiring", "looking for work", "I can get you more leads") → pass on (kind `other`), no menu, never visit times.
 - A question never gets "Thanks, I've added that to your request."
 
@@ -171,7 +172,7 @@ The lead holds an upcoming visit.
   - or, right after the assistant asked for the address, a whole message of a house number (two to six digits) and one to four words, with no time, measure or verb words (minutes, hours, days, years, story, feet, inches, squares, late, early, am, pm, is, was, running, meant, need).
 - An address inside a question about someone else's address is not saved.
 - Days, times and ordinary words after the street are not part of the address: "415 Oak Dr tuesday works" is an address and a day.
-- A different address while the visit already has one does not move the visit. It is noted and passed on, and the reply says which address the visit is for. "Actually it's …", "I meant …" and "wrong address" do replace it, and so does the same address typed more fully.
+- A different address while the visit already has one does not move the visit. It is noted and passed on, and the reply says which address the visit is for. "Actually it's …", "I meant …" and "wrong address" do replace it, and the reply says the new one. So does the same address typed more fully; typed shorter, it changes nothing. Another house number, street, highway number, side (N, S) or unit is a different address.
 - **A change** → hand-off kind `reschedule`, reply that someone will call to sort it out, the visit stays booked meanwhile: meant, the other one, different time, wrong time, can't make it, can't come, won't be able, something came up, need to move/change/reschedule/cancel, push it back, running late, take me off the schedule, cancel my appointment, call it off, no need to come, found somebody, that day is no good, have to work, a funeral or doctor that day, running behind. A number sent after booking ("2", "actually 3") is a change request, never a second booking.
 - A question → R10, with no menu.
 - "thanks" or "ok" → a short see-you.

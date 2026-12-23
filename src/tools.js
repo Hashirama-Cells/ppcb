@@ -79,9 +79,10 @@ export function flagNeedsYou(ctx, kind, reason, { note = false } = {}) {
   if (!repeat) handoffs.push({ at: ctx.now().toISOString(), kind, reason, ...(note && { note }) });
   while (handoffs.length > MAX_HANDOFFS) {
     // Make room with something handled, then a note, then an old question or message, and changes
-    // to a visit after those. The first open emergency stays.
-    const emergency = handoffs.find((h) => h.kind === "emergency" && !h.handledAt);
-    const first = [(h) => h.handledAt, (h) => h.note, (h) => ["question", "other"].includes(h.kind), (h) => !["emergency", "reschedule"].includes(h.kind), (h) => h.kind !== "emergency", (h) => h !== emergency]
+    // to a visit after those.
+    // The follow-ups ("added") go before the requests they were added to, and what opened each hand-off stays.
+    const opened = (h) => !h.handledAt && !h.note && !["question", "other"].includes(h.kind) && h === handoffs.find((x) => x.kind === h.kind && !x.handledAt && !x.note);
+    const first = [(h) => h.handledAt, (h) => h.note, (h) => h.reason.startsWith("added") && !opened(h), (h) => ["question", "other"].includes(h.kind), (h) => !["emergency", "reschedule"].includes(h.kind) && !opened(h), (h) => h.kind !== "emergency" && !opened(h), (h) => !opened(h)]
       .map((test) => handoffs.findIndex(test)).find((i) => i >= 0);
     handoffs.splice(first, 1);
   }

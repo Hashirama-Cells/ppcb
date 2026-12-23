@@ -161,6 +161,7 @@ export class LeadService {
   }
 
   async #reply(ctx, userText, ownWords, isForm) {
+    ctx.ownWords = ownWords; // all of a long message, for the assistant's own check for emergencies
     if (this.#isStop(ctx.lead, ownWords)) return this.#unsubscribe(ctx, ownWords);
     const held = visitElsewhere(ctx);
     if (held && this.#urgency(ownWords) !== "sure") {

@@ -462,3 +462,35 @@ test("the pages and sales documents promise only what is built", () => {
     assert.doesNotMatch(read(f), /texts (?:back|every)/i, f);
   }
 });
+
+// ---- records saved before hand-offs were kept
+
+test("someone already waiting when the update starts keeps waiting", async () => {
+  const file = path.join(tmpDir(), "db.json");
+  const lead = (id, statusReason, extra) => ({ id, businessId: demo.id, name: "Pat Jones", phone: "9105550123", service: "Roof repair", message: "", status: "needs_human", statusReason, createdAt: "2026-11-09T14:00:00.000Z", transcript: [{ role: "agent", text: "We have openings", at: "2026-11-09T14:30:00.000Z" }], apiMessages: [], offeredSlots: ["2026-11-10 08:00"], ...extra });
+  fs.writeFileSync(file, JSON.stringify({ bookings: [], leads: [
+    lead("call", "asked to talk to a person"),
+    lead("water", 'possible emergency: "the ceiling collapsed and water pouring in"'),
+    lead("odd", "no valid mobile number"),
+    lead("new", "x", { handoffs: [] }),
+    lead("elsewhere", "asked to talk to a person", { businessId: "someone-else" }),
+  ] }));
+  const store = new Store(file);
+  const svc = buildServices({ businesses: new Map([[demo.id, demo]]), store, agent: new ScriptedAgent(), notify: async () => {}, smsEnabled: false, now: () => MONDAY }).get(demo.id);
+  assert.deepEqual(["call", "water", "odd"].map((id) => store.getLead(id).handoffs.map((h) => `${h.kind} ${h.at}`).join()), ["person", "emergency", "other"].map((k) => `${k} 2026-11-09T14:30:00.000Z`));
+  assert.deepEqual(store.getLead("new").handoffs, []);
+  assert.equal(store.getLead("elsewhere").handoffs, undefined);
+  assert.equal((await svc.message("call", "ok thanks")).reply, "You're welcome.");
+  assert.doesNotMatch((await svc.message("water", "still waiting")).reply, /We have openings/);
+  await svc.message("call", "1");
+  await svc.message("odd", "not interested");
+  const shown = Object.fromEntries(svc.leadList().map((l) => [l.id, l]));
+  assert.deepEqual(shown.call.statusWords, ["Booked", "Needs you"]);
+  assert.deepEqual(shown.call.waitingFor, ["asked to talk to a person"]);
+  assert.match(shown.water.waitingFor[0], /ceiling collapsed/);
+  assert.deepEqual(shown.odd.statusWords, ["Needs you", "Closed"]);
+  // Converted once: the next start changes nothing.
+  const saved = fs.readFileSync(file, "utf8");
+  new Store(file).forBusiness(demo.id).markHandoffs();
+  assert.equal(fs.readFileSync(file, "utf8"), saved);
+});

@@ -21,6 +21,12 @@ function readData(file) {
   return data;
 }
 
+// How the reasons saved before hand-offs were kept read.
+const OLD_REASONS = [
+  [/^possible emergency/, "emergency"], [/^asked to talk to a person/, "person"], [/^wants to cancel or reschedule/, "reschedule"], [/^customer asked/, "question"],
+  [/^(?:none of the open times work|no open slots)/, "no_times"], [/^long conversation/, "long"], [/^model declined/, "ai_declined"],
+];
+
 export class DataFileError extends Error {}
 
 export class Store {
@@ -96,6 +102,18 @@ export class Store {
         const unmarked = [...store.data.leads, ...store.data.bookings].filter((r) => mine(r) && r.demo === undefined);
         for (const r of unmarked) r.demo = true;
         if (unmarked.length) store.save();
+      },
+
+      // Leads that needed a person before hand-offs were kept have only a status, and booking or
+      // declining would wipe that. Give each one the hand-off it would have had.
+      markHandoffs() {
+        const old = store.data.leads.filter((l) => mine(l) && l.status === "needs_human" && !l.handoffs);
+        for (const l of old) {
+          const reason = l.statusReason || "needs a person";
+          const kind = OLD_REASONS.find(([rx]) => rx.test(reason))?.[1] || "other";
+          l.handoffs = [{ at: l.transcript?.at(-1)?.at || l.createdAt, kind, reason }];
+        }
+        if (old.length) store.save();
       },
 
       listLeads() {

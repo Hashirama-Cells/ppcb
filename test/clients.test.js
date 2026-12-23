@@ -119,3 +119,17 @@ test("a file from before niches still runs, with a line saying what to add", () 
   assert.deepEqual(loaded.warnings.map((w) => w.file), ["old-other.json", "old-roofer.json"]);
   assert.match(loaded.warnings[1].problem, /Add "niche": "roofing"/);
 });
+
+test("a missing niche is guessed from whole words", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "leadbot-"));
+  const { config } = createClientConfig({ name: "Good Co", niche: "roofing", phone: "(555) 010-3300", city: "Boulder" }, { businessesDir: dir });
+  const guess = (name, service) => {
+    const { niche, ...old } = config;
+    fs.writeFileSync(path.join(dir, "guess.json"), JSON.stringify({ ...old, name, services: [{ name: service, price: "$1" }] }));
+    return loadBusinesses({ dir }).get("guess").niche;
+  };
+  assert.deepEqual([
+    guess("Proof Cleaning", "House cleaning"), guess("Waterproofing Pros", "Basement sealing"), guess("Carolina Rooftop AC", "AC repair"),
+    guess("Peak Heating & Air", "Drain line flush"), guess("Smith & Sons", "Roof repair"), guess("Smith Roofers", "Repair"),
+  ], ["cleaning", "plumbing", "hvac", "hvac", "roofing", "roofing"]);
+});
