@@ -4,6 +4,7 @@ import { availableSlots, formatSlot, localParts } from "./scheduling.js";
 
 export const HANDOFF_KINDS = ["emergency", "person", "upset", "question", "reschedule", "no_times", "long", "undelivered", "ai_declined", "other"];
 const MAX_HANDOFFS = 10;
+const KEPT_APART = ["question", "other"]; // each different one is its own line for the owner
 
 // A lead's hand-offs that nobody has dealt with yet.
 export const openHandoffs = (lead, kind) =>
@@ -11,6 +12,9 @@ export const openHandoffs = (lead, kind) =>
 
 // A visit that hasn't been called off.
 export const isActiveBooking = (b) => !b.cancelledAt && b.status !== "cancelled";
+
+// Visits booked while a business was a demo were people trying it out. They stop counting once it is live.
+const countsHere = (business, booking) => business.demo === true || !booking.demo;
 
 // Does someone at the business still have to do something for this lead? Asked of the hand-offs, not
 // the status: a customer who books after "please call me" is still waiting for that call.
@@ -34,7 +38,7 @@ export function upcomingBookingFor({ store, business, now }, { leadId = null, ph
   const theirs = new Set(phoneE164 ? store.listLeads().filter((l) => l.phoneE164 === phoneE164).map((l) => l.id) : []);
   if (leadId) theirs.add(leadId);
   const today = localParts(now(), business.timezone || "UTC").date;
-  return store.listBookings().find((b) => theirs.has(b.leadId) && isActiveBooking(b) && b.slot.slice(0, 10) >= today) || null;
+  return store.listBookings().find((b) => theirs.has(b.leadId) && isActiveBooking(b) && countsHere(business, b) && b.slot.slice(0, 10) >= today) || null;
 }
 
 // On a live business: a visit held under the same phone number by another of this customer's requests.
@@ -61,20 +65,20 @@ export function openSlots({ store, business, now }, limit = 200) {
 }
 
 // Every hand-off to the owner goes through here: it is kept on the lead, and the owner is told.
-// Repeating an open one tells him again without listing it twice. Questions are the exception:
-// each different question gets its own line, so a second one is never lost.
+// Repeating an open one tells him again without listing it twice. Questions and passed-on
+// messages are the exception: each different one gets its own line, so a second is never lost.
 // note: something the owner should know ("text, don't call") that doesn't put the conversation on hold.
 export function flagNeedsYou(ctx, kind, reason, { note = false } = {}) {
   const { store, lead, events } = ctx;
   if (!HANDOFF_KINDS.includes(kind)) throw new Error(`unknown hand-off kind "${kind}"`);
   const handoffs = [...(lead.handoffs || [])];
-  const repeat = openHandoffs(lead, kind).some((h) => (kind !== "question" && !note && !h.note) || h.reason === reason);
+  const repeat = openHandoffs(lead, kind).some((h) => (!KEPT_APART.includes(kind) && !note && !h.note) || h.reason === reason);
   if (!repeat) handoffs.push({ at: ctx.now().toISOString(), kind, reason, ...(note && { note }) });
   while (handoffs.length > MAX_HANDOFFS) {
-    // Make room with something handled, then with an old question; an open emergency stays.
+    // Make room with something handled, then with an old question or message; an open emergency stays.
     const handled = handoffs.findIndex((h) => h.handledAt);
-    const question = handoffs.findIndex((h) => h.kind === "question");
-    handoffs.splice(handled >= 0 ? handled : Math.max(question, 0), 1);
+    const minor = handoffs.findIndex((h) => KEPT_APART.includes(h.kind));
+    handoffs.splice(handled >= 0 ? handled : Math.max(minor, 0), 1);
   }
   // Someone who unsubscribed stays unsubscribed, even when the owner has to hear about it.
   const patch = lead.status === "opted_out" ? {} : { status: "needs_human", statusReason: reason };
@@ -103,7 +107,7 @@ export function runTool(name, input, ctx) {
     if (!open.includes(input.slot)) {
       return { error: true, text: `Slot "${input.slot}" is not open. Call get_available_slots and pick one from that list.` };
     }
-    const booking = store.addBooking({ leadId: lead.id, slot: input.slot, service: input.service, notes: input.notes, at: now(), sharedTimes: business.demo === true });
+    const booking = store.addBooking({ leadId: lead.id, slot: input.slot, service: input.service, notes: input.notes, at: now(), demo: business.demo === true });
     store.updateLead(lead.id, { status: "booked" });
     events.push({ type: "booking.created", booking, lead: { id: lead.id, name: lead.name, phone: lead.phone } });
     return `Booked ${formatSlot(input.slot)} for ${input.service}. Booking id ${booking.id}.`;

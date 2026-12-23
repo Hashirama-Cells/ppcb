@@ -79,6 +79,7 @@ A message can hold two things. "2 please. do you need me to be home?" books opti
   - a visit: "take me off the schedule", "cancel my appointment", "stop by tomorrow". That is a change request (R11) or a time request.
   - about someone else: "the other company won't stop calling", "tell him to stop texting my wife".
   - a longer message that goes on to real content, or any other unclear stop: no unsubscribe, hand-off kind `person` with the reason "may want messages to stop", reply "I've passed that on to `<business>`. If you want no more messages, reply STOP." and no menu.
+- A stop sent by text message covers every request made with that number. A stop typed on the web covers only that request, because anyone can type someone else's number.
 - The stop check runs before the message-count cap and before long messages are cut (`src/leads.js`).
 - **After an unsubscribe** nothing is sent back, but the message is saved in the transcript. If it is a sure emergency, or the lead holds an upcoming visit, the owner still gets a hand-off event.
 

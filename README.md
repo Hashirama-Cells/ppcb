@@ -127,7 +127,7 @@ You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay":
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | Turn on real texting. |
 | `PUBLIC_URL` | Your public address, e.g. `https://leads.example.com`. Optional on Render. |
 | `SMS_ALLOWED_COUNTRY_CODES` | Country codes LeadBot may text, comma-separated (default `1`, US/Canada). |
-| `TRUST_PROXY` | Set to `true` behind a hosting proxy so rate limits see real visitor addresses (already set in `render.yaml`). |
+| `TRUST_PROXY` | Set to `true` behind a hosting proxy so rate limits see real visitor addresses (already set in `render.yaml`). If you put Cloudflare in front of another host, use `cloudflare`. |
 | `NOTIFY_WEBHOOK_URL` | Every event (new lead, booking, needs a person, opted out) is POSTed here as JSON. Use it for Zapier, Make, n8n or Slack. |
 | `DEFAULT_BUSINESS` | Which business `/demo.html` shows with no `?b=`. Defaults to the first alphabetically. If its file is broken, the setup checklist says so and its older records are kept for it. |
 | `PORT` | Web port (default 3000). |

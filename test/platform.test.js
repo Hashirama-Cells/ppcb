@@ -165,6 +165,8 @@ test("old records wait for the configured business while its file is broken", ()
   const businesses = loadBusinesses({ dir });
   assert.equal(legacyOwnerId(businesses, "acme"), "acme");
   assert.equal(legacyOwnerId(businesses, ""), "acme"); // first by name, as before it broke
+  fs.writeFileSync(path.join(dir, "Acme copy.json"), "{");
+  assert.equal(legacyOwnerId(loadBusinesses({ dir }), ""), "acme"); // a stray copy was never a business
   const store = new Store(null, { defaultBusinessId: legacyOwnerId(businesses, "acme") });
   store.data.leads.push({ id: "old", createdAt: "2026-01-01T00:00:00Z", transcript: [] });
   assert.equal(store.forBusiness("good-co").listLeads().length, 0);
@@ -220,7 +222,10 @@ test("http: behind a proxy, visitors are told apart by the address the proxy vou
     return out;
   };
   const forged = [1, 2].map((n) => ({ "cf-connecting-ip": "203.0.113.9", "x-forwarded-for": `198.51.100.${n}` }));
-  assert.deepEqual(await statuses({ TRUST_PROXY: "true" }, forged), [400, 429]);
+  assert.deepEqual(await statuses({ TRUST_PROXY: "true", RENDER: "true" }, forged), [400, 429]);
+  assert.deepEqual(await statuses({ TRUST_PROXY: "cloudflare" }, forged), [400, 429]);
+  // Nobody vouches for Cloudflare's header here, so making one up doesn't help.
+  assert.deepEqual(await statuses({ TRUST_PROXY: "true" }, [1, 2].map((n) => ({ "cf-connecting-ip": `203.0.113.${n}`, "x-forwarded-for": "198.51.100.1" }))), [400, 429]);
   assert.deepEqual(await statuses({ TRUST_PROXY: "true" }, [{ "x-forwarded-for": "198.51.100.1" }, { "x-forwarded-for": "198.51.100.2" }]), [400, 400]);
   assert.deepEqual(await statuses({}, [{ "cf-connecting-ip": "203.0.113.1" }, { "cf-connecting-ip": "203.0.113.2" }]), [400, 429]);
 });
@@ -316,6 +321,7 @@ test("live: a second form from someone who holds a visit is passed on, without s
     assert.equal((await svc.message(again.lead.id, text)).reply, again.reply, text);
   }
   assert.equal(svc.store.listBookings().length, 1);
+  assert.equal(svc.leadList().find((l) => l.id === again.lead.id).waitingFor.length, 6, "the owner sees every one of them");
   // What must always work still does.
   assert.match((await svc.message(again.lead.id, "water is pouring through the ceiling")).reply, /^That sounds urgent/);
   assert.match((await svc.message(again.lead.id, "STOP")).reply, /unsubscribed/);
@@ -366,6 +372,57 @@ test("texts from someone with a visit stay with that visit, whoever filled in a 
   const r = await svc.inboundSms({ from: "+19105550123", body: "123 Main St" });
   assert.equal(r.lead.id, lead.id);
   assert.equal(svc.store.listBookings()[0].address, "123 Main St");
+});
+
+test("STOP by text covers every request on that number; STOP typed on the web covers only its own", async () => {
+  const { svc } = service({ ...live, smsNumber: "+15550100001" }, { smsEnabled: true, sms: async () => ({ sent: true }) });
+  const a = (await svc.intake({ ...PAT, smsConsent: true })).lead;
+  await svc.message(a.id, "1");
+  const b = (await svc.intake({ ...PAT, smsConsent: true })).lead;
+  await svc.message(b.id, "STOP");
+  assert.deepEqual([a.status, b.status], ["booked", "opted_out"]); // anyone can type a stranger's number
+  const c = (await svc.intake({ ...PAT, smsConsent: true })).lead;
+  await svc.inboundSms({ from: PAT.phone, body: "STOP" });
+  assert.deepEqual([a.status, c.status], ["opted_out", "opted_out"]);
+  assert.equal((await svc.message(c.id, "hello")).reply, null);
+});
+
+test("someone who stopped and signed up again is answered", async () => {
+  const { svc } = service(live);
+  const a = (await svc.intake(PAT)).lead;
+  await svc.message(a.id, "1");
+  await svc.inboundSms({ from: PAT.phone, body: "STOP" });
+  const c = (await svc.intake({ ...PAT, smsConsent: true })).lead;
+  const r = await svc.inboundSms({ from: PAT.phone, body: "do yall do gutters?" });
+  assert.equal(r.lead.id, c.id);
+  assert.match(r.reply, /passed that on/);
+});
+
+test("visits booked while it was a demo don't count once the business is live", async () => {
+  const store = new Store(null).forBusiness(demo.id);
+  const make = (business) => new LeadService({ store, business, agent: new ScriptedAgent(), now: () => MONDAY, smsEnabled: false });
+  const tried = make(demo);
+  await tried.message((await tried.intake(PAT)).lead.id, "1");
+  const real = make(live);
+  const { lead, reply } = await real.intake(PAT);
+  assert.match(reply, /1\) Mon, Nov 9, 12:00 PM/);
+  assert.match((await real.message(lead.id, "1")).reply, /You're booked for Mon, Nov 9, 12:00 PM/);
+});
+
+test("after the visit, thanks is just thanks, and anything else reaches the owner", async () => {
+  const after = async (text) => {
+    const at = { now: MONDAY };
+    const { svc } = service(live, { at });
+    const { lead } = await svc.intake(PAT);
+    await svc.message(lead.id, "1");
+    at.now = new Date("2026-11-10T15:00:00Z");
+    return { lead, reply: (await svc.message(lead.id, text)).reply };
+  };
+  for (const text of ["thanks!", "ok"]) assert.equal((await after(text)).reply, "You're welcome.");
+  const note = await after("the new shingles look great");
+  assert.match(note.reply, /^Thanks, I've passed that on to Sample Roofing Co\./);
+  assert.equal(note.lead.handoffs[0].kind, "other");
+  assert.match((await after("can someone come thursday at 10")).reply, /^Book Thu, Nov 12, 10:00 AM\? Reply YES/);
 });
 
 test("a hand-off that only the owner's note caused still counts as needing him", () => {

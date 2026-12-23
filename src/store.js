@@ -98,12 +98,13 @@ export class Store {
         return this.listLeads().find((l) => l.phoneE164 === e164) || null;
       },
 
-      // sharedTimes: on a demo the same time can be booked again later (see openSlots in tools.js).
-      addBooking({ leadId, slot, service, notes, at = new Date(), sharedTimes = false }) {
-        if (!sharedTimes && store.data.bookings.some((b) => mine(b) && b.slot === slot)) {
+      // demo: made while trying the assistant out. It never takes a time from a real customer, and the
+      // same time can be booked again later (see openSlots in tools.js).
+      addBooking({ leadId, slot, service, notes, at = new Date(), demo = false }) {
+        if (!demo && this.bookedSlots().has(slot)) {
           throw new Error(`Slot ${slot} is already booked`);
         }
-        const booking = { id: crypto.randomUUID(), businessId, leadId, slot, service, notes: notes || "", createdAt: at.toISOString() };
+        const booking = { id: crypto.randomUUID(), businessId, leadId, slot, service, notes: notes || "", createdAt: at.toISOString(), ...(demo && { demo }) };
         store.data.bookings.push(booking);
         store.save();
         return booking;
@@ -121,8 +122,9 @@ export class Store {
         return store.data.bookings.filter(mine).sort((a, b) => a.slot.localeCompare(b.slot));
       },
 
+      // Times real customers hold.
       bookedSlots() {
-        return new Set(store.data.bookings.filter(mine).map((b) => b.slot));
+        return new Set(store.data.bookings.filter((b) => mine(b) && !b.demo).map((b) => b.slot));
       },
     };
   }

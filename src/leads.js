@@ -198,16 +198,28 @@ export class LeadService {
     return { lead: this.store.getLead(lead.id), reply };
   }
 
+  #stopAll(phoneE164) {
+    for (const l of this.store.listLeads().filter((x) => x.phoneE164 === phoneE164 && x.status !== "opted_out")) {
+      this.store.updateLead(l.id, { status: "opted_out", statusReason: "asked to stop", pendingSlot: null });
+    }
+  }
+
   // An incoming text to the business's Twilio number. Someone who texts us first has opted in.
   async inboundSms({ from, body }) {
     const phoneE164 = normalizePhone(from);
     if (!phoneE164) throw new ValidationError("invalid From number");
     // Their booked visit first: a later form, by them or by someone who typed their number, must not take over the thread.
     const held = this.business.demo === true ? null : upcomingBookingFor(this.ctx(null, []), { phoneE164 });
-    let lead = held ? this.store.getLead(held.leadId) : this.store.findLeadByPhone(phoneE164);
+    const newest = this.store.findLeadByPhone(phoneE164);
+    let lead = held ? this.store.getLead(held.leadId) : newest;
+    // They stopped that conversation and signed up again since: answer the new one.
+    if (lead?.status === "opted_out" && newest.status !== "opted_out") lead = newest;
     if (lead) {
       if (!lead.smsConsent) this.store.updateLead(lead.id, { smsConsent: true });
-      return this.message(lead.id, body);
+      const result = await this.message(lead.id, body);
+      // A text proves whose number it is, so STOP covers every request made with it.
+      if (this.#isStop(lead, String(body || ""))) this.#stopAll(phoneE164);
+      return result;
     }
     this.#checkIntake(phoneE164);
     const started = Date.now();

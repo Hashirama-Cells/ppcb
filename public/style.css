@@ -40,6 +40,7 @@ footer { padding-top:48px; padding-bottom:32px; color:var(--muted); font-size:14
 .banner { overflow-wrap:anywhere; background:var(--lead); border:1px solid var(--line); border-radius:8px; padding:10px 12px; font-size:14px; }
 fieldset { border:0; margin:0; padding:0; min-width:0; }
 fieldset:disabled { opacity:.6; }
+details.card { margin-bottom:16px; }
 .notes { padding-left:20px; max-width:640px; }
 .notes li { margin:8px 0; }
 .checks { list-style:none; padding:0; margin:12px 0; display:grid; gap:10px; }

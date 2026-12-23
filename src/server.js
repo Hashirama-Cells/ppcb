@@ -40,10 +40,12 @@ export function rateLimiter({ limit, windowMs, now = Date.now }) {
 }
 
 function clientIp(req, env) {
-  // Behind a hosting proxy (Render, Railway, Fly) the visitor's address is in a header. Prefer the one
-  // Cloudflare sets in front of Render: a visitor can put anything first in X-Forwarded-For.
+  // Behind a hosting proxy (Render, Railway, Fly) the visitor's address is in a header.
   if (env.TRUST_PROXY) {
-    const cloudflare = String(req.headers["cf-connecting-ip"] || "").trim();
+    // Render sits behind Cloudflare, which always sets this one itself; a visitor can put anything first
+    // in X-Forwarded-For. Without Cloudflare a visitor could make this one up, so it isn't read.
+    const behindCloudflare = Boolean(env.RENDER) || env.TRUST_PROXY === "cloudflare";
+    const cloudflare = behindCloudflare ? String(req.headers["cf-connecting-ip"] || "").trim() : "";
     if (cloudflare) return cloudflare;
     const forwarded = String(req.headers["x-forwarded-for"] || "").split(",")[0].trim();
     if (forwarded) return forwarded;

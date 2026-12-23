@@ -4,7 +4,7 @@
 // rulebook's order (R1). How a message is read is in reading.js, days and times in timing.js,
 // answers in answers.js. Clear stops never get here: leads.js handles them for every assistant.
 import { formatSlot } from "./scheduling.js";
-import { runTool, flagNeedsYou, openHandoffs, openSlots, upcomingBookingFor } from "./tools.js";
+import { runTool, flagNeedsYou, isActiveBooking, openHandoffs, openSlots, upcomingBookingFor } from "./tools.js";
 import { isSalesPitch, readQuestions } from "./answers.js";
 import { chooseSlot, copiedFromMenu, wantsEarlier, wantsOtherTimes } from "./timing.js";
 import {
@@ -24,6 +24,9 @@ export class ScriptedAgent {
     const isForm = userText.startsWith(FORM);
     const raw = isForm ? lead.message : userText;
     const visit = upcomingBookingFor(ctx, { leadId: lead.id });
+    // Their visit is over: the menu it came from is history, and "thanks!" is about the work.
+    const visited = !visit && store.listBookings().find((b) => b.leadId === lead.id && isActiveBooking(b));
+    if (visited && lead.offeredSlots?.includes(visited.slot)) store.updateLead(lead.id, { offeredSlots: [] });
     const lastReply = lead.transcript.findLast((x) => x.role === "agent")?.text || "";
 
     // Only the very next message can say yes to "Reply YES to confirm".
@@ -185,6 +188,11 @@ export class ScriptedAgent {
     if (isForm || !bare(t)) return this.#offer(ctx, null, say); // the form is already saved with the lead
     if (isNo(t)) return say("No problem. What day would suit you better?");
     if ((isYes(t) || isThanks(t)) && lead.offeredSlots?.length) return say(`Great! Which time works best? ${replyWith(lead.offeredSlots.length)}.`);
+    if (visited && !lead.offeredSlots?.length) {
+      if (isYes(t)) return say("You're welcome.");
+      pass("other", "wrote after their visit");
+      return say(`Thanks, I've passed that on to ${business.name.replace(/\.$/, "")}. If you'd like another visit, tell me what day suits you.`);
+    }
     this.#keep(ctx, visit, said);
     return this.#offer(ctx, null, say, intro ? "" : "Thanks, I've added that to your request.");
   }

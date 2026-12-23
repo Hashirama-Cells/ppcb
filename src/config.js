@@ -100,10 +100,12 @@ export function validateBusiness(b) {
   return problems;
 }
 
+const FILE_NAME = /^[a-z0-9-]+\.json$/;
+
 // Reads one file. Returns {business} or {problems}; never throws.
 function readBusinessFile(file) {
   // The file name becomes part of the web address, so it has to be plain.
-  if (!/^[a-z0-9-]+\.json$/.test(path.basename(file))) {
+  if (!FILE_NAME.test(path.basename(file))) {
     return { problems: ["The file name may only use lower-case letters, digits and hyphens, and must end in .json."] };
   }
   try {
@@ -142,7 +144,7 @@ export function loadBusinesses({ dir = businessesDir(), file = process.env.BUSIN
 // even while its file is broken, so one client's leads never show up under another.
 export function legacyOwnerId(businesses, preferred = process.env.DEFAULT_BUSINESS) {
   if (preferred) return preferred;
-  const files = [...[...businesses.keys()].map((id) => `${id}.json`), ...(businesses.skipped || []).map((s) => s.file)];
+  const files = [...[...businesses.keys()].map((id) => `${id}.json`), ...(businesses.skipped || []).map((s) => s.file).filter((f) => FILE_NAME.test(f))];
   return files.sort()[0].replace(/\.json$/, "");
 }
 
