@@ -38,7 +38,7 @@ export function timeRequest(t) {
 const onlyTiming = (c) => bare(c) && !bare(c).replace(TIMING_WORDS, "").trim();
 const DAY_AND_CLOCK = new RegExp(`\\b(?:${WEEKDAY}|tomorrow)\\b.*\\b${CLOCK}|\\b${CLOCK}.*\\b(?:${WEEKDAY}|tomorrow)\\b`);
 const STARTS_WITH_TIME = new RegExp(`^(?:(?:hi|hey|ok|yes|on|this|next) )*(?:${WEEKDAY}|tomorrow) ${CLOCK}`); // "tuesday at 10 kitchen is a lake"
-const OWN_PLANS = /\b(?:comes|coming|gets|goes|going|have|has|had|took|starts|opens|closes|leaves|is when|is my|is our)\b/; // "tuesday at 10 my insurance guy comes"
+const OWN_PLANS = /\b(?:comes|coming|gets|goes|going|have|has|had|took|starts|opens|closes|leaves|is when|is my|is our|dentist|vet|funeral|surgery|meeting|court|class|practice|interview|therapy|shift)\b/; // "tuesday at 10 my insurance guy comes"
 const DAY_OR_CLOCK = new RegExp(`\\b(?:${WEEKDAY}|tomorrow|${CLOCK})(?!\\w)`);
 
 // Does it say more than a choice, a time, a yes or a no, and the politeness around them? Whatever
@@ -47,9 +47,11 @@ const HOME = /\b(?:i|we|he|she|they|someone|somebody|my (?:husband|wife|son|daug
 const THE_JOB = /\b(?:look|check|inspect|see|fix|repair|replace|estimate|quote|inspection|appointment|visit|for)\b(?: (?:at|on|out|for|of|the|my|our|this|that|a|an|free|roof))* (?:roof|house|home|place|leak|repair|estimate|quote|inspection|it)\b/g;
 const NOTHING_NEW = new Set(("yes y yep yeah yup ya ok okay k sure alright perfect great good correct confirm confirmed si absolutely definitely probably cool awesome bet gracias go ahead sounds sound looks look works work working fine nice do it is are am be was been will would could can may might should"
   + " book lock put sign up me us i we you guys all my your for with a an the that this those these one ones option options number choice slot slots time times thing affirmative and so much very lot please thanks thank maam ma sir por favor see there then soon later appreciate appreciated bye hey hi hello well actually maybe guess think reckon"
-  + " give take get have got want need prefer rather better best like love how about what let lets pick choose someone somebody anyone guy open opening openings free available availability possible able suit suits home here come out by over stop schedule scheduled appointment visit estimate quote inspection"
+  + " give take get have got want need prefer rather better best like love how about what let lets pick choose someone somebody anyone guy open opening openings free available availability possible able blessed suit suits home here come out by over stop schedule scheduled appointment visit estimate quote inspection"
   + " no nope nah not never mind cancel too early late but if only just instead earlier sooner earliest soonest soon first second third last middle 1st 2nd 3rd other another different else anything something nothing none neither either any day days again as also works more husband wife said rush hurry").split(" "));
-export const saysSomethingElse = (piece) => bare(piece).replace(HOME, " ").replace(THE_JOB, " ").replace(TIMING_WORDS, " ").split(/\s+/).some((w) => w && !NOTHING_NEW.has(w));
+// Small words, but news all the same: "no one is home", "we can not get out".
+const NOBODY_THERE = /\b(?:no one|nobody|noone)\b|\b(?:i|we|he|she|they|husband|wife) (?:(?:am|are|is|was|will|can|could|would|do|did|have|has) )?(?:not|never) (?:\w+ ){0,2}(?:home|here|there|out|up|in)\b|\bget (?:me|us|him|her|them) out\b/;
+export const saysSomethingElse = (piece) => NOBODY_THERE.test(bare(piece)) || bare(piece).replace(HOME, " ").replace(THE_JOB, " ").replace(TIMING_WORDS, " ").split(/\s+/).some((w) => w && !NOTHING_NEW.has(w));
 export const isOnlyTime = (line) => onlyTiming(line) && DAY_OR_CLOCK.test(line);
 
 // "When can you come?" and nothing more: the open times are the answer.
@@ -231,7 +233,7 @@ const NOT_THEN = [
   "\\bno ((?:(?:sun|mon|tues|wednes|thurs|fri|satur)days|mornings|afternoons|evenings|nights|weekends|weekdays)(?:(?: or | and )(?:(?:sun|mon|tues|wednes|thurs|fri|satur)days|mornings|afternoons|evenings|nights|weekends))*)\\b",
   `\\b(?:i|we|husband|wife|he|she)(?: am| are| is| have to| got to)? (?:work|works|working|busy|at work|gone|out of town|booked|tied up|away)(?: all day)? (?:on |every |in the )?((?:${WEEKDAY}|today|tomorrow|mornings?|afternoons?|weekdays|weekends)(?:(?: and | or | through | to |, ?)(?:${WEEKDAY}|tomorrow))*(?: ${PART})?)(?! (?:at|until|till|from|\\d))`,
   // "mondays don't work", "mornings are bad for me"
-  `(${WHEN_LIST}) (?:(?:is|are|do|does|will|would|can)(?: (?:just|really|probably))? not (?:be |going to |really )*(?:work|good|suit|possible|great|ideal|do|an option|available|gonna work)|(?:is|are) (?:\\w+ )?(?:bad|out|no good|tough|hard|impossible|busy|hectic|crazy|too (?:early|late|soon))|no good)`,
+  `(${WHEN_LIST}) (?:(?:is|are|do|does|will|would|can)(?: (?:just|really|probably))? not (?:be |going to |really )*(?:work|good|suit|possible|great|ideal|do|an option|available|gonna work)|(?:is|are|will be|would be) (?:\\w+ )?(?:bad|out|no good|tough|hard|impossible|busy|hectic|crazy|too (?:early|late|soon))|no good)`,
 ].map((s) => new RegExp(s, "g"));
 
 // Takes the ruled-out days and times out of the message: {rules, rest}.

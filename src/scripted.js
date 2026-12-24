@@ -408,7 +408,7 @@ function readLines(said) {
 const replyWith = (n) => (n === 1 ? "Reply 1" : n === 2 ? "Reply 1 or 2" : "Reply 1, 2 or 3");
 // One part of it says yes to the time asked about, and no part takes that back.
 const agreesInPart = (t, time) => (/^(?:yes|y|yeah|yep|yup|ya|k|ok|okay|sure|alright|perfect|sounds good|that works|book it|please do)\b/.test(t) || t.split(/[.!;,]+/).some((c) => isYes(c) || agreesTo(c, time)))
-  && !/\b(?:not|no|wait|instead|other|another|different|if|unless|cancel|never mind|hold on|hold off|later|earlier|sooner|too (?:early|late|soon))\b/.test(bare(t));
+  && !/\b(?:not|no|wait|instead|other|another|different|if|unless|cancel|never mind|hold on|hold off|later|earlier|sooner|too (?:early|late|soon))\b/.test(bare(t).replace(/\bno one\b/g, "nobody"));
 // "Yes my husband will be home": agreed, with something added. Asked once more rather than booked.
 const yesWithMore = (t) => /^(?:yes|yeah|yep|yup|ok|okay|sure)\b/.test(t) && !isQuestion(t) && !wantsPerson(t) && !isComplaint(t) && !isContactPreference(t)
-  && !/\b(?:but|not|no|wait|instead|other|another|different|if|unless|who|stop|cancel|never mind|hold on|hold off)\b|\d/.test(bare(t));
+  && !/\b(?:but|not|no|wait|instead|other|another|different|if|unless|who|stop|cancel|never mind|hold on|hold off)\b|\d/.test(bare(t).replace(/\bno one\b/g, "nobody"));
