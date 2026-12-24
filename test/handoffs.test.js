@@ -193,6 +193,31 @@ test("an emergency past the cut-off raises the alarm and is quoted", async () =>
   }
 });
 
+test("the owner's alert quotes the emergency from a long form, wherever it stands", async () => {
+  const filler = "We bought this house from my aunt and we like the porch and the yard a lot. ".repeat(10);
+  const endless = filler.replaceAll(".", "");
+  const quoted = async (message) => {
+    const { service } = await chat();
+    const { lead } = await service.intake({ name: "Sam Lee", phone: "9105550199", service: "Roof repair", message });
+    return openHandoffs(lead, "emergency")[0].reason;
+  };
+  assert.match(await quoted(`${filler}Water is pouring through my ceiling right now. ${filler}`), /: "Water is pouring through my ceiling right now\."$/);
+  assert.match(await quoted(`${endless}water is pouring through my ceiling ${endless}`), /water is pouring through my ceiling/);
+  assert.match(await quoted(`Water is pouring through my ceiling. ${filler}`), /^possible emergency: "Water is pouring/);
+});
+
+test("an emergency at the end of a long message is quoted after a stop and past the message cap too", async () => {
+  const filler = "We bought this house from my aunt and we like the porch and the yard a lot. ".repeat(4);
+  const stopped = await chat();
+  await stopped.say("STOP");
+  await stopped.say(`${filler}Water is pouring through my ceiling.`);
+  assert.match(openHandoffs(stopped.lead, "emergency")[0].reason, /Water is pouring through my ceiling/);
+  const capped = await chat();
+  capped.lead.messageCount = 30;
+  await capped.say(`${filler}Water is pouring through my ceiling.`);
+  assert.match(openHandoffs(capped.lead, "emergency")[0].reason, /Water is pouring through my ceiling/);
+});
+
 test("the emergency line is said once", async () => {
   const { say } = await chat();
   await say("water is pouring through my ceiling");

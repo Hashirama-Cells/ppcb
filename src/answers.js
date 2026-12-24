@@ -4,7 +4,7 @@
 // for a new roof" goes to the owner. When in doubt nothing is stated: the question is passed on.
 // Every text given to these functions has been through normalize().
 import { bare, isQuestion, isThanks, mentionsPick, normalize } from "./reading.js";
-import { asksDeadline, asksForTimes, asksForVisitTime, wantsOtherTimes } from "./timing.js";
+import { asksDeadline, asksForTimes, asksForVisitTime, saysSomethingElse, wantsOtherTimes } from "./timing.js";
 
 const all = (part) => new RegExp(`^(?:${part})$`);
 const words = (s) => s.split(" ").filter(Boolean);
@@ -236,6 +236,9 @@ const pieces = (t) => (t.replace(/\bst\. (?=[a-z])/g, "st ").replace(/\b(?:etc|v
 
 // What is left of "2 and do yall do gutters?" once the choice is taken out.
 export const besidesPick = (t) => pieces(t).filter((p) => !mentionsPick(p)).join(", ");
+
+// Did they say something besides the choice or the time? A question counts only where it holds the choice itself: the others are answered or passed on.
+export const hasMore = (t) => pieces(t).some((p) => (!isQuestion(p) || mentionsPick(p) || asksForVisitTime(p)) && saysSomethingElse(p));
 
 function answerPiece(piece, business, lead) {
   if (words(bare(piece)).length > 18) return null; // a stored sentence is for a short question

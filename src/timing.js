@@ -29,8 +29,28 @@ export function timeRequest(t) {
   const clauses = t.split(/[.!?;,\n]+|\b(?:but|and|because|so)\b/).filter((c) => !STORY.test(c));
   const text = clauses.join(" ").replace(/\s+/g, " ").trim();
   if (!text) return null;
-  return ASKS_FOR_TIME.test(text) || !bare(text).replace(TIMING_WORDS, "").trim() ? text : null;
+  if (ASKS_FOR_TIME.test(text) || onlyTiming(text)) return text;
+  // "Tuesday at 10, kitchen is a lake": the day stands by itself, so the rest doesn't take it away.
+  const parts = t.split(/[.!?;,\n]+/);
+  return parts.find((c, i) => onlyTiming(c) && !STORY.test(c) && (i ? DAY_AND_CLOCK : DAY_OR_CLOCK).test(c))?.trim()
+    || (!STORY.test(parts[0]) && !OWN_PLANS.test(parts[0]) && STARTS_WITH_TIME.exec(parts[0])?.[0]) || null;
 }
+const onlyTiming = (c) => bare(c) && !bare(c).replace(TIMING_WORDS, "").trim();
+const DAY_AND_CLOCK = new RegExp(`\\b(?:${WEEKDAY}|tomorrow)\\b.*\\b${CLOCK}|\\b${CLOCK}.*\\b(?:${WEEKDAY}|tomorrow)\\b`);
+const STARTS_WITH_TIME = new RegExp(`^(?:(?:hi|hey|ok|yes|on|this|next) )*(?:${WEEKDAY}|tomorrow) ${CLOCK}`); // "tuesday at 10 kitchen is a lake"
+const OWN_PLANS = /\b(?:comes|coming|gets|goes|going|have|has|had|took|starts|opens|closes|leaves|is when|is my|is our)\b/; // "tuesday at 10 my insurance guy comes"
+const DAY_OR_CLOCK = new RegExp(`\\b(?:${WEEKDAY}|tomorrow|${CLOCK})(?!\\w)`);
+
+// Does it say more than a choice, a time, a yes or a no, and the politeness around them? Whatever
+// those words are, nothing here has read them.
+const HOME = /\b(?:i|we|he|she|they|someone|somebody|my (?:husband|wife|son|daughter|mom|dad|mother|father|brother|sister|roommate)) (?:(?:will|can|should|would) be|am|are|is) (?:here|home|there|ready|around|free|off|available)\b/g;
+const THE_JOB = /\b(?:look|check|inspect|see|fix|repair|replace|estimate|quote|inspection|appointment|visit|for)\b(?: (?:at|on|out|for|of|the|my|our|this|that|a|an|free|roof))* (?:roof|house|home|place|leak|repair|estimate|quote|inspection|it)\b/g;
+const NOTHING_NEW = new Set(("yes y yep yeah yup ya ok okay k sure alright perfect great good correct confirm confirmed si absolutely definitely probably cool awesome bet gracias go ahead sounds sound looks look works work working fine nice do it is are am be was been will would could can may might should"
+  + " book lock put sign up me us i we you guys all my your for with a an the that this those these one ones option options number choice slot slots time times thing affirmative and so much very lot please thanks thank maam ma sir por favor see there then soon later appreciate appreciated bye hey hi hello well actually maybe guess think reckon"
+  + " give take get have got want need prefer rather better best like love how about what let lets pick choose someone somebody anyone guy open opening openings free available availability possible able suit suits home here come out by over stop schedule scheduled appointment visit estimate quote inspection"
+  + " no nope nah not never mind cancel too early late but if only just instead earlier sooner earliest soonest soon first second third last middle 1st 2nd 3rd other another different else anything something nothing none neither either any day days again as also works more husband wife said rush hurry").split(" "));
+export const saysSomethingElse = (piece) => bare(piece).replace(HOME, " ").replace(THE_JOB, " ").replace(TIMING_WORDS, " ").split(/\s+/).some((w) => w && !NOTHING_NEW.has(w));
+export const isOnlyTime = (line) => onlyTiming(line) && DAY_OR_CLOCK.test(line);
 
 // "When can you come?" and nothing more: the open times are the answer.
 const WHO = "(?:you|you guys|someone|somebody|anyone|anybody|a guy|one of your guys|your (?:guys?|crew|men|people))";

@@ -2,7 +2,7 @@
 import { formSubmissionText } from "./agent.js";
 import { describeError } from "./log.js";
 import { countsHere, flagNeedsYou, isActiveBooking, needsYou, openHandoffs, runTool, statusWords, upcomingBookingFor, visitElsewhere } from "./tools.js";
-import { isClearStop, isThanks, normalize, urgency, urgentAdvice } from "./reading.js";
+import { isClearStop, isThanks, normalize, urgency, urgentAdvice, urgentWords } from "./reading.js";
 import { normalizePhone, sendSms, smsAllowed, twilioConfigured, ownerAlertText } from "./sms.js";
 import { formatSlot } from "./scheduling.js";
 
@@ -120,6 +120,10 @@ export class LeadService {
     return urgency(normalize(text), this.business.niche);
   }
 
+  #urgentWords(text) {
+    return urgentWords(text, this.business.niche).words;
+  }
+
   #isStop(lead, text) {
     // "Cancel" is about the visit (this request's or another's), or a no to "Reply YES to confirm", when there is one.
     const cancelIsStop = !this.#holdsVisit(lead) && !visitElsewhere(this.ctx(lead, [])) && !lead.pendingSlot;
@@ -132,18 +136,18 @@ export class LeadService {
     runTool("update_lead_status", { status: "opted_out", reason: "asked to stop" }, ctx);
     const done = "You're unsubscribed and won't get more messages from us.";
     if (this.#urgency(text) !== "sure") return done;
-    flagNeedsYou(ctx, "emergency", `possible emergency, and asked for no more messages: "${text.slice(0, 100)}"`);
+    flagNeedsYou(ctx, "emergency", `possible emergency, and asked for no more messages: "${this.#urgentWords(text)}"`);
     return `${done} ${urgentAdvice(normalize(text), this.business)}`;
   }
 
   // They unsubscribed earlier and wrote again: nothing is sent, but nothing important is lost.
   // Past the message cap the owner is told once of each kind, so nobody can flood him.
   async #afterStop(lead, text, tooMany) {
-    const about = `wrote after unsubscribing: "${text.slice(0, 140)}"`;
+    const about = (words = text.slice(0, 140)) => `wrote after unsubscribing: "${words}"`;
     const tell = (kind, reason) => (tooMany && openHandoffs(lead, kind).length ? null : this.#needsYou(lead, kind, reason));
-    if (this.#urgency(text) === "sure") await tell("emergency", about);
+    if (this.#urgency(text) === "sure") await tell("emergency", about(this.#urgentWords(text)));
     // By text the visit may belong to the form this phone filled in, or to an earlier request.
-    else if ((this.#holdsVisit(lead) || visitElsewhere(this.ctx(lead, []))) && !isThanks(normalize(text)) && !this.#isStop(lead, text)) await tell("reschedule", `has a visit booked and ${about}`);
+    else if ((this.#holdsVisit(lead) || visitElsewhere(this.ctx(lead, []))) && !isThanks(normalize(text)) && !this.#isStop(lead, text)) await tell("reschedule", `has a visit booked and ${about()}`);
   }
 
   // They already hold a visit from an earlier request, so this one goes to the owner instead of booking
@@ -236,7 +240,7 @@ export class LeadService {
     if (late) {
       // A new emergency still gets through, once.
       if (this.#urgency(full) === "sure" && !openHandoffs(lead, "emergency").length) {
-        await this.#needsYou(lead, "emergency", `possible emergency: "${clean.slice(0, 100)}"`);
+        await this.#needsYou(lead, "emergency", `possible emergency: "${this.#urgentWords(full)}"`);
         const reply = `That sounds urgent. ${urgentAdvice(normalize(full), this.business)}`;
         lead.transcript.push({ role: "agent", text: reply, at: new Date().toISOString() });
         this.store.save();

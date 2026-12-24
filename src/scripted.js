@@ -5,11 +5,11 @@
 // answers in answers.js. Clear stops never get here: leads.js handles them for every assistant.
 import { formatSlot } from "./scheduling.js";
 import { STILL_WAITING, countsHere, runTool, flagNeedsYou, isActiveBooking, openHandoffs, openSlots, upcomingBookingFor } from "./tools.js";
-import { besidesPick, isSalesPitch, readQuestions } from "./answers.js";
-import { chooseSlot, copiedFromMenu, wantsEarlier, wantsOtherTimes } from "./timing.js";
+import { besidesPick, hasMore, isSalesPitch, readQuestions } from "./answers.js";
+import { chooseSlot, copiedFromMenu, isOnlyTime, wantsEarlier, wantsOtherTimes } from "./timing.js";
 import {
   normalize, bare, tapback, isYes, isNo, isThanks, isUnclearStop, isContactPreference, isCorrection, isWrongNumber, asksWho, asksIfBot, isClearNo,
-  agreesTo, questionsTime, refusedPick, urgency, urgentAdvice, isComplaint, wantsPerson, isSpanish, sentences, readPick, mentionsPick, isQuestion, isFlexible, replacesAddress, sameAddress, saysMore, wantsChange, cancelsVisit, findAddress,
+  agreesTo, questionsTime, refusedPick, urgency, urgentAdvice, urgentWords, isComplaint, wantsPerson, isSpanish, sentences, readPick, mentionsPick, isQuestion, isFlexible, replacesAddress, sameAddress, saysMore, wantsChange, cancelsVisit, findAddress,
 } from "./reading.js";
 
 const FORM = "[Form submission]";
@@ -60,7 +60,7 @@ export class ScriptedAgent {
     if (replaces && !same) leadIn.push(`Your visit is now for ${found.address}.`);
     if (found && !visit) leadIn.push("Thanks, got your address!");
     let said = found ? found.rest : raw;
-    let t = normalize(said);
+    let t = readLines(said);
     // A long message is cut before it gets here, so what they wrote is judged whole.
     const whole = ctx.ownWords || raw;
     const urgent = urgency(normalize(whole), business.niche);
@@ -69,11 +69,8 @@ export class ScriptedAgent {
     const unread = (info, kept) => (kept && !info.some((s) => s.includes(business.phone)) ? [...info, ifUrgent] : info);
 
     if (urgent === "sure") {
-      if (urgency(normalize(raw), business.niche) === "sure") pass("emergency", "possible emergency");
-      else {
-        const part = whole.split(/(?<=[.!?\n])\s+/).find((s) => urgency(normalize(s), business.niche) === "sure") || whole.slice(-140);
-        flagNeedsYou(ctx, "emergency", `possible emergency, late in a long message: "${part.trim().slice(0, 140)}"`);
-      }
+      const { words, late } = urgentWords(whole, business.niche);
+      flagNeedsYou(ctx, "emergency", `possible emergency${late ? ", late in a long message" : ""}: "${words}"`);
       if (isSpanish(t)) leadIn.push(`Eso suena urgente. Llame ahora al ${business.phone}. /`);
       return say(`That sounds urgent${firstName(lead) ? `, ${firstName(lead)}` : ""}. ${urgentAdvice(normalize(whole), business)} I've also flagged this as urgent for ${business.name}`.replace(/\.$/, "") + ".");
     }
@@ -87,11 +84,11 @@ export class ScriptedAgent {
     if (pending) {
       const answer = t.replace(/\b(?:it is )?(?:not|no) (?:an |a )?(?:emergency|rush|hurry)\b/, "");
       if ((isYes(answer) || agreesTo(answer, waysToSay(pending))) && !found) return this.#book(ctx, pending, say);
-      if (isNo(t)) return say("No problem. What day would suit you better?");
+      if (isNo(t)) return this.#askForDay(ctx, visit, said, t, say, ifUrgent);
       if (questionsTime(answer, waysToSay(pending)) && !found) return this.#askToConfirm(ctx, pending, say);
       if (yesWithMore(answer)) {
         if (bare(answer).split(" ").length > 1) this.#keep(ctx, visit, said);
-        return this.#askToConfirm(ctx, pending, say, this.#answer(ctx, t, pass)); // "yes, and are you licensed?"
+        return this.#askToConfirm(ctx, pending, say, this.#answer(ctx, t, pass), hasMore(t) && ifUrgent); // "yes, and are you licensed?"
       }
     }
 
@@ -120,7 +117,7 @@ export class ScriptedAgent {
       // "Don't call me, friday works": the day still counts, and so does a yes or a pick.
       const rest = t.split(/[.!?;,]+|\bbut\b|\band\b(?= (?:please )?(?:do not|just|only|text|no)\b)/).filter((c) => bare(c) && !isContactPreference(c)).map((c) => c.trim()).join(", ");
       const chosen = isForm || found || visit ? null : pending && (isYes(rest) || agreesTo(rest, waysToSay(pending))) ? pending : lead.offeredSlots?.[readPick(rest, lead.offeredSlots.length)?.index];
-      if (chosen && openSlots(ctx).includes(chosen)) return this.#askToConfirm(ctx, chosen, say, [noted]);
+      if (chosen && openSlots(ctx).includes(chosen)) return this.#askToConfirm(ctx, chosen, say, [noted], hasMore(rest) && ifUrgent);
       const timed = !isForm && chooseSlot(rest, { offered: lead.offeredSlots, business, open: openSlots(ctx), now: ctx.now() });
       if (!isForm && !timed) return say(noted);
       if (timed) { leadIn.push(noted); t = rest; }
@@ -167,7 +164,8 @@ export class ScriptedAgent {
     if (HAS_QUESTION.test(bare(t)) && !isForm) return say("Sure, go ahead. What would you like to know?");
     if (visit) return this.#afterBooking(ctx, { visit, found, said, t, pass, say, unread });
 
-    const long = bare(t).split(" ").length > 6;
+    // Words that nothing below reads are kept, and the phone number goes with the reply.
+    const more = bare(t).split(" ").length > 6 || hasMore(t);
     // A choice of time. Only a pure pick books; a choice with anything else in it is asked back.
     const open = openSlots(ctx);
     const copied = !found && !isForm && copiedFromMenu(t, lead.offeredSlots || []);
@@ -180,7 +178,7 @@ export class ScriptedAgent {
       }
       if (open.includes(slot)) {
         this.#keep(ctx, visit, said);
-        return this.#askToConfirm(ctx, slot, say, this.#answer(ctx, besidesPick(t), pass), long && ifUrgent);
+        return this.#askToConfirm(ctx, slot, say, this.#answer(ctx, besidesPick(t), pass), more && ifUrgent);
       }
       return this.#offer(ctx, open.slice(0, 3), say, "Sorry, that time just got taken.");
     }
@@ -188,8 +186,9 @@ export class ScriptedAgent {
     if (refused) {
       const slot = lead.offeredSlots[refused.index];
       const others = [...new Set([...lead.offeredSlots, ...open])].filter((s) => open.includes(s) && s !== slot && !(refused.tooSoon && s < slot));
+      this.#keep(ctx, visit, said, more);
       if (!others.length) return this.#noTimes(ctx, say, []);
-      return this.#offer(ctx, others.slice(0, 3).sort(), say, "No problem! Here are some other times.");
+      return this.#offer(ctx, others.slice(0, 3).sort(), say, more && ifUrgent, "No problem! Here are some other times.");
     }
     if (isThanks(t) && !isForm && !lead.offeredSlots?.length) return say("You're welcome.");
     if (GREETING.test(bare(t)) && !isForm) return this.#offer(ctx, null, say, "Happy to help!");
@@ -204,18 +203,20 @@ export class ScriptedAgent {
       return soonest ? this.#askToConfirm(ctx, soonest, say) : this.#offer(ctx, null, say);
     }
     if (choice?.ask && !isForm) {
-      this.#keep(ctx, visit, said, long);
-      return this.#askToConfirm(ctx, choice.ask, say, info(), long && ifUrgent);
+      this.#keep(ctx, visit, said, more);
+      return this.#askToConfirm(ctx, choice.ask, say, info(), more && ifUrgent);
     }
     // The form turn never books or asks: it shows the time they named first.
-    if (choice?.ask) return this.#offer(ctx, [choice.ask, ...open.filter((s) => s > choice.ask)].slice(0, 3), say, ...unread(info(), long));
+    if (choice?.ask) return this.#offer(ctx, [choice.ask, ...open.filter((s) => s > choice.ask)].slice(0, 3), say, ...unread(info(), more));
     if (choice) {
-      this.#keep(ctx, visit, said, !isForm && long);
+      this.#keep(ctx, visit, said, !isForm && more);
       if (!choice.offer.length && open.length) return this.#noTimes(ctx, say, info());
-      return this.#offer(ctx, choice.offer, say, ...unread(info(), long), open.length ? choice.note : "");
+      return this.#offer(ctx, choice.offer, say, ...unread(info(), more), open.length ? choice.note : "");
     }
-    if (wantsOtherTimes(asked.rest) && !isForm) return this.#laterTimes(ctx, open, say, info());
-    if (wantsEarlier(asked.rest) && !isForm) return this.#earlierTimes(ctx, open, say, info());
+    if ((wantsOtherTimes(asked.rest) || wantsEarlier(asked.rest)) && !isForm) {
+      this.#keep(ctx, visit, said, more);
+      return wantsOtherTimes(asked.rest) ? this.#laterTimes(ctx, open, say, unread(info(), more)) : this.#earlierTimes(ctx, open, say, unread(info(), more));
+    }
 
     if (cancelsVisit(t) && !isForm) {
       pass("reschedule", "wants to cancel or change a visit we don't have on file here");
@@ -232,7 +233,7 @@ export class ScriptedAgent {
       return this.#offer(ctx, null, say, ...unread(info(), asked.statement));
     }
     if (isForm || !bare(t)) return this.#offer(ctx, null, say, bare(t) ? ifUrgent : ""); // the form is already saved with the lead
-    if (isNo(t)) return say("No problem. What day would suit you better?");
+    if (isNo(t)) return this.#askForDay(ctx, visit, said, t, say, ifUrgent);
     if ((isYes(t) || isThanks(t)) && lead.offeredSlots?.length) return say(`Great! Which time works best? ${replyWith(lead.offeredSlots.length)}.`);
     if (visited && !lead.offeredSlots?.length) {
       if (isYes(t)) return say("You're welcome.");
@@ -240,6 +241,8 @@ export class ScriptedAgent {
       return say(`Thanks, I've passed that on to ${business.name.replace(/\.$/, "")}. If you'd like another visit, tell me what day suits you.`);
     }
     this.#keep(ctx, visit, said);
+    // "Yes but the kitchen is a lake": still a yes to that time, asked once more.
+    if (pending && !found && agreesInPart(t, waysToSay(pending)) && open.includes(pending)) return this.#askToConfirm(ctx, pending, say, [], ifUrgent);
     // Nothing above could read this one, so the number goes with it: no list of words covers every emergency.
     return this.#offer(ctx, null, say, intro ? "" : "Thanks, I've added that to your request.", ifUrgent);
   }
@@ -323,6 +326,13 @@ export class ScriptedAgent {
     events.push({ type: "booking.updated", booking, lead: { id: lead.id, name: lead.name, phone: lead.phone } });
   }
 
+  // They turned the time down. "No thats too early, kitchen is a lake" says more than that.
+  #askForDay(ctx, visit, said, t, say, ifUrgent) {
+    const more = hasMore(t);
+    this.#keep(ctx, visit, said, more);
+    return say("No problem. What day would suit you better?", more && ifUrgent);
+  }
+
   // The only place that sets pendingSlot.
   #askToConfirm(ctx, slot, say, info = [], after = "") {
     ctx.store.updateLead(ctx.lead.id, { pendingSlot: slot });
@@ -389,7 +399,16 @@ function waysToSay(slot) {
   const minutes = m ? `[ :]${String(m).padStart(2, "0")}` : "(?:[ :]00)?";
   return { day: `${weekday}(?: (?:the )?${date}(?:th|st|nd|rd)?)?|the ${date}(?:th|st|nd|rd)|${month}\\w* ${date}(?:th|st|nd|rd)?`, hour: `${hour}${minutes}(?: ?(?:${half}|o ?clock))?${h === 12 && !m ? "|noon" : ""}` };
 }
+// A choice, a time or a yes on the first line stands by itself: "2" and then "kitchen is a lake".
+function readLines(said) {
+  const [first, ...more] = said.split(/[\r\n]+/).map(normalize).filter(Boolean);
+  const alone = more.length && (isYes(first) || readPick(first, 3)?.pure || isOnlyTime(first));
+  return alone && hasMore(more.join(" ")) ? `${first.replace(/[.,!;]+$/, "")}, ${more.join(" ")}` : normalize(said);
+}
 const replyWith = (n) => (n === 1 ? "Reply 1" : n === 2 ? "Reply 1 or 2" : "Reply 1, 2 or 3");
+// One part of it says yes to the time asked about, and no part takes that back.
+const agreesInPart = (t, time) => (/^(?:yes|y|yeah|yep|yup|ya|k|ok|okay|sure|alright|perfect|sounds good|that works|book it|please do)\b/.test(t) || t.split(/[.!;,]+/).some((c) => isYes(c) || agreesTo(c, time)))
+  && !/\b(?:not|no|wait|instead|other|another|different|if|unless|cancel|never mind|hold on|hold off|later|earlier|sooner|too (?:early|late|soon))\b/.test(bare(t));
 // "Yes my husband will be home": agreed, with something added. Asked once more rather than booked.
 const yesWithMore = (t) => /^(?:yes|yeah|yep|yup|ok|okay|sure)\b/.test(t) && !isQuestion(t) && !wantsPerson(t) && !isComplaint(t) && !isContactPreference(t)
   && !/\b(?:but|not|no|wait|instead|other|another|different|if|unless|who|stop|cancel|never mind|hold on|hold off)\b|\d/.test(bare(t));
