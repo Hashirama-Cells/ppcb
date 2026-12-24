@@ -674,7 +674,12 @@ const WHOSE = "(?:(?:the|my|our|your|this|that|a|an|insurance|first|second|last|
 const MONEY = "(?:payments?|bills?|rent|deposit|invoice|mortgage|premium|paperwork|money)";
 const LATE_MONEY = new RegExp(`\\b(?:(?:running|run|am|are|is|be|been|get|getting) ){0,3}(?:(?:a|an|about|around|like|maybe|few|little|bit|\\d+|minutes?|mins?|hours?|days?|weeks?) ){0,4}(?:late|behind) (?:(?:on|with|paying|making|sending)(?: (?:paying|making|sending|getting))? ${WHOSE}(?:${MONEY}|check)|for ${WHOSE}${MONEY})\\b`
   + `|(?:^|, |\\b(?:and|but|so|because|that|think|afraid|sorry|hey|hi|ok) )${WHOSE}(?:${MONEY}|check)(?: (?:is|are|was|will|would|be|been|has|might|may|going|to|gonna|running|get|getting|there|come|coming|just|a|an|about|around|like|maybe|few|couple|of|little|bit|\\d+|minutes?|mins?|hours?|days?|weeks?))* (?:late|behind)\\b`, "g");
-export const wantsChange = (t) => CHANGE.test(bare(t.replace(/[^a-z0-9:]+/g, (gap) => (/[.!?;,\n]/.test(gap) ? " , " : " ")).trim().replace(LATE_MONEY, " x ")));
+// "im late", said about themselves, with no more than a word or two in front.
+const I_AM_LATE = /(?:^|, )(?:(?:sorry|hey|hi|ok|so|oh|you|you guys|just|and) ){0,3}(?:i|we) (?:am|are|might be|may be|will be) (?:(?:a|so|too|very|really|little|lil|bit|few|minutes?) ){0,3}late(?! (?:to the (?:game|party)|night))\b/;
+export const wantsChange = (t) => {
+  const said = bare(t.replace(/[^a-z0-9:]+/g, (gap) => (/[.!?;,\n]/.test(gap) ? " , " : " ")).trim().replace(LATE_MONEY, " x "));
+  return CHANGE.test(said) || I_AM_LATE.test(said);
+};
 
 // ---- R11: addresses, read from the customer's own text
 

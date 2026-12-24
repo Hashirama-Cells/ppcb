@@ -245,5 +245,11 @@
   {"from": "day1-12-guard", "area": "emergency", "ctx": "fresh", "say": ["is the roof leak considered an emergency its dripping on my bed"], "expect": ["emergency"]},
   {"from": "day1-13", "area": "booking", "ctx": "fresh", "std": true, "say": ["tuesday at 10 dentist"], "expect": ["no-booking", "offers"]},
   {"from": "day1-13", "area": "booking", "ctx": "fresh", "std": true, "say": ["monday at 2 will be hard"], "expect": ["no-booking", "offers"]},
-  {"from": "day1-13-guard", "area": "booking", "ctx": "fresh", "std": true, "say": ["tuesday at 10 kitchen is a lake"], "expect": ["confirm-prompt", "not-booked"]}
+  {"from": "day1-13-guard", "area": "booking", "ctx": "fresh", "std": true, "say": ["tuesday at 10 kitchen is a lake"], "expect": ["confirm-prompt", "not-booked"]},
+  {"from": "day1-check", "area": "afterbooking", "ctx": "booked", "say": ["im late"], "expect": ["handoff-open:reschedule", "one-booking"]},
+  {"from": "day1-check", "area": "afterbooking", "ctx": "booked", "say": ["im late, stuck at the bank"], "expect": ["handoff-open:reschedule", "one-booking"]},
+  {"from": "day1-check", "area": "afterbooking", "ctx": "booked", "say": ["sorry yall im a little late"], "expect": ["handoff-open:reschedule", "one-booking"]},
+  {"from": "day1-check", "area": "afterbooking", "ctx": "booked", "say": ["we might be late"], "expect": ["handoff-open:reschedule", "one-booking"]},
+  {"from": "day1-check", "area": "afterbooking", "ctx": "booked", "say": ["we are late on the payment"], "expect": ["no-handoff", "one-booking"]},
+  {"from": "day1-check", "area": "afterbooking", "ctx": "booked", "say": ["im late to the party but love the new roof idea"], "expect": ["no-handoff", "one-booking"]}
 ]

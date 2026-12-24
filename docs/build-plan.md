@@ -22,7 +22,7 @@ The user said "finalize everything", chose **Ready for a first client**, and wan
 
 ## The days
 
-- [ ] **Day 1: last known mistakes** (`src/scripted.js`, `src/reading.js`)
+- [x] **Day 1: last known mistakes** (`src/scripted.js`, `src/reading.js`)
 - A short pick plus something unread ("2, kitchen is a lake") gets the confirm prompt **and** the phone number, and the words are kept.
 - "water running across the floor" and "like a faucet out of the ceiling" raise the alarm.
 - Fewer false alarms: "stream from the attic fan", "tarp is holding fine", "late on the payment".
@@ -85,3 +85,12 @@ The user said "finalize everything", chose **Ready for a first client**, and wan
 ## Still up to the user before the first paying client
 
 The real roofer's answers, the attorney's look at the agreement, and how they want to be paid.
+
+## Notes for later days
+
+- Speed: `npm test` already runs the whole phrase table on every roofing business. To see failing rows, run `phrase-report.js --business <id>` for each business side by side instead of `--all`. Run `npm test` by itself: its speed test can fail on a busy machine.
+- Left from day 1, for day 7. All of these were the same before day 1:
+  - "it leaks when it rains STOP" on one line, and "stop" on a line above "the leak is fixed", don't unsubscribe and don't mention "reply STOP".
+  - "the house after the bus / stop" across a line break does unsubscribe.
+  - "2 but i will not be home" gets the times again instead of a confirm prompt.
+- New in day 1, for day 7: "people pouring in by the window" raises a false alarm.
