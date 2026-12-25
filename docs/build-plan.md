@@ -54,11 +54,12 @@ The user said "finalize everything", chose **Ready for a first client**, and wan
   - Also: someone whose STOP had to be sent twice gets the confirmation once, and a stop of the server doesn't wait 8 seconds for a silent connection.
   - Left for day 7: a real phone has to show that the app link opens, that an alert arrives and that it makes a sound. The agreement (`docs/service-agreement.md`) still speaks of alerts by text only: day 6.
 
-- [ ] **Day 5: the page real customers use** (new `public/request.html`, `public/chat.js`)
+- [x] **Day 5: the page real customers use** (new `public/request.html`, `public/chat.js`)
 - `/r/<id>` for a live business; demos keep `/demo.html`, and each address sends you to the right one.
 - Name, phone, tap-to-call, automated-assistant label, and time buttons instead of "Reply 1, 2 or 3". The text consent line shows only when texting is on.
 - The chat code moves out of `public/demo.html` so both pages share it.
 - A double tap on Send makes one request. A hidden trap field catches spam bots. If sending fails: "We couldn't send this. Please call."
+  - Left for day 7: a real phone, autofill and a screen reader on `/r/<id>`. Correcting the form after a lost answer makes a second request; the owner sees both.
 
 - [ ] **Day 6: handover** (`docs/`, `README.md`, `scripts/new-client.js`, `src/setup.js`)
 - `docs/onboarding-questions.md`: what to ask a roofer. `docs/go-live.md`: every step as phone taps, including the alert app.
