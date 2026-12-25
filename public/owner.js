@@ -15,7 +15,7 @@ const phone = saved("localStorage");
 const api = (route) => `/api/b/${encodeURIComponent(slug)}/admin/${route}`;
 
 let key = "";
-let data = null; // {about, leads, bookings, calendar} as last loaded
+let data = null; // {about, leads, bookings, calendar, alerts} as last loaded
 let drawn = ""; // what is on the screen now, to leave it alone when nothing changed
 let loadedAt = null;
 let touchedAt = 0;
@@ -28,6 +28,7 @@ let limit = LOADED;
 const openRows = new Set(); // the conversations that are open
 const sending = new Set(); // requests, visits and days off with a change on its way
 let asking = ""; // the visit whose "Cancel this visit?" is open
+let tested = ""; // the phone alert steps: "sent" when a test went out and he hasn't said if it came, "missing" when it didn't
 let tapped = ""; // the card he touched last
 const guard = tapGuard();
 
@@ -63,10 +64,10 @@ function close(message) {
 function clear(message) {
   clearTimeout(waiting);
   data = null;
-  drawn = asking = "";
+  drawn = asking = tested = "";
   openRows.clear();
   $("off-form").reset();
-  for (const id of ["needs", "visits", "off-list", "requests"]) $(id).replaceChildren();
+  for (const id of ["needs", "visits", "off-list", "alert-setup", "requests"]) $(id).replaceChildren();
   for (const id of ["biz", "updated", "offline"]) $(id).textContent = "";
   $("content").hidden = $("toast").hidden = true;
   $("undo").onclick = null;
@@ -105,12 +106,12 @@ async function refresh({ now = false } = {}) {
   try {
     const get = (route) => call(api(route), { key: used });
     const about = await get("about"); // alone, so that a key that is refused counts as one wrong try, not three
-    const [leads, bookings, calendar] = await Promise.all([get(`leads?limit=${limit}`), get("bookings"), get("calendar")]);
+    const [leads, bookings, calendar, alerts] = await Promise.all([get(`leads?limit=${limit}`), get("bookings"), get("calendar"), get("alerts")]);
     if (mine !== newest) return;
     accepted(used);
     // How many there are that this list leaves out.
     const left = { requests: Math.max(0, about.all.requests - leads.length), needs: Math.max(0, about.all.needs - leads.filter((l) => l.needs.length).length) };
-    data = { about, leads, bookings, calendar, left };
+    data = { about, leads, bookings, calendar, alerts, left };
     loadedAt = new Date();
     $("gate").hidden = true;
     $("content").hidden = false;
@@ -162,6 +163,7 @@ function dayWords(day) {
   return near || new Intl.DateTimeFormat("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year }).format(new Date(`${day}T12:00:00Z`));
 }
 const when = (iso) => `${dayWords(ymd(new Date(iso)))} ${atTime(new Date(iso))}`;
+const midWhen = (iso) => when(iso).replace(/^(?:Today|Yesterday)/, (w) => w.toLowerCase()); // in the middle of a sentence
 function slotWords(slot) {
   const [day, time] = slot.split(" ");
   return `${dayWords(day)} at ${new Intl.DateTimeFormat("en-US", { timeZone: "UTC", hour: "numeric", minute: "2-digit" }).format(new Date(`2000-01-01T${time}:00Z`))}`;
@@ -174,7 +176,7 @@ function draw({ now = false } = {}) {
   clearTimeout(waiting);
   if (!data.bookings.some((b) => b.id === asking)) asking = ""; // cancelled somewhere else
   $("updated").textContent = `Last updated ${atTime(loadedAt)}. It refreshes by itself.`;
-  const looks = JSON.stringify([data, ymd(new Date()), shown, asking, [...sending]]);
+  const looks = JSON.stringify([data, ymd(new Date()), shown, asking, tested, [...sending]]);
   if (looks === drawn) return;
   const busy = Date.now() - touchedAt < SETTLE_MS || !(getSelection()?.isCollapsed ?? true);
   heldSince ||= Date.now();
@@ -186,13 +188,11 @@ function draw({ now = false } = {}) {
   keepPlace(() => {
     const { about, leads, bookings, calendar } = data;
     document.title = $("biz").textContent = about.name;
-    $("alerts").textContent = [
-      about.demo && "This is a demo: these requests come from people trying it out.",
-      about.textAlerts ? "You get a text when someone needs you. Check here too." : "Phone alerts are not on yet. Nothing will ring or buzz, so please check this page often.",
-    ].filter(Boolean).join(" ");
+    drawBanner(data);
     drawNeeds(leads);
     drawVisits(leads, bookings, calendar);
     drawDaysOff(leads, bookings, calendar);
+    drawAlertSetup(data);
     drawRequests(leads);
   });
   if (data.leads.some((l) => l.id === undoFor && l.needs.length)) $("toast").hidden = true; // "handled" isn't true any more
@@ -289,7 +289,7 @@ function needCard(lead) {
   const isSending = sending.has(lead.id);
   return el("article", { class: `card${urgent ? " urgent" : ""}`, "data-spot": `need-${lead.id}` },
     el("h3", {}, nameOf(lead)),
-    el("p", { class: "muted" }, [lead.service, `waiting since ${when(waitingSince(lead)).replace(/^(?:Today|Yesterday)/, (w) => w.toLowerCase())}`].filter(Boolean).join(" · ")),
+    el("p", { class: "muted" }, [lead.service, `waiting since ${midWhen(waitingSince(lead))}`].filter(Boolean).join(" · ")),
     reasons.map((r) => [el("p", {}, el("strong", {}, r.plain)), r.quoted && quote(r.quoted.text)]),
     isNew && [el("p", { class: "muted" }, "Their last message:"), quote(last)],
     lead.status === "opted_out" && el("p", {}, "They asked for no more messages."),
@@ -385,6 +385,116 @@ async function changeVisit(b, action) {
     undo: action === "called" && (() => changeVisit(b, "uncalled")),
     retry: action === "uncalled" && (() => changeVisit(b, "uncalled")),
   });
+}
+
+// ---- alerts on his phone
+
+const isFailing = ({ state, failed }) => state === "on" && Boolean(failed);
+
+function drawBanner({ about, alerts }) {
+  const texts = about.textAlerts;
+  const isOn = alerts.state === "on";
+  const words = isFailing(alerts) ? `The last phone alert could not be sent (${midWhen(alerts.failed.at)}). ${texts ? "You still get texts, but please" : "Maybe nothing rings right now, so please"} check this page often.`
+    : isOn ? `Phone alerts are on${texts ? ", and you get texts too" : ""}. They can be late or fail, so check here too.`
+      : `Phone alerts are not on yet. ${texts ? "You get a text when someone needs you. Check here too." : "Nothing will ring or buzz, so please check this page often."}`;
+  $("alerts").textContent = `${about.demo ? "This is a demo: these requests come from people trying it out. " : ""}${words}`;
+  $("alerts").classList.toggle("bad", isFailing(alerts) || (!isOn && !about.demo));
+  $("alerts-go").hidden = !isFailing(alerts) && alerts.state !== "unconfirmed";
+  $("go-alerts").textContent = isFailing(alerts) ? "Look at phone alerts" : "Set up phone alerts";
+}
+$("go-alerts").addEventListener("click", () => $("phone-alerts").scrollIntoView());
+
+const HONEST = "Alerts can be late, or not come at all when the phone is off or has no internet. In an emergency customers are also given your phone number, so they can call you.";
+const APPS = [["Get it for Android", "https://play.google.com/store/apps/details?id=io.heckel.ntfy"], ["Get it for iPhone", "https://apps.apple.com/us/app/ntfy/id1625396347"]];
+
+function drawAlertSetup({ alerts }) {
+  const { state, sentAt } = alerts;
+  if (state === "off") return $("alert-setup").replaceChildren(el("p", { class: "card muted" }, "Your phone can ring when a customer writes. This isn't set up for you yet: ask whoever sent you this link."));
+  const steps = alertSteps(alerts);
+  $("alert-setup").replaceChildren(...(state === "on"
+    ? [el("article", { class: "card", "data-spot": "alerts-on" },
+      el("p", {}, el("strong", {}, "Phone alerts are on."), sentAt && ` The last one went out ${midWhen(sentAt)}.`),
+      el("p", { class: "muted" }, HONEST),
+      testPart(alerts)),
+    el("article", { class: "card request", "data-spot": "alerts-steps" }, el("details", { open: openRows.has("alerts"), ontoggle: (e) => { if (e.target.isConnected) openRows[e.target.open ? "add" : "delete"]("alerts"); } },
+      el("summary", { "data-focus": "alerts-steps" }, "Show the steps again, for a new phone"), steps))]
+    : [el("article", { class: "card", "data-spot": "alerts-steps" },
+      el("p", {}, "Four steps, about five minutes. Then your phone rings when a customer writes."),
+      steps, el("h3", {}, "4. Try it"), testPart(alerts), el("p", { class: "muted apart" }, HONEST))]));
+}
+
+function alertSteps({ topic, link, server }) {
+  return [
+    el("h3", {}, "1. Get the free app \"ntfy\""),
+    el("p", {}, "Install it, then come back to this page."),
+    el("p", { class: "actions" }, APPS.map(([words, href], i) => el("a", { class: "btn secondary", target: "_blank", rel: "noopener noreferrer", "data-focus": `app-${i}`, href }, words))),
+    el("h3", {}, "2. Add your private channel"),
+    el("p", {}, "On Android, tap this button. The app opens and adds the channel."),
+    link && el("p", { class: "actions" }, el("a", { class: "btn", "data-focus": "alert-open", href: link }, "Open it in the app")),
+    el("p", {}, `On an iPhone, or if nothing opens: copy the name, press + in the app and paste it.${server ? ` Choose another server there and type ${server}` : ""}`),
+    el("input", { id: "alert-topic", readonly: true, value: topic, "aria-label": "The name of your channel" }),
+    el("p", { class: "actions" }, el("button", { class: "btn secondary", type: "button", "data-focus": "alert-copy", onclick: copyTopic }, "Copy the name")),
+    el("p", { class: "muted" }, "Keep the name to yourself. Whoever has it can read your alerts and send fake ones."),
+    el("h3", {}, "3. Let it ring"),
+    el("p", {}, "When the phone asks, allow ntfy to send notifications, with sound. On Android, also open the channel in the app and switch on \"Instant delivery\". Without that, alerts can come hours late."),
+  ];
+}
+
+function testPart({ state, testedAt, failed }) {
+  const busy = sending.has("alerts");
+  const button = (action, words, look = "secondary") => el("button", { class: `btn ${look}`, type: "button", disabled: busy, "data-focus": `alerts-${action}`, onclick: () => setUpAlerts(action) }, words);
+  const isAsked = tested === "sent" || (state === "unconfirmed" && testedAt && !failed && tested !== "missing");
+  return [
+    failed && el("p", { class: "warn" }, `The last alert (${midWhen(failed.at)}) could not be sent: ${failed.why}. Try a test in a few minutes. If it keeps failing, tell whoever sent you this link.`),
+    tested === "missing" && el("div", { class: "warn" }, el("p", {}, el("strong", {}, "Please check:")), el("ul", {}, [
+      "Is the channel in the app, and is its name exactly the one in step 2?",
+      "Is the phone online? Is its sound on, and \"Do not disturb\" off?",
+      "May ntfy send notifications? Look in the phone's settings, under Apps.",
+      "On Android: is \"Instant delivery\" on for the channel?",
+    ].map((text) => el("li", {}, text))), el("p", {}, "Then send another test.")),
+    el("p", { class: "actions" }, button("test", busy ? "Please wait…" : isAsked ? "Send another test" : "Send a test alert", isAsked ? "secondary wide" : "wide")),
+    isAsked && el("div", { class: "ask" },
+      el("p", {}, `Test sent${testedAt ? ` ${midWhen(testedAt)}` : ""}. It can take a minute. Did it come?`),
+      el("p", { class: "actions" }, button("confirm", "It arrived and made a sound", "wide"), button("missing", "It didn't arrive", "secondary wide"))),
+  ];
+}
+
+async function copyTopic() {
+  const field = $("alert-topic");
+  field.select();
+  let copied;
+  try { await navigator.clipboard.writeText(field.value); copied = true; } catch { copied = document.execCommand("copy"); }
+  toast(copied ? "Copied. Now paste it in the app." : "Couldn't copy by itself. Press and hold the name to copy it.");
+}
+
+async function setUpAlerts(action) {
+  if (sending.has("alerts")) return;
+  sending.add("alerts");
+  clearToast();
+  const used = key;
+  let words = "";
+  let isOld = false; // the channel was changed meanwhile
+  try {
+    draw({ now: true });
+    const alerts = await call(api("alerts"), { key: used, body: { action } });
+    if (key !== used || !data) return;
+    newest++; // an answer already on its way is from before this
+    data = { ...data, alerts };
+    const isSent = action === "test" && !alerts.failed;
+    tested = isSent ? "sent" : action === "missing" ? "missing" : "";
+    words = { test: isSent ? "Test sent. Did your phone ring?" : "The test could not be sent.", confirm: "Phone alerts are on.", missing: "Phone alerts are not on. See what to check." }[action];
+  } catch (err) {
+    if (key !== used) return;
+    if (isRefusal(err)) return failed(err, used);
+    isOld = err.status === 409;
+    words = [409, 429].includes(err.status) ? err.message : `${err.status ? "LeadBot has a problem right now" : "No connection"}. Please try again.`;
+  } finally {
+    sending.delete("alerts");
+  }
+  if (isOld) await refresh({ now: true });
+  if (key !== used || !data) return;
+  draw({ now: true });
+  toast(words);
 }
 
 // ---- days off

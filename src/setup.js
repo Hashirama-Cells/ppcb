@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
+import { alertServer } from "./alerts.js";
 import { MODEL, detectMode } from "./agent.js";
 import { isProduction } from "./auth.js";
 import { phoneSetting, publicUrl } from "./config.js";
@@ -86,10 +87,24 @@ function defaultLine({ wanted, used }, skipped) {
   return [bad("Default business", `"${wanted}" is not running. ${fix} Until then, links that name no business show "${used}", and older records are kept aside for "${wanted}".`)];
 }
 
+// Red whenever a customer could write to a live business without the owner's phone ringing.
+function alertLine({ business, phoneAlerts }) {
+  if (!phoneAlerts) return [];
+  const label = `${business.name}: phone alerts`;
+  const isDemo = business.demo === true;
+  const { state, confirmedAt, failed } = phoneAlerts.state();
+  const day = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: business.timezone });
+  if (state === "off") return isDemo ? [] : [bad(label, "Not set up, so nothing rings when a customer writes. Pick this business below and press \"Set up phone alerts\".")];
+  if (failed) return [bad(label, `The last alert (${day(failed.at)}) could not be sent: ${failed.why}. Send a test alert to see if it works again.`)];
+  if (state === "unconfirmed") return [(isDemo ? warn : bad)(label, "Not on yet. The owner has to do the steps on his page, up to \"It arrived and made a sound\".")];
+  return [ok(label, `On since ${day(confirmedAt)}. They can still be late or fail.`)];
+}
+
 function businessLines(services, skipped, warnings) {
   const broken = skipped.map(({ file, problems }) => bad(file, `Skipped, so this business is not running. ${problems.join(" ")}`));
   const check = warnings.map(({ file, problem }) => warn(file, problem));
-  return [...broken, ...check, ...[...services.values()].map(({ business: b }) => {
+  const alerts = [...services.values()].flatMap(alertLine);
+  return [...broken, ...check, ...alerts, ...[...services.values()].map(({ business: b }) => {
     const label = b.name;
     if (b.demo === true) return off(label, "Demo: labeled as a demo, never sends texts.");
     const problems = [];
@@ -101,8 +116,9 @@ function businessLines(services, skipped, warnings) {
 
 export function createSetupChecker({ env = process.env, services, skipped = [], warnings = [], defaults = {}, dataFile, fetch: doFetch = fetch, makeAnthropic = () => new Anthropic(), cacheMs = 5 * 60 * 1000 }) {
   let cached = null;
+  // Only what asks other services is kept for a while.
   return async ({ refresh = false } = {}) => {
-    if (cached && !refresh && Date.now() - cached.at < cacheMs) return cached.result;
+    if (cached && !refresh && Date.now() - cached.at < cacheMs) return { ...cached.result, businesses: businessLines(services, skipped, warnings) };
     const [ai, sms] = await Promise.all([checkAnthropic(env, makeAnthropic), checkTwilio(env, doFetch)]);
     const url = publicUrl(env);
     const result = {
@@ -114,6 +130,7 @@ export function createSetupChecker({ env = process.env, services, skipped = [], 
         ai,
         sms,
         url ? ok("Public address", url) : off("Public address", "Not online yet (or set PUBLIC_URL)."),
+        ...(alertServer(env) ? [] : [bad("Phone alerts", "NTFY_URL must be an address that starts with https://. Until then no alert is sent.")]),
       ],
       businesses: businessLines(services, skipped, warnings),
     };

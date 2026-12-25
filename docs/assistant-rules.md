@@ -85,6 +85,7 @@ A message can hold two things. "2 please. do you need me to be home?" books opti
   - about someone else: "the other company won't stop calling", "tell him to stop texting my wife".
   - a longer message that goes on to real content, or any other unclear stop: no unsubscribe, hand-off kind `person` with the reason "may want messages to stop", reply "I've passed that on to `<business>`. If you want no more messages, reply STOP." and no menu. This also covers any short message that says no to our texts in words the list above doesn't have.
 - A stop sent by text message covers every request made with that number, and later web forms with it are not texted until that phone writes again. A stop typed on the web covers only that request, because anyone can type someone else's number.
+- A stop that could not be saved or confirmed counts from the first time. When it is sent again it gets its confirmation, once.
 - The stop check runs before the message-count cap and before long messages are cut (`src/leads.js`).
 - **After an unsubscribe** nothing is sent back, but the message is saved in the transcript. If it is a sure emergency, or the lead (or, on a live business, another request with the same number) holds an upcoming visit, the owner still gets a hand-off event.
 
@@ -147,6 +148,20 @@ While the lead has an open hand-off of kind emergency, person, upset or reschedu
 - Each different thing the customer wrote is its own line on the owner's list, so "running late" never hides "cancel it". Only "still waiting" adds no line. A full list drops follow-ups before the request that opened the hand-off.
 - Once the owner has marked everything as handled, new messages are read as new. But "still waiting", "I never got a call" and the like put the customer back on his list with a new hand-off of the same kind (a call, if it was only a question) and get the same reply. After a handled emergency so does "it's still leaking" or "leaking again". Anything else the assistant can't read ("yall forgot about me", "missed your call", "hello?") also goes back on the list, as "wrote again after you marked this handled", but doesn't hold up the conversation. A plain thanks doesn't.
 - Leads that needed a person before hand-offs were kept get one at start-up, from the reason saved with them.
+
+### A text that got no answer
+
+- A customer's text that was saved, but whose answer could not be written, saved or sent, goes on the owner's list: hand-off kind `undelivered`, and also `emergency` when the words are a sure emergency (R6), whatever the assistant made of them. The owner is alerted.
+- If nothing could be saved at that moment, he is told once saving works again.
+- At the start and every half minute, LeadBot looks for texts of the last day that nobody answered and that are not on his list. Not for people who unsubscribed, and never twice for the same text.
+
+### Alerts on the owner's phone
+
+- One alert per customer turn, about the most important thing in it: emergency, change to a visit, needs the owner, visit booked, new request, new address for a visit. The limits are the ones for alert texts.
+- An alert holds a cleaned first name, the service if it is on the business's own list, the kind of news, and the day and time of a visit. Never a phone number, an address, the customer's words or an id.
+- Later, once each: a customer without a visit and without a hand-off who hasn't answered for ten minutes; a hand-off that still waits after two hours of opening hours (days off don't count). More than five new requests in ten minutes become one alert. Emergencies are never held back for that.
+- Requests from before the alerts were switched on are no news. What still waits on the owner's list from before does get its reminder.
+- These later alerts go to the app only, never by text message.
 
 ## R9. A person, a bot
 

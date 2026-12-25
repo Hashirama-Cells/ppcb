@@ -4,11 +4,12 @@ import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { alertServer } from "./alerts.js";
 import { ConfigError, ROOT, loadBusinesses, defaultBusinessId, legacyOwnerId, publicUrl } from "./config.js";
 import { DataFileError, Store } from "./store.js";
 import { createAgent, detectMode } from "./agent.js";
 import { LeadService } from "./leads.js";
-import { dayOffFields, handledFields, leadFields, linkAction, messageText, visitFields } from "./input.js";
+import { actionOf, dayOffFields, handledFields, leadFields, messageText, visitFields } from "./input.js";
 import { authorize, changeOwnerLink, isProduction, ownerLink } from "./auth.js";
 import { DAY_MS, TEN_MINUTES, rateLimiter, visitorLimiter } from "./limits.js";
 import { errorTrail } from "./log.js";
@@ -24,6 +25,8 @@ const WEBHOOK_WAIT_MS = 5000;
 const STUCK_MS = 120_000; // a connection on which nothing moves; longer than any answer takes
 const TEXTS_REMEMBERED = 1000;
 const LAST_ANSWERS_MS = 8000; // for what is still running when the server is told to stop
+const SILENT_MS = 1000; // and for a connection that hasn't sent its whole request by then
+const CHECK_MS = 30_000; // how often the services look for what is due (see LeadService.check)
 const EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
 const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
@@ -142,13 +145,16 @@ const OWNER_ROUTES = {
   "GET calendar": (service) => service.calendar(),
   "POST days-off": async (service, req) => service.changeDaysOff(dayOffFields(await readOwnJson(req))),
   "POST visit": async (service, req) => service.changeVisit(visitFields(await readOwnJson(req))),
+  "GET alerts": (service) => service.phoneAlerts.state(),
+  "POST alerts": async (service, req) => service.phoneAlerts.setUp(actionOf(await readOwnJson(req))),
   "POST handled": async (service, req) => service.handled(handledFields(await readOwnJson(req))),
 };
 const OPERATOR_ROUTES = {
   "GET stats": (service) => service.stats(),
   "GET slots": (service) => openSlots({ store: service.store, business: service.business, now: service.now }, 20),
   "GET owner-link": (service) => ownerLink(service.store),
-  "POST owner-link": async (service, req) => changeOwnerLink(service.store, linkAction(await readOwnJson(req)), service.now()),
+  "POST owner-link": async (service, req) => changeOwnerLink(service.store, actionOf(await readOwnJson(req)), service.now()),
+  "POST alert-channel": async (service, req) => service.phoneAlerts.changeChannel(actionOf(await readOwnJson(req))),
 };
 
 // What a visitor may see. No status: it would show whether the number he typed already has a visit.
@@ -319,18 +325,29 @@ export function createServer({ services, defaultId, env = process.env, limits = 
     await Promise.all([...pending]);
     await Promise.all([...services.values()].flatMap((s) => [...s.background]));
   };
-  // Takes no new requests, and is done once the running ones are answered.
+  const connections = new Map(); // the open ones, and what each is answering or answered last
+  server.on("connection", (socket) => {
+    connections.set(socket, null);
+    socket.once("close", () => connections.delete(socket));
+  });
+  server.on("request", (req, res) => connections.set(req.socket, { req, res }));
+  // Takes no new requests, and is done once the running ones are answered. Nobody waits for one that never comes.
   server.finish = async () => {
     const closed = new Promise((done) => server.close(done));
-    const idle = setInterval(() => server.closeIdleConnections(), 50);
+    const since = Date.now();
+    const tidy = setInterval(() => {
+      server.closeIdleConnections();
+      if (Date.now() - since < SILENT_MS) return;
+      for (const [socket, last] of connections) if (!last?.req.complete || last.res.writableFinished) socket.destroy();
+    }, 50);
     await closed;
-    clearInterval(idle);
+    clearInterval(tidy);
     await server.drain();
   };
   return server;
 }
 
-export function buildServices({ businesses, store, agent, notify = webhookNotify, sms, smsEnabled, now }) {
+export function buildServices({ businesses, store, agent, notify = webhookNotify, sms, smsEnabled, now, env }) {
   const services = new Map();
   for (const business of businesses.values()) {
     if (business.demo === true) {
@@ -338,7 +355,7 @@ export function buildServices({ businesses, store, agent, notify = webhookNotify
       store.forBusiness(business.id).trimTrials();
     }
     store.forBusiness(business.id).markHandoffs();
-    services.set(business.id, new LeadService({ store: store.forBusiness(business.id), business, agent, notify, sms, smsEnabled, now }));
+    services.set(business.id, new LeadService({ store: store.forBusiness(business.id), business, agent, notify, sms, smsEnabled, now, env }));
   }
   return services;
 }
@@ -348,6 +365,7 @@ function settingsToCheck(env) {
   return [
     !env.ADMIN_TOKEN && "ADMIN_TOKEN is not set, so the dashboard stays closed.",
     env.ADMIN_TOKEN && isShortPassword(env) && "ADMIN_TOKEN is short enough to guess. Use at least 20 random characters.",
+    !alertServer(env) && "NTFY_URL must start with https://, so phone alerts are off.",
     said && !proxiesInFront(env) && !/^(?:false|0|no|off)$/i.test(said) && "TRUST_PROXY makes no sense, so it is off. Use true, cloudflare or a number.",
   ].filter(Boolean);
 }
@@ -359,6 +377,9 @@ function start() {
   const dataFile = process.env.DATA_FILE || path.join(ROOT, "data", "db.json");
   const store = new Store(dataFile, { defaultBusinessId: legacyId });
   const services = buildServices({ businesses, store, agent: createAgent() });
+  const check = () => { for (const s of services.values()) s.check().catch((err) => console.error("check failed:", errorTrail(err))); };
+  check();
+  setInterval(check, CHECK_MS).unref();
   const setup = createSetupChecker({ services, skipped: businesses.skipped, warnings: businesses.warnings, dataFile, defaults: { wanted: legacyId, used: defaultId } });
   const port = Number(process.env.PORT || 3000);
   // Never open without a password: a request can look as if it came from this computer when a proxy passed it on.

@@ -48,13 +48,23 @@ This creates `config/businesses/peak-roofing.json` and prints the demo link (`/d
 
 New businesses start with `"demo": true`. Their demo page says clearly that it's a demo not run by them, and it never sends real texts. When they become a paying client (their trial leads and visits then stop counting), change it to `"demo": false` and set their two phone numbers **on the server, not in the file** (in Render: the Environment tab). A file in this project can be read by anyone who can see the project, and stays in its history. For `peak-roofing` the settings are:
 - `SMS_NUMBER_PEAK_ROOFING`: the Twilio number that texts their leads (see section 4).
-- `OWNER_PHONE_PEAK_ROOFING`: the owner's mobile. They get a text for every booking and every lead that needs them. Without texting set up there are no alerts: the owner has to check his page.
+- `OWNER_PHONE_PEAK_ROOFING`: the owner's mobile. They get a text for every booking and every lead that needs them. Alerts in an app on his phone work without texting; see below.
 
 **Give the owner his page.** On the dashboard, pick the business and press **Create a link** under "Owner link". Copy it right away, because it is shown only once, and send it to the owner. It opens a page made for a phone: who needs him, with a Call button and **Handled**; upcoming visits with the address, a map and **Cancel visit**; his **days off**; and every request with its conversation. The link opens that one business and nothing else, and his phone remembers it. If he loses his phone or the link gets around, press **Replace the link**: the old one stops working at once. "Forget this phone" signs the phone out, but the link may still be in its messages and browser history, so replace the link whenever the phone changes hands. A wrong or old link never makes his phone forget the one that works.
 
 **Days off and cancelled visits.** On his page the owner blocks a day, or a stretch of days, up to a year ahead. No customer is offered or can book a time then, and one who asks about that day is told the business is off. Days he never works (from `"hours"` in the business file) need no block. A visit that was already booked on a blocked day stays: the page names it, so he can call. "Open again" opens all of it, or only the days he picks.
 
 Cancelling a visit frees its time, and the customer can book again. **LeadBot sends the customer nothing about it.** The page says so and keeps the Call button in view until he presses "I told them" (which he can take back), or until the customer writes: the assistant's next reply then starts with the news. If that reply can't be sent, the reminder to call stays. "Undo" works while the time is still free and the customer hasn't been told.
+
+**Alerts on the owner's phone.** They come through [ntfy](https://ntfy.sh), a free app. On the dashboard, pick the business and press **Set up phone alerts**. That makes a private channel with a long random name. The owner then opens his page and follows four steps under "Phone alerts": get the app, add the channel, let it ring, and send a test. Alerts are on only after he presses **It arrived and made a sound**. Do it together, on his phone.
+
+- He gets one alert each time a customer writes something he should know, about the most important thing in it: an emergency, a customer who needs him, a visit booked, a change to a visit, or a new request.
+- Later he gets one alert if a customer hasn't answered for ten minutes and has no visit, and one reminder if something on his list still waits after two hours of his opening hours. More than five new requests in ten minutes become one alert. An emergency always gets its own.
+- An alert holds a first name, the service, what kind of news it is and the time of a visit. No phone number, no address and none of the customer's words. Tapping it opens his page.
+- **Alerts can be late or fail**, for example when the phone is off or has no internet. ntfy promises nothing about being up, and its free server takes 250 alerts a day from one address, which all businesses on your server share. That is why customers with an emergency are also given the phone number, and why he should still look at his page.
+- The setup checklist is red while a live business has no confirmed alerts, or when the last one could not be sent.
+- Whoever knows the channel's name can read the alerts and send fake ones. LeadBot never acts on an alert, and the name is only shown on his page. If it gets around, press **New channel**; he then does the steps again.
+- A demo sends no alerts unless you set them up for it. That is how you show them to a prospect on your own phone. When the demo becomes a live business, the owner has to confirm them on his.
 
 ## 3. Put it online (Render)
 
@@ -68,7 +78,7 @@ You need this to send prospects a demo link, and for real clients.
    - `TWILIO_*`: for real texts.
 4. Click **Apply**. A few minutes later you get a web address like `https://leadbot-xxxx.onrender.com`.
 5. Open your service's **Environment** tab and copy the `ADMIN_TOKEN` that Render generated. Your dashboard is `https://leadbot-xxxx.onrender.com/dashboard.html`, and that token is its password. The page forgets it when you close the tab. An old bookmark with `?token=` in it fills the password in, and you press the button; make a new bookmark without it. If you ever used such a bookmark, change `ADMIN_TOKEN` once: the old one is still in the browser's history.
-6. Look at the **Setup checklist** at the top of the dashboard. It tests your live settings (password, saving, AI key, Twilio) and says in plain words what to fix. Click **Check again** after changing anything.
+6. Look at the **Setup checklist** at the top of the dashboard. It tests your live settings (password, saving, AI key, Twilio, phone alerts) and says in plain words what to fix. Click **Check again** after changing anything.
 
 **Cost:** the blueprint uses Render's Starter plan (about $7/month) because saving leads needs a disk. The free plan works for demos, but it forgets leads whenever it restarts and is slow to wake up.
 
@@ -104,10 +114,12 @@ How LeadBot behaves once SMS is on:
 | A flood uses up the day for real customers | Each web address has a share of the day (20 leads). What comes in over that, over 100 leads a day, or over 3 with one phone number is still kept and answered, but without AI and without a text to that number, and doesn't count against anybody else. Another 300 later, only a visitor's first two requests of the day and up to 500 emergencies are kept, 3000 in all, and the owner gets a text about it. Whoever comes after that still gets the phone number, and in an emergency what to do |
 | Someone books up the calendar | One web visitor can take 5 times a day. Further ones go to the owner to confirm |
 | Someone runs up your AI bill | 1000 AI replies per business per day (300 for a demo), 100 per visitor. After that the assistant without AI answers |
-| Someone floods the owner's phone | At most 20 alert texts an hour and 60 a day, 8 a day caused by one web visitor and 3 an hour about one customer, and then one that says there is more on his page. A customer's first emergency, a new visit and the first message about one have room of their own, and those that come by text don't share it with the web form. When it is used up, one text an hour says there are more. Alerts hold a plain first name and no links |
+| Someone floods the owner's phone | At most 20 alert texts an hour and 60 a day, 8 a day caused by one web visitor and 3 an hour about one customer, and then one that says there is more on his page. A customer's first emergency, a new visit and the first message about one have room of their own, and those that come by text don't share it with the web form. When it is used up, one text an hour says there are more. Alerts in the app follow the same limits, with room of their own for new requests (40 a day) and reminders. Alerts hold a plain first name and none of the customer's links |
 | Someone enters a stranger's number to harass them | Anyone can tick the consent box for someone else, so forms cause at most one text per number per day, and messages typed on the web are never texted. A number that texted STOP gets nothing more until that phone writes again. The greeting repeats a name only if it is a plain name, never a link. When requests with one number don't all say the same, none of it is used, and the assistant asks |
 | "SMS pumping" fraud with expensive foreign numbers | Only US and Canadian numbers are texted, not other +1 countries or 900 lines, unless you set `SMS_ALLOWED_COUNTRY_CODES` |
 | Fake incoming texts | Every incoming text must carry Twilio's signature, and one that arrives twice is answered once; none are accepted until `TWILIO_AUTH_TOKEN` is set |
+| A stranger learns the name of an alert channel | The name is 160 random bits, is never logged, and is shown only on the owner's page. An alert holds no phone number, address or customer's words, and nothing in LeadBot is done because of one |
+| A customer's text gets no answer because something broke | It goes on the owner's "Needs you" list with an alert, as an emergency if the words are urgent. After a restart LeadBot looks for texts of the last day that were left without an answer |
 | Strangers reading your leads | The dashboard never opens without a password. Online that is `ADMIN_TOKEN`, and without one it stays closed. The password and the owners' keys are never read from a web address, and a visitor gets 10 wrong tries per 10 minutes |
 | One client reading another's leads | Each owner link holds a random key for that one business. LeadBot keeps only a fingerprint (hash) of the key, so a copy of the data file opens nothing |
 | A customer types code into the form | The dashboard and the owner's page add customer text as plain text, and every page tells the browser to run nothing but LeadBot's own files |
@@ -146,9 +158,10 @@ You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay":
 | `OWNER_PHONE_<BUSINESS>`, `SMS_NUMBER_<BUSINESS>` | A client's phone numbers, named after its file in capitals with `_` for `-`: `OWNER_PHONE_PEAK_ROOFING`. |
 | `TRUST_PROXY` | Set to `true` behind a hosting proxy so rate limits see real visitor addresses (on Render it is on by itself). `false` switches it off. It reads the last address in `X-Forwarded-For`, the only one a visitor can't make up; behind two or more proxies, set their number instead, such as `2`. If you put Cloudflare in front of another host, use `cloudflare`. |
 | `NOTIFY_WEBHOOK_URL` | Every event (new lead, booking, needs a person, opted out) is POSTed here as JSON. Use it for Zapier, Make, n8n or Slack. Use the final `https` address: LeadBot doesn't follow redirects. |
+| `NTFY_URL` | The ntfy server for phone alerts (default `https://ntfy.sh`). Must be `https`, except on this computer. After changing it, the steps on each owner's phone have to be done again, and until then alerts count as off. |
 | `DEFAULT_BUSINESS` | Which business `/demo.html` shows with no `?b=`. Defaults to the first alphabetically. If its file is broken, the setup checklist says so and its older records are kept for it. |
 | `PORT` | Web port (default 3000). |
-| `DATA_FILE` | Where leads, bookings, days off and the fingerprints of owner links are saved (default `data/db.json`). If this file is damaged, LeadBot won't start, and it leaves the file as it is. |
+| `DATA_FILE` | Where leads, bookings, days off, the fingerprints of owner links and the names of alert channels are saved (default `data/db.json`). Keep it private. If this file is damaged, LeadBot won't start, and it leaves the file as it is. |
 | `BUSINESSES_DIR` / `BUSINESS_CONFIG` | Load businesses from another folder, or just one file. |
 
 ## Connecting lead sources
@@ -171,7 +184,8 @@ Private endpoints read `Authorization: Bearer <password or key>` and nothing els
 - With `ADMIN_TOKEN`, or the owner's key for his own business: `GET /api/b/<business>/admin/about`, `…/leads`, `…/bookings` (cancelled visits are left out) and `…/calendar`, and `POST …/handled` with `{leadId, handoffs, seen, undo}`. `leadId` is the `id` from the list; it opens no customer chat and is not the `id` the public endpoints give. `handoffs` lists the `name` of each entry under `needs` that was dealt with, so anything newer stays open. `seen` is the time (`at`) of the newest customer message on the screen, or `""`: if they wrote after that, nothing is cleared.
   - `POST …/days-off` with `{action: "block" | "remove", from, to}`: dates like `2026-11-13` in the business's own time zone; leave `to` out for one day. `remove` opens those days, also in the middle of a longer stretch.
   - `POST …/visit` with `{id, action: "cancel" | "undo" | "called" | "uncalled"}`: `id` is the one from `…/bookings`; `called` means the owner has told the customer, `uncalled` takes that back. Both answer with the new `…/calendar`, or a 409 and a plain sentence when somebody else was first.
-- With `ADMIN_TOKEN` only: `GET /api/admin/businesses`, `GET /api/admin/setup`, `GET /api/b/<business>/admin/stats` and `…/slots`, and `GET` or `POST …/owner-link` with `{action: "create" | "replace" | "remove"}`.
+  - `GET …/alerts` shows the state of the phone alerts and the channel. `POST …/alerts` with `{action: "test" | "confirm" | "missing"}` sends a test, or says that it arrived or didn't.
+- With `ADMIN_TOKEN` only: `GET /api/admin/businesses`, `GET /api/admin/setup`, `GET /api/b/<business>/admin/stats` and `…/slots`, and `GET` or `POST …/owner-link` with `{action: "create" | "replace" | "remove"}`. `POST …/alert-channel` takes the same three.
 
 `POST` bodies there must be JSON. Other websites can call only the public endpoints above and `/api/health`.
 
@@ -181,14 +195,13 @@ Private endpoints read `Authorization: Bearer <password or key>` and nothing els
 npm test
 ```
 
-The AI and Twilio parts are tested against fakes, so the tests need no keys or accounts.
+The AI, Twilio and alert parts are tested against fakes, so the tests need no keys or accounts.
 
 `test/corpus/` holds over a thousand things customers type and what must happen for each. `node test/helpers/phrase-report.js --all` plays them all and lists any that go wrong.
 
 ## Not built yet
 
-- **Booking into the client's own calendar or CRM** (Google Calendar, Jobber, Housecall Pro). Today LeadBot keeps its own slot list, and the owner sees bookings on his page, and in alert texts once texting is on. It can't see the owner's other appointments.
+- **Booking into the client's own calendar or CRM** (Google Calendar, Jobber, Housecall Pro). Today LeadBot keeps its own slot list, and the owner sees bookings on his page and in his alerts. It can't see the owner's other appointments.
 - **Moving a visit to another time from the owner's page.** He can cancel it, and the customer can book again.
-- **Owner alerts without Twilio.**
 - **Missed-call text-back:** text people back when the owner misses their call. This is a good upsell.
 - **A real database.** The JSON file is fine for a handful of clients.

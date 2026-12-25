@@ -47,6 +47,21 @@ export function availableSlots(business, booked = new Set(), now = new Date(), l
   return out;
 }
 
+// Minutes the business is open between two moments, days off left out. Counts no further than enough.
+export function openMinutes(business, from, to, isOff = () => false, enough = Infinity) {
+  const [first, last] = [from, to].map((date) => localParts(date, business.timezone || "UTC"));
+  let minutes = 0;
+  for (let day = first.date; day <= last.date && minutes < enough; day = addDays(day, 1)) {
+    const hours = business.hours?.[DAY_KEYS[new Date(`${day}T12:00:00Z`).getUTCDay()]];
+    if (!hours || isOff(day)) continue;
+    const [open, close] = hours.map(toMin);
+    const start = day === first.date ? Math.max(open, toMin(first.time)) : open;
+    const end = day === last.date ? Math.min(close, toMin(last.time)) : close;
+    minutes += Math.max(0, end - start);
+  }
+  return minutes;
+}
+
 export const formatDay = (ymd) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 export const formatStretch = ({ from, to }) => (from === to ? formatDay(from) : `${formatDay(from)} to ${formatDay(to)}`);
 

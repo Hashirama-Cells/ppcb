@@ -74,7 +74,7 @@ export function visitFields(body) {
   return { id, action };
 }
 
-export function linkAction(body) {
+export function actionOf(body) {
   requireObject(body);
   return text(body, "action");
 }

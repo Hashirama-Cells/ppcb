@@ -14,6 +14,7 @@
     <p id="updated" class="muted" role="status"></p>
     <p id="offline" class="banner offline" role="alert" hidden></p>
     <p id="alerts" class="banner"></p>
+    <p id="alerts-go" class="actions" hidden><button id="go-alerts" class="btn" type="button">Set up phone alerts</button></p>
     <p class="actions"><button id="go-off" class="btn secondary" type="button">Block a day off</button></p>
     <section id="needs"></section>
     <section id="visits"></section>
@@ -29,6 +30,10 @@
         <p class="actions"><button id="off-block" class="btn" type="submit">Block</button><button id="off-open" class="btn secondary" type="button" hidden>Open again</button></p>
       </form>
       <div id="off-list"></div>
+    </section>
+    <section>
+      <h2 id="phone-alerts">Phone alerts</h2>
+      <div id="alert-setup"></div>
     </section>
     <section id="requests"></section>
     <p class="actions"><button id="forget" class="btn secondary" type="button">Forget this phone</button></p>

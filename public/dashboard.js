@@ -58,6 +58,7 @@ async function start() {
   $("demo-link").href = `/demo.html?b=${encodeURIComponent(slug)}`;
   loadSetup(false);
   loadLink();
+  loadAlerts();
   load();
   timer = setInterval(load, 5000);
 }
@@ -123,6 +124,43 @@ $("link-copy").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(link); copied = true; } catch { copied = document.execCommand("copy"); }
   $("link-state").textContent = copied ? "Copied. Now send it to the owner." : "Couldn't copy by itself. Press and hold the link to copy it.";
 });
+
+// ---- alerts on the owner's phone
+
+function showAlerts({ state, confirmedAt, testedAt, failed }) {
+  const steps = "The owner does the steps on his own page, under \"Phone alerts\"";
+  $("alert-state").textContent = [
+    { off: `Not set up. Press the button and a private channel is made for this business. ${steps}.`,
+      unconfirmed: `Not on yet. ${steps}, and says there that a test alert arrived.${testedAt ? ` Last test sent ${new Date(testedAt).toLocaleString()}.` : ""}`,
+      on: `On since ${confirmedAt && new Date(confirmedAt).toLocaleString()}.` }[state],
+    failed && `The last alert (${new Date(failed.at).toLocaleString()}) could not be sent: ${failed.why}.`,
+  ].filter(Boolean).join(" ");
+  $("alert-state").classList.toggle("bad", Boolean(failed));
+  $("alert-create").hidden = state !== "off";
+  $("alert-test").hidden = $("alert-replace").hidden = $("alert-remove").hidden = state === "off";
+}
+async function loadAlerts() {
+  try { showAlerts(await get(api("alerts"))); } catch (e) { $("alert-state").textContent = `Could not load the phone alerts (${e.message}).`; }
+}
+async function changeAlerts(route, action, question) {
+  if (question && !confirm(question)) return;
+  const buttons = $("alert-box").querySelectorAll("button");
+  buttons.forEach((b) => { b.disabled = true; });
+  try {
+    const now = await call(api(route), { key: password, body: { action } });
+    showAlerts(now);
+    if (action === "test" && !now.failed) $("alert-state").textContent += " Test alert sent. Ask the owner if it rang.";
+    loadSetup(false);
+  } catch (e) {
+    if (e.status === 409) await loadAlerts(); // changed in another tab meanwhile
+    $("alert-state").textContent = `That didn't work: ${e.message}`;
+  }
+  buttons.forEach((b) => { b.disabled = false; });
+}
+$("alert-create").addEventListener("click", () => changeAlerts("alert-channel", "create"));
+$("alert-test").addEventListener("click", () => changeAlerts("alerts", "test"));
+$("alert-replace").addEventListener("click", () => changeAlerts("alert-channel", "replace", "Make a new channel? The old one gets no more alerts, and the owner has to do the steps again."));
+$("alert-remove").addEventListener("click", () => changeAlerts("alert-channel", "remove", "Turn phone alerts off? Nothing will ring on the owner's phone."));
 
 // ---- numbers, bookings, leads
 

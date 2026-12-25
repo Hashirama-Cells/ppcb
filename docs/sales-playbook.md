@@ -99,7 +99,8 @@ So most of the $297 is margin. Your real cost is your time on setup and support.
 - [ ] Connect their website form or lead ads (README "Connecting lead sources") and add the consent checkbox wording from the demo form.
 - [ ] Set the Twilio number's incoming-message webhook (README section 4).
 - [ ] Keep the dashboard password to yourself: it opens every business. Make the owner his own private link on the dashboard ("Owner link"), send it to him, and open it on his phone together. Show him Call, Handled and Undo. The page doesn't show the weekly numbers, so send him those.
-- [ ] Until texting is approved, nobody is alerted and website customers get no text. The owner has to check his page, so check the dashboard yourself too, or wait to connect their form until the number works.
+- [ ] Set up alerts on his phone while you are together (README section 2, "Alerts on the owner's phone"), up to the test that makes a sound. The setup checklist stays red until he has confirmed it.
+- [ ] Until texting is approved, website customers get no text, and the owner hears of them only through those phone alerts and his page. Alerts can be late or fail, so check the dashboard yourself too, or wait to connect their form until the number works.
 - [ ] Submit 5 test leads together, including a fake emergency and "STOP".
 - [ ] Check in after week 1 with their numbers from the dashboard: leads, booked, reply speed.
 
@@ -111,7 +112,7 @@ So most of the $297 is margin. Your real cost is your time on setup and support.
 
 ## 10. What not to do
 
-- Don't promise what isn't built: calendar or CRM sync, missed-call replies, instant alerts without texting.
+- Don't promise what isn't built: calendar or CRM sync, missed-call replies. Phone alerts work without texting, but they can be late or fail, so don't promise that every one arrives.
 - Don't promise a number of jobs. Promise speed and follow-up, which you control.
 - Don't text people who didn't ask to be contacted. That's a legal risk under the TCPA, the US texting law, and it can get your number banned.
 - Don't spend weeks improving the code before you've talked to 20 businesses.
