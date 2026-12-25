@@ -30,7 +30,7 @@ The user said "finalize everything", chose **Ready for a first client**, and wan
 - An alert about a long form quotes the emergency sentence.
 - New rows in `test/corpus/round6.json`. Then ask for a yes to push this live.
 
-- [ ] **Day 2: a private page for the roofer** (new `src/auth.js`, `public/owner.html`, `public/owner.js`)
+- [x] **Day 2: a private page for the roofer** (new `src/auth.js`, `public/owner.html`, `public/owner.js`)
 - Each business gets a random key. Only its hash is stored, in the data file. The link is `/owner.html?b=<id>#k=<key>`; the key travels in a header, never in a web address the server sees. It can be replaced.
 - `authorize()` replaces `adminDenied` in `src/server.js`: operator, that one business, or refused.
 - Phone-first page: "Needs you" on top with the reason, the customer's words, Call and **Handled**; then visits; then all requests.
@@ -94,3 +94,7 @@ The real roofer's answers, the attorney's look at the agreement, and how they wa
   - "the house after the bus / stop" across a line break does unsubscribe.
   - "2 but i will not be home" gets the times again instead of a confirm prompt.
 - New in day 1, for day 7: "people pouring in by the window" raises a false alarm.
+- Left from day 2, for day 7:
+  - Owner page tried only in Chromium, not in Safari on an iPhone.
+  - A handled request can be put back only until the next tap or reload.
+  - An opened owner link stays in that browser's history. Replace the link when a phone changes hands.

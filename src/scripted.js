@@ -23,6 +23,9 @@ const WAITING = /\b(?:waiting|nobody|no one|no answer|not (?:called|heard)|has n
 // their voicemail, and nothing else on his list stands for this customer any more.
 const NO_CALL = /\b(?:still (?:waiting|no|nothing|not|have|has|did|leaking)|never (?:got|get|received|heard|called|came|showed|had)|no (?:call|response|reply|word)|(?:have|has|did|do) not (?:\w+ )?(?:get|got|gotten|receive|received|hear|heard|call|called|come|came|show|showed)|any ?(?:one|body) there|did you (?:get|see) my|where are you|(?:when|is|are|will)(?: \w+){1,4} (?:call(?:ing)?|coming|get(?:ting)? back))\b/;
 
+// "Ok thank you he called": nothing left to do.
+const ALL_GOOD = /^(?:ok |great |perfect )*(?:thanks|thank you)(?: (?:you|all|guys|he|she|they|we|so|much|for|the|a|call|called|calling|again|back|just|got|it)){0,7}$/;
+
 export class ScriptedAgent {
   async respond(ctx, userText) {
     const { lead, business, store } = ctx;
@@ -194,6 +197,7 @@ export class ScriptedAgent {
       return this.#offer(ctx, others.slice(0, 3).sort(), say, more && ifUrgent, "No problem! Here are some other times.");
     }
     if (isThanks(t) && !isForm && !lead.offeredSlots?.length) return say("You're welcome.");
+    if (!isForm && raw.includes("?") && (!bare(t) || GREETING.test(bare(t)))) this.#wroteAgain(ctx, t, pass); // "hello?", "??"
     if (GREETING.test(bare(t)) && !isForm) return this.#offer(ctx, null, say, "Happy to help!");
     const asked = readQuestions(t, business, lead);
     // Facts and "I'll have someone get back to you" go in front of whatever comes next.
@@ -244,10 +248,11 @@ export class ScriptedAgent {
       return say(`Thanks, I've passed that on to ${business.name.replace(/\.$/, "")}. If you'd like another visit, tell me what day suits you.`);
     }
     this.#keep(ctx, visit, said);
+    const again = this.#wroteAgain(ctx, t, pass);
     // "Yes but the kitchen is a lake": still a yes to that time, asked once more.
     if (pending && !found && agreesInPart(t, waysToSay(pending)) && open.includes(pending)) return this.#askToConfirm(ctx, pending, say, [], ifUrgent);
     // Nothing above could read this one, so the number goes with it: no list of words covers every emergency.
-    return this.#offer(ctx, null, say, intro ? "" : "Thanks, I've added that to your request.", ifUrgent);
+    return this.#offer(ctx, null, say, intro ? "" : again ? `Thanks, I've passed that on to ${business.name.replace(/\.$/, "")}.` : "Thanks, I've added that to your request.", ifUrgent);
   }
 
   // R10: the sentences on file that answer them, and the owner is told about anything else they asked.
@@ -270,6 +275,14 @@ export class ScriptedAgent {
     if (visit || WAITING.test(t) || wantsPerson(t) || isComplaint(t) || isSpanish(t) || cancelsVisit(t)) return false;
     if (!ASKS_VISIT.test(t) && !/We have openings|Reply YES/.test(lastReply)) return false;
     return Boolean(chooseSlot(readQuestions(t, business, lead).rest, { offered: lead.offeredSlots, business, open: openSlots(ctx), now: ctx.now() }));
+  }
+
+  // Words nobody could read, from someone whose request was marked as handled. "Yall forgot about me" can be
+  // said in too many ways to list, so all of it goes back to the owner. It doesn't put the conversation on hold.
+  #wroteAgain({ lead }, t, pass) {
+    if (!(lead.handoffs || []).some((h) => h.handledAt && !h.note) || isThanks(t) || ALL_GOOD.test(bare(t))) return false;
+    pass("other", "wrote again after you marked this handled");
+    return true;
   }
 
   // The hand-off they are still waiting on although the owner marked it as handled.
@@ -319,6 +332,7 @@ export class ScriptedAgent {
       return say(thanks, ...unread(this.#answer(ctx, { ...asked, times: false }, pass), asked.statement), `You're booked for ${when}.`);
     }
     this.#keep(ctx, visit, said);
+    this.#wroteAgain(ctx, t, pass);
     return say(thanks, `Thanks, I've added that to the notes for your visit. If it's urgent, call ${business.phone}.`, askAddress);
   }
 

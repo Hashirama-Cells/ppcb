@@ -106,6 +106,22 @@ test("a customer who still waits after Handled is back on the list", async () =>
   }
 });
 
+test("after Handled, words the assistant can't read go back to the owner, a plain thanks doesn't", async () => {
+  for (const visit of [false, true]) {
+    for (const [said, back] of [["yall forgot about me", 1], ["missed your call", 1], ["tried the number no luck", 1], ["he said he would come and didnt", 1], ["hello?", visit ? null : 1], ["??", visit ? null : 1], ["ok thank you he called", 0], ["thanks yall", 0], ["thanks", 0]]) {
+      if (back === null) continue; // with a visit booked these get the visit's time
+      const { service, request, say, names, shown } = setup();
+      const lead = await request("please call me");
+      if (visit) await say(lead, "2");
+      service.handled({ leadId: leadName(lead.id), handoffs: names(lead.id) });
+      assert.equal(shown(lead.id).needs.length, 0);
+      await say(lead, said);
+      assert.equal(shown(lead.id).needs.length, back, `${said}${visit ? ", with a visit" : ""}`);
+      if (back && !visit) assert.match(shown(lead.id).needs[0].reason, /^wrote again after you marked this handled: "/);
+    }
+  }
+});
+
 test("after a handled emergency, water that still comes in is an emergency again", async () => {
   for (const nudge of ["it's still leaking", "it's leaking again"]) {
     const { service, request, say, names, shown } = setup();
