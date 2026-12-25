@@ -27,6 +27,7 @@
     <label id="consent" class="consent" hidden><input type="checkbox" name="smsConsent" value="true" disabled> <span>I agree to receive text messages about my request from <span class="biz-name">{{name}}</span>. Msg &amp; data rates may apply. Reply STOP to opt out.</span></label>
     <p id="web-only" class="muted" hidden><span class="biz-name">{{name}}</span> will call you. We don't send texts: the conversation is on this page only.</p>
     <p><button id="form-send" class="btn" type="submit" disabled>Send</button></p>
+    <p id="loading" class="muted">The form is still loading. If this stays here, please call {{phone}}.</p>
     </fieldset>
     <div id="form-notice" class="banner" role="alert" hidden></div>
   </form>
@@ -38,6 +39,7 @@
     <div id="notice" class="banner" role="status" hidden></div>
   </section>
   <p><button id="restart" class="btn secondary" type="button" hidden>Start over</button></p>
+  <div id="restart-ask" class="banner" role="alert" hidden></div>
 </main>
 <footer>Automated by LeadBot</footer>
 <script type="module" src="/request.js"></script>

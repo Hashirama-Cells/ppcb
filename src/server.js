@@ -135,7 +135,7 @@ const pages = new Map(fs.readdirSync(PUBLIC).map((name) => [`/${name}`, fs.readF
 // (and also when) anything else loads.
 const requestPage = pages.get("/request.html").toString();
 pages.delete("/request.html");
-const REQUEST_PAGE = /^\/(?:r(?:\/([^?#]*?)\/?)?|request\.html)(?:[?#]|$)/;
+const REQUEST_PAGE = /^\/(?:r(?:\/([^?#]*?)\/?)?|request\.html)(?:[?#]|$)/i;
 const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 function customerPage({ name, phone }) {
   const values = { name, phone, tel: normalizePhone(phone) || phone.replace(/\D/g, "") };
@@ -213,7 +213,7 @@ export function createServer({ services, defaultId, env = process.env, limits = 
   const server = http.createServer({ connectionsCheckingInterval: 5000 }, async (req, res) => {
     try {
       if (isOnline) res.setHeader("strict-transport-security", "max-age=31536000");
-      const customers = req.method === "GET" && REQUEST_PAGE.exec(req.url); // people may type or shorten this address, so nothing in it is an error
+      const customers = ["GET", "HEAD"].includes(req.method) && REQUEST_PAGE.exec(req.url); // people may type or shorten this address, so nothing in it is an error
       if (customers) {
         const service = services.get(customers[1]?.toLowerCase());
         if (!service) return sendPage(res, 404, pages.get("/unavailable.html"));

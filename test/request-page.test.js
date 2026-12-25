@@ -39,7 +39,7 @@ async function withServer(options, fn) {
     const r = await fetch(`${base}/api/b/${live.id}/leads${route}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
     return { status: r.status, ...(await r.json()) };
   };
-  try { await fn({ ...all, get, post }); } finally { server.closeAllConnections(); server.close(); }
+  try { await fn({ ...all, base, get, post }); } finally { server.closeAllConnections(); server.close(); }
 }
 
 // ---- the addresses
@@ -55,7 +55,7 @@ test("http: a live business and a demo each have their own page, and the other a
     assert.match(html, /name="robots" content="noindex/);
     assert.doesNotMatch(html, /\{\{|demo|undefined/i);
     assert.doesNotMatch(html, /<script(?![^>]*\bsrc=)|<style|\sstyle=|\son\w+=/i);
-    for (const p of ["/r/acme-roofing/", "/r/ACME-Roofing", "/r/acme-roofing?utm_source=card"]) assert.equal(await (await get(p)).text(), html, p);
+    for (const p of ["/r/acme-roofing/", "/r/ACME-Roofing", "/R/acme-roofing", "/r/acme-roofing?utm_source=card"]) assert.equal(await (await get(p)).text(), html, p);
 
     const leadsTo = async (p) => { const r = await get(p); return [r.status, r.headers.get("location")]; };
     assert.deepEqual(await leadsTo(`/r/${demo.id}`), [302, `/demo.html?b=${demo.id}`]);
@@ -65,9 +65,18 @@ test("http: a live business and a demo each have their own page, and the other a
   });
 });
 
+test("http: a link checker that asks for the head only hears that the page is there", async () => {
+  await withServer({}, async ({ base }) => {
+    const head = async (p) => { const r = await fetch(base + p, { method: "HEAD", redirect: "manual" }); return [r.status, r.headers.get("content-type"), r.headers.get("location"), await r.text()]; };
+    assert.deepEqual(await head("/r/acme-roofing"), [200, "text/html; charset=utf-8", null, ""]);
+    assert.deepEqual(await head("/r/nobody"), [404, "text/html; charset=utf-8", null, ""]);
+    assert.deepEqual((await head(`/r/${demo.id}`)).slice(0, 3), [302, null, `/demo.html?b=${demo.id}`]);
+  });
+});
+
 test("http: an address that names no business is a plain page", async () => {
   await withServer({}, async ({ get }) => {
-    for (const p of ["/r/nobody", "/r/", "/r", "/r?x", "/r/%zz", "/r/constructor", "/r/a/b", "/r/<script>", `/r/${"a".repeat(3000)}`, "/request.html"]) {
+    for (const p of ["/r/nobody", "/r/", "/r", "/r?x", "/R/", "/r/%zz", "/r/constructor", "/r/a/b", "/r/<script>", `/r/${"a".repeat(3000)}`, "/request.html"]) {
       const r = await get(p);
       assert.deepEqual([r.status, r.headers.get("content-type")], [404, "text/html; charset=utf-8"], p.slice(0, 30));
       assert.match(await r.text(), /This page isn't here/);
@@ -88,6 +97,12 @@ test("the form: what it asks, what is optional, and the trap no person meets", a
   const texting = async (options) => { let b; await withServer(options, async ({ get }) => { b = await (await get(`/api/b/${live.id}/business`)).json(); }); return b.texting; };
   assert.deepEqual([await texting({}), await texting({ smsEnabled: true })], [false, true]);
   await withServer({ smsEnabled: true }, async ({ get }) => assert.equal((await (await get(`/api/b/${demo.id}/business`)).json()).texting, false));
+});
+
+test("until the form works, the page itself says to call, and the scripts are what takes that back", () => {
+  const html = read("request.html");
+  assert.match(html, /disabled>Send<\/button><\/p>\s*<p id="loading" class="muted">The form is still loading\. If this stays here, please call \{\{phone\}\}\.<\/p>/);
+  assert.match(read("request.js"), /startChat\(business\);\s*\$\("loading"\)\.hidden = true;/, "not before Send works");
 });
 
 // ---- the buttons
@@ -273,6 +288,27 @@ test("a repeat is known after a restart, and one that could not be saved the fir
   assert.equal(new Store(broken.store.file).data.leads.length, 1);
 });
 
+test("a form that was stopped by text before its answer is still one request when it comes again", async () => {
+  let finish;
+  const agent = { respond: () => new Promise((done) => { finish = () => done("Hi, what day?"); }) };
+  const file = tmpFile();
+  const texting = { business: { ...live, smsNumber: "+15550100001" }, smsEnabled: true };
+  const { svc, sent } = setup({ ...texting, store: new Store(file), agent });
+  const form = { ...PAT, smsConsent: true, requestId: newId() };
+  const first = svc.intake(form);
+  while (!finish) await new Promise(setImmediate);
+  await svc.inboundSms({ from: "+19105550123", body: "STOP" });
+  finish();
+  const { lead, reply } = await first;
+  assert.deepEqual([reply, lead.status], [null, "opted_out"]);
+  const forms = (s) => s.store.listLeads().filter((l) => !l.phoneProven).length;
+  for (const s of [svc, setup({ ...texting, store: new Store(file) }).svc]) { // also after a restart
+    const again = await s.intake(form);
+    assert.deepEqual([again.lead.id, again.reply, again.choices, forms(s)], [lead.id, null, null, 1]);
+  }
+  assert.ok(sent.every((m) => !m.body.includes("what day")));
+});
+
 test("a repeat of a message that got no answer gets none either", async () => {
   const { svc } = setup();
   const { lead } = await svc.intake(PAT);
@@ -316,4 +352,27 @@ test("the trap never costs an emergency or somebody who writes on", async () => 
   assert.deepEqual(events.slice(before), ["lead.created", "lead.needs_human", "booking.created"], "the owner hears all of it now");
   assert.deepEqual(openHandoffs(svc.store.getLead(lead.id)).map((h) => h.kind), ["person"]);
   await assert.rejects(svc.message("nobody", "hi"), { status: 404 });
+});
+
+test("whoever fills in the trap and writes on rings the owner's phone no more often than anybody else", async () => {
+  const OWNER = "+15550100002";
+  const texting = { business: { ...live, smsNumber: "+15550100001", ownerPhone: OWNER }, smsEnabled: true };
+  const alertsFor = async (isBot, message, count) => {
+    const { svc, sent } = setup(texting);
+    const visitor = { key: "203.0.113.7", block: null };
+    let last;
+    for (let i = 0; i < count; i++) {
+      const { lead } = await svc.intake({ name: "Pat", phone: `91055501${10 + i}`, message, ...(isBot && { isBot }) }, { visitor });
+      await svc.message(lead.id, "ok", { visitor });
+      last = svc.store.getLead(lead.id);
+    }
+    await Promise.all([...svc.background]);
+    return { alerts: sent.filter((m) => m.to === OWNER).length, kinds: openHandoffs(last).map((h) => h.kind) };
+  };
+  const plain = await alertsFor(false, "please have someone call me", 15);
+  const trapped = await alertsFor(true, "please have someone call me", 15);
+  assert.ok(plain.alerts > 0 && plain.alerts < 15);
+  assert.ok(trapped.alerts <= plain.alerts, `${trapped.alerts} against ${plain.alerts}`);
+  // Nobody may text this one, so the owner has to call, however the form was filled in.
+  for (const isBot of [false, true]) assert.deepEqual(await alertsFor(isBot, "old roof", 1), { alerts: 1, kinds: ["undelivered"] });
 });

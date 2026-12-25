@@ -656,6 +656,7 @@ export class LeadService {
       const isLast = said === lead.transcript.findLast((t) => t.role === "agent");
       return { lead, reply: said.role === "agent" ? said.text : null, choices: isLast ? said.choices : null };
     }
+    if (lead?.key === key) return { lead, reply: null, choices: null };
     const job = work().finally(() => this.underway.delete(key));
     this.underway.set(key, job);
     return job;
@@ -665,7 +666,7 @@ export class LeadService {
   // visitor: who sent it, {key, block} (see limits.js). isOver: they sent too many just now. A repeat is still answered.
   async intake(fields, { visitor = null, isOver = false } = {}) {
     const key = requestKey(fields);
-    const sentBefore = key && [...this.#leads(), ...[...this.aside.values()].map((a) => a.lead)].find((l) => l.transcript[0]?.key === key);
+    const sentBefore = key && [...this.#leads(), ...[...this.aside.values()].map((a) => a.lead)].find((l) => l.key === key || l.transcript[0]?.key === key);
     return this.#once(key, sentBefore, async () => {
       if (isOver) this.#tooManyFromHere();
       if (!fields.phone && !fields.email) throw new ValidationError("phone or email is required");
@@ -699,7 +700,9 @@ export class LeadService {
     this.aside.delete(id);
     const turn = this.#begin(this.#add(lead));
     turn.before.clear();
+    if (visitor) this.senders.set(lead, visitor); // before anything is told, so that it counts against them
     for (const e of [this.#created(lead), ...events]) this.#emit(e, turn);
+    this.#checkReach(turn);
     this.#endTurn(turn);
   }
   #created(lead) { return { type: "lead.created", lead: { id: lead.id, name: lead.name, phone: lead.phone, service: lead.service } }; }
@@ -736,13 +739,18 @@ export class LeadService {
     const reply = await this.#turn(turn, formSubmissionText(lead), { ownWords: lead.message, isForm: true, visitor });
     const patch = { firstResponseMs: Date.now() - started };
     if (lead.status === "new") patch.status = "contacted";
+    if (reply === null && turn.key) patch.key = turn.key; // no answer is the answer
     this.store.updateLead(lead.id, patch);
+    this.#checkReach(turn);
+    return { lead, reply, choices: turn.choices };
+  }
 
-    // SMS is live but we may not text this person: a human has to reach out instead.
+  // SMS is live but we may not text this person: a human has to reach out instead.
+  #checkReach(turn) {
+    const { lead } = turn;
     if (this.smsEnabled && !lead.texted && !this.canText(lead) && !["booked", "needs_human", "opted_out"].includes(lead.status)) {
       this.#needsYou(turn, "undelivered", this.#whyNoText(lead));
     }
-    return { lead, reply, choices: turn.choices };
   }
 
   // A message typed on the web. A conversation held by text can't be continued, or read, from here.

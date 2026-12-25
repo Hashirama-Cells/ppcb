@@ -15,8 +15,10 @@ export function startChat(business) {
   const phone = saved("localStorage");
   const key = `leadbot-${isLive ? "request" : "demo"}-${business.id}`;
   const chat = $("chat");
+  const name = business.name.replace(/\.$/, "");
   const guard = tapGuard();
-  let state = load();
+  const onTap = (work) => () => { if (!guard.ignores("page", performance.now())) work(); };
+  let state = nothing();
   let round = 0; // goes up with Start over, so that a late answer can't land in a new conversation
   let isBusy = false;
 
@@ -46,6 +48,8 @@ export function startChat(business) {
     $(place).replaceChildren(...parts);
     $(place).hidden = !parts.length;
   }
+  // Whatever changes the page ends here. The second tap of a double tap then does nothing for a moment: it could be on a
+  // time, or on "Start over", that came under the finger just now.
   function draw() {
     const isTalking = Boolean(state.leadId);
     $("form-fields").disabled = isBusy || isTalking;
@@ -54,21 +58,21 @@ export function startChat(business) {
       $("form").hidden = isTalking;
       $("chat-card").hidden = !isTalking;
     }
-    $("restart").hidden = !isTalking && !state.sending;
+    $("restart").hidden = !isTalking && !state.sending?.failed;
+    $("restart").disabled = isBusy; // or he'd never hear whether it went through
+    if (isLive) tell("restart-ask");
     for (const id of ["text", "reply-send"]) $(id).disabled = !isTalking || isBusy || state.isStopped;
     for (const button of $("choices").children) button.disabled = isBusy;
+    guard.drawn(new Map(), new Map([["page", 0]]), performance.now());
   }
   function drawChoices() {
-    const button = (label, isMain, onclick) => el("button", { type: "button", class: `btn${isMain ? "" : " secondary"}`, onclick }, label);
-    const buttons = state.choices.map(({ label, choice }) => button(label, /\d/.test(choice), () => {
-      if (!guard.ignores("choices", performance.now())) send("/messages", { choice }, label);
-    }));
+    const button = (label, isMain, onclick) => el("button", { type: "button", class: `btn${isMain ? "" : " secondary"}`, onclick: onTap(onclick) }, label);
+    const buttons = state.choices.map(({ label, choice }) => button(label, /\d/.test(choice), () => send("/messages", { choice }, label)));
     if (buttons.length) buttons.push(button("Something else", false, () => {
       $("text").placeholder = "A day, a time or a question";
       $("text").focus();
     }));
     $("choices").replaceChildren(...buttons);
-    guard.drawn(new Map(), new Map([["choices", 0]]), performance.now()); // the second tap of a double tap books nothing
   }
 
   // ---- sending
@@ -107,8 +111,8 @@ export function startChat(business) {
     state = { ...state, sending: null, leadId: lead.id, talk: [...state.talk, { role: "lead", text: shown }, ...news], choices: choices?.options || [], isStopped: lead.stopped, note: noteFor(lead, reply) };
     keep();
     tell(place);
-    draw();
     drawChoices();
+    draw();
     if (state.note) tell("notice", state.note);
     const [answered = own] = news.map(add);
     reveal(answered);
@@ -160,30 +164,54 @@ export function startChat(business) {
     send("/messages", { text }, text);
   });
 
-  function startOver() {
+  // Another conversation, or none: one that this phone had saved, or a new start.
+  function show(next) {
     round++;
     isBusy = false;
-    state = nothing();
+    state = next;
+    chat.replaceChildren();
+    state.talk.forEach(add);
+    drawChoices();
+    draw();
+    tell("form-notice");
+    // The business may have called a visit off since.
+    const savedAt = new Date(state.at).toLocaleString("en-US", { weekday: "long", hour: "numeric", minute: "2-digit" });
+    const note = state.note || (isLive && state.leadId ? `This is your conversation as of ${savedAt}. To check on a visit, call ${business.phone}.` : "");
+    tell("notice", ...(note ? [note] : []));
+    chat.scrollTop = chat.scrollHeight;
+  }
+  function startOver() {
     phone.remove(key);
     $("form").reset();
     $("text").value = "";
-    chat.replaceChildren();
-    tell("notice");
-    tell("form-notice");
-    draw();
-    drawChoices();
+    show(nothing());
   }
-  $("restart").addEventListener("click", () => { startOver(); $("name").focus(); });
+  function askFirst() {
+    const button = (label, kind, onclick) => el("button", { type: "button", class: `btn${kind}`, onclick }, label);
+    const keepIt = button("Keep it", "", () => { tell("restart-ask"); $("restart").focus(); });
+    const clearIt = button("Yes, clear it", " secondary", onTap(() => { startOver(); $("name").focus(); }));
+    draw(); // for the guard
+    tell("restart-ask", el("p", {},
+      state.leadId ? `Clear this conversation from this phone? Your request stays with ${name}.` : "Clear this form?",
+      state.sending && ` What you sent last may have reached ${name} already. Please call ${business.phone} if you're not sure.`,
+    ), el("p", { class: "actions" }, keepIt, clearIt));
+    $("restart-ask").scrollIntoView({ block: "nearest" });
+    keepIt.focus({ preventScroll: true });
+  }
+  $("restart").addEventListener("click", onTap(() => { if (isLive) return askFirst(); startOver(); $("name").focus(); }));
+  // The same page in another tab: both show the newest conversation, and "Start over" there counts here too.
+  window.addEventListener("storage", (e) => {
+    if (isBusy || (e.key && e.key !== key)) return;
+    const next = load();
+    if (next.leadId && !next.sending) show(next);
+    else if (!next.at && state.at) startOver();
+  });
   // A page that was left open overnight.
   document.addEventListener("visibilitychange", () => { if (!document.hidden && state.at && Date.now() - state.at >= DAY_MS) startOver(); });
 
   // ---- the start
 
-  state.talk.forEach(add);
-  draw();
-  drawChoices();
-  if (state.note) tell("notice", state.note);
-  chat.scrollTop = chat.scrollHeight;
+  show(load());
   if (state.sending) {
     const { path, body, shown } = state.sending;
     if (path === "/leads") for (const [name, value] of Object.entries(body)) {

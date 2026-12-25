@@ -2,6 +2,10 @@
 import { $, call, el } from "/dom.js";
 import { startChat } from "/chat.js";
 
+// What gets the focus, or is scrolled to, stops below the call button, however large the text is.
+const bar = document.querySelector(".call-bar");
+new ResizeObserver(() => { document.documentElement.style.scrollPaddingTop = `${bar.offsetHeight + 8}px`; }).observe(bar);
+
 const id = location.pathname.split("/")[2].toLowerCase();
 
 async function start() {
@@ -11,6 +15,7 @@ async function start() {
   } catch {
     $("load-note").replaceChildren("The form couldn't load. Please call, or ", el("button", { class: "btn secondary", type: "button", onclick: () => location.reload() }, "Try again"));
     $("load-note").hidden = false;
+    $("loading").textContent = "The form couldn't load. Please call, or try again above.";
     return; // Send stays switched off
   }
   if (business.demo) return location.replace(`/demo.html?b=${id}`);
@@ -19,5 +24,6 @@ async function start() {
   $("consent").hidden = $("consent").querySelector("input").disabled = !business.texting; // a field that is switched off isn't sent
   $("web-only").hidden = business.texting;
   startChat(business);
+  $("loading").hidden = true; // only now, so that it also stays when a script didn't arrive
 }
 start();
