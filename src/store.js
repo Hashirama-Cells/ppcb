@@ -30,6 +30,9 @@ const OLD_REASONS = [
   [/^(?:none of the open times work|no open slots)/, "no_times"], [/^long conversation/, "long"], [/^model declined/, "ai_declined"],
 ];
 
+const TRIAL_BYTES = 5_000_000; // of trial requests kept for one demo
+const TRIALS_ALWAYS_KEPT = 20;
+
 export class DataFileError extends Error {}
 
 export class Store {
@@ -37,15 +40,26 @@ export class Store {
     this.file = file;
     this.defaultBusinessId = defaultBusinessId; // owner of records saved before multi-business support
     this.data = { leads: [], bookings: [], settings: {} };
+    this.saveFailed = null; // why the last save didn't work
     if (file && fs.existsSync(file)) this.data = readData(file);
   }
 
+  // Customer data: only this program's own user may read it. On the disk before the old file is replaced,
+  // so a power cut leaves one or the other.
   save() {
     if (!this.file) return;
-    fs.mkdirSync(path.dirname(this.file), { recursive: true });
     const tmp = `${this.file}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2));
-    fs.renameSync(tmp, this.file);
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
+      fs.rmSync(tmp, { force: true }); // one left behind may be open to others
+      fs.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600, flush: true });
+      fs.renameSync(tmp, this.file);
+      this.saveFailed = null;
+    } catch (err) {
+      this.saveFailed = err.code || "error";
+      try { fs.rmSync(tmp, { force: true }); } catch { /* the folder is gone too */ }
+      throw err;
+    }
   }
 
   ownerOf(record) {
@@ -71,6 +85,7 @@ export class Store {
     return {
       businessId,
       save: () => store.save(),
+      saveFailed: () => store.saveFailed,
       updateLead: (id, patch) => (this.getLeadFor(businessId, id) ? store.updateLead(id, patch) : null),
       getLead: (id) => this.getLeadFor(businessId, id),
 
@@ -82,13 +97,14 @@ export class Store {
         store.save();
       },
 
-      createLead({ name, phone, email, address, service, message, source, smsConsent, demo = false }) {
+      createLead({ name, phone, email, address, service, message, source, smsConsent, demo = false, phoneE164 = null, extra = null }) {
         const clip = (v, n) => String(v || "").trim().slice(0, n).toWellFormed();
         const lead = {
           id: crypto.randomUUID(),
           businessId,
           name: clip(name, 100),
           phone: clip(phone, 40),
+          phoneE164,
           email: clip(email, 200),
           service: clip(service, 100),
           address: clip(address, 300),
@@ -101,10 +117,28 @@ export class Store {
           firstResponseMs: null,
           transcript: [], // [{role: "lead"|"agent", text, at}]
           apiMessages: [], // raw Claude conversation, kept append-only
+          ...(extra && { extra }), // over a daily limit: "visitor", "busy" or "phone" (see leads.js)
         };
+        if (demo) this.trimTrials(lead);
         store.data.leads.push(lead);
-        store.save();
+        try { store.save(); } catch (err) {
+          store.data.leads.splice(store.data.leads.indexOf(lead), 1); // the customer is told it failed, so nobody may count on it
+          throw err;
+        }
         return lead;
+      },
+
+      // Strangers can fill a demo all day, and the paying clients share this file with it. Past a size no
+      // real use reaches, the oldest trial requests go, with their visits. Customers are never touched.
+      trimTrials(...coming) {
+        const trials = store.data.leads.filter((l) => mine(l) && l.demo === true);
+        if (trials.length < TRIALS_ALWAYS_KEPT) return;
+        const gone = new Set();
+        let left = 0;
+        for (const l of [...trials, ...coming].reverse()) if ((left += Buffer.byteLength(JSON.stringify(l))) > TRIAL_BYTES) gone.add(l.id);
+        if (!gone.size) return;
+        store.data.leads = store.data.leads.filter((l) => !gone.has(l.id));
+        store.data.bookings = store.data.bookings.filter((b) => !(b.demo === true && gone.has(b.leadId)));
       },
 
       // While a business is still a demo, everything it holds is a trial. Records saved before they

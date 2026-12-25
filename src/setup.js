@@ -4,7 +4,9 @@ import fs from "node:fs";
 import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { MODEL, detectMode } from "./agent.js";
-import { publicUrl } from "./config.js";
+import { isProduction } from "./auth.js";
+import { phoneSetting, publicUrl } from "./config.js";
+import { describeError } from "./log.js";
 import { normalizePhone, twilioConfigured } from "./sms.js";
 
 const ok = (label, detail) => ({ label, status: "ok", detail });
@@ -12,9 +14,18 @@ const warn = (label, detail) => ({ label, status: "warn", detail });
 const bad = (label, detail) => ({ label, status: "error", detail });
 const off = (label, detail) => ({ label, status: "off", detail });
 
+export const isShortPassword = (env) => String(env.ADMIN_TOKEN || "").length < 20;
+function checkPassword(env) {
+  const label = "Dashboard password";
+  if (!env.ADMIN_TOKEN) return warn(label, "Not set. Fine on your own computer, required online.");
+  if (isProduction(env) && isShortPassword(env)) return bad(label, "Too short: it opens every business, and short ones can be guessed. Set ADMIN_TOKEN to at least 20 random characters.");
+  return ok(label, "Set.");
+}
+
 async function checkAnthropic(env, makeClient) {
   const label = "AI replies";
   if (detectMode() !== "claude") return off(label, "Using scripted replies. Add ANTHROPIC_API_KEY in Render → Environment to turn on AI.");
+  if (/\s/.test((env.ANTHROPIC_API_KEY || "").trim())) return bad(label, "The Anthropic key has a space or a line break in it. Copy it again and paste only the key.");
   try {
     const client = makeClient();
     const model = await client.models.retrieve(MODEL);
@@ -25,7 +36,7 @@ async function checkAnthropic(env, makeClient) {
     if (err instanceof Anthropic.NotFoundError) return bad(label, `Model ${MODEL} isn't available on this account. Set LEADBOT_MODEL to one that is.`);
     if (err instanceof Anthropic.RateLimitError) return warn(label, "Anthropic says you're over a rate or spend limit. Check console.anthropic.com → Billing.");
     if (err instanceof Anthropic.APIConnectionError) return warn(label, "Couldn't reach Anthropic just now. Try again in a minute.");
-    return warn(label, `Unexpected answer from Anthropic: ${err.message}`);
+    return warn(label, `Unexpected answer from Anthropic: ${describeError(err)}`);
   }
 }
 
@@ -36,6 +47,7 @@ async function checkTwilio(env, doFetch) {
     const sid = env.TWILIO_ACCOUNT_SID;
     const res = await doFetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}.json`, {
       headers: { authorization: `Basic ${Buffer.from(`${sid}:${env.TWILIO_AUTH_TOKEN}`).toString("base64")}` },
+      signal: AbortSignal.timeout(10_000),
     });
     if (res.status === 401) return bad(label, "Twilio rejected the Account SID or Auth Token. Copy them again from the Twilio console.");
     if (!res.ok) return warn(label, `Twilio answered ${res.status}.`);
@@ -44,12 +56,13 @@ async function checkTwilio(env, doFetch) {
     const trial = account.type === "Trial" ? " Trial account: it can only text numbers you've verified in Twilio." : "";
     return { ...ok(label, `Connected to Twilio.${trial}`), status: trial ? "warn" : "ok" };
   } catch (err) {
-    return warn(label, `Couldn't reach Twilio: ${err.message}`);
+    return warn(label, `Couldn't reach Twilio: ${describeError(err)}`);
   }
 }
 
-function checkStorage(env, dataFile) {
+function checkStorage(env, dataFile, lastFailed) {
   const label = "Saving leads";
+  if (lastFailed) return bad(label, "The last request could not be saved. The disk may be full.");
   try {
     fs.mkdirSync(path.dirname(dataFile), { recursive: true });
     const probe = `${dataFile}.check`;
@@ -80,8 +93,8 @@ function businessLines(services, skipped, warnings) {
     const label = b.name;
     if (b.demo === true) return off(label, "Demo: labeled as a demo, never sends texts.");
     const problems = [];
-    if (!normalizePhone(b.smsNumber)) problems.push("no smsNumber (the Twilio number that texts their leads)");
-    if (!normalizePhone(b.ownerPhone)) problems.push("no ownerPhone (where booking alerts go)");
+    if (!normalizePhone(b.smsNumber)) problems.push(`no smsNumber: set ${phoneSetting("SMS_NUMBER", b.id || "")} (the Twilio number that texts their leads)`);
+    if (!normalizePhone(b.ownerPhone)) problems.push(`no ownerPhone: set ${phoneSetting("OWNER_PHONE", b.id || "")} (where booking alerts go)`);
     return problems.length ? warn(label, `Live client, but ${problems.join(" and ")}.`) : ok(label, `Live: texting from ${b.smsNumber}, alerts to ${b.ownerPhone}.`);
   })];
 }
@@ -96,8 +109,8 @@ export function createSetupChecker({ env = process.env, services, skipped = [], 
       checkedAt: new Date().toISOString(),
       checks: [
         ...defaultLine(defaults, skipped),
-        env.ADMIN_TOKEN ? ok("Dashboard password", "Set.") : warn("Dashboard password", "Not set. Fine on your own computer, required online."),
-        checkStorage(env, dataFile),
+        checkPassword(env),
+        checkStorage(env, dataFile, [...services.values()].some((s) => s.store?.saveFailed())),
         ai,
         sms,
         url ? ok("Public address", url) : off("Public address", "Not online yet (or set PUBLIC_URL)."),

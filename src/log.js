@@ -6,6 +6,12 @@ export function describeError(err) {
   return code ? `${name} (${code})` : name;
 }
 
+// A badly pasted key can end up inside the message of the error it causes.
+export function withoutKeys(message, env = process.env) {
+  const parts = [env.ANTHROPIC_API_KEY, env.ANTHROPIC_AUTH_TOKEN, env.TWILIO_AUTH_TOKEN].flatMap((key) => (key || "").split(/\s+/)).filter((part) => part.length > 7);
+  return parts.reduce((text, part) => text.replaceAll(part, "(key)"), String(message));
+}
+
 export function errorTrail(err) {
   const frames = String(err?.stack || "").split("\n").filter((line) => /^\s+at /.test(line));
   return [describeError(err), ...frames].join("\n");

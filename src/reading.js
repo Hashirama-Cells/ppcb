@@ -52,11 +52,16 @@ export function normalize(text) {
     .replace(/\bwere (?=all set\b|good now\b)/g, "we are ")
     .replace(/\b(water|ceiling|roof|leak|kitchen|house|basement)'?s (?=[a-z]+ing\b)/g, "$1 is ")
     .replace(/\bthrew (?=the\b|my\b|a\b|our\b|ceiling\b|roof\b|wall\b)/g, "through ")
+    .replace(LONG_WORD, "$& ")
     .replace(/\s+/g, " ").trim();
 }
+// "Ahhhhh" a hundred times over: no word is this long, and the patterns below get slow on one that is.
+const LONG_WORD = /[a-z0-9:'_]{60}(?=[a-z0-9:'_])/g;
 
 // The words alone, without punctuation.
 export const bare = (t) => t.replace(/[^a-z0-9:]+/g, " ").trim();
+// Anyone can type anything into the form, and this goes out as a text: only a plain first name is repeated.
+export const firstName = (lead) => /^\p{L}[\p{L}'’-]{0,19}\.?$/u.exec((lead?.name || "").trim().split(/\s+/)[0])?.[0] || "";
 export const sentences = (t) => t.replace(/\bno\. ?(?=[1-3]\b)/g, "number ").split(/[.!?;\n]+|\s[-–—]+\s/).map(bare).filter(Boolean);
 const wordCount = (s) => (s ? s.split(" ").length : 0);
 const all = (part) => new RegExp(`^(?:${part})$`);
@@ -213,7 +218,7 @@ export function isClearStop(text, { cancelIsStop = true, agentName = "" } = {}) 
 
 const ABOUT_STOPPING = [
   // Short, and about our messages in a way nothing above was sure of.
-  /^(?=(?:\S+ ?){1,9}$)(?=.*\b(?:do not|no|never|quit|enough|not interested in|if you|told you)\b(?: (?!get|got|receive|see)\w+){0,3} (?:text|texts|texting|message|messages|messaging)\b)(?!.*\b(?:call|he|she|they|him|her|them|my (?:husband|wife|son|daughter|mom|dad|landlord|tenants?))\b)/,
+  /^(?=\S+(?: \S+){0,8} ?$)(?=.*\b(?:do not|no|never|quit|enough|not interested in|if you|told you)\b(?: (?!get|got|receive|see)\w+){0,3} (?:text|texts|texting|message|messages|messaging)\b)(?!.*\b(?:call|he|she|they|him|her|them|my (?:husband|wife|son|daughter|mom|dad|landlord|tenants?))\b)/,
   // "This texting mess has got to stop", "quit it with my phone".
   /^(?=(?:\S+ ){0,11}\S+$)(?=.*\b(?:texts?|texting|messages?|messaging|phone)\b)(?=.*(?<!\bnot |\bnever |\byou )\b(?:stop|quit)\b(?! (?:by|in|over|at|on|past|leak\w*|work\w*)\b))(?!.*\b(?:leak\w*|water|rain\w*|drip\w*|he|she|they|him|her|them|other|roofers?|company|my phone quit|quit my job|(?:text|message|call|phone) me (?:when|before|if|after))\b)/,
   /\btake (?:me|us) off$/, /\bblocking you\b/, /\b(?:tired|sick) of (?:these|your|the|getting) (?:\w+ )?(?:texts|messages)\b/, /\bblowing (?:me|my phone) up\b/, /\byou(?: \w+){0,3} to (?:stop|quit) texting\b/,

@@ -60,7 +60,7 @@ function afterTurn(lead, reply) {
     api = base;
   } catch {
     $("biz").textContent = "LeadBot demo";
-    show("demo-banner", wanted ? `This demo isn't available: there is no business called "${wanted}" here. Check the link, or ask whoever sent it to you.` : "The demo couldn't load. Please try again in a minute.");
+    show("demo-banner", wanted ? `This demo isn't available${/^[a-z0-9-]{1,60}$/.test(wanted) ? `: there is no business called "${wanted}" here` : ""}. Check the link, or ask whoever sent it to you.` : "The demo couldn't load. Please try again in a minute.");
     $("intro").hidden = true;
     return; // the form stays switched off
   }

@@ -29,7 +29,13 @@ export function authorize(req, businessId, env, store, guesses = null) {
   }
   if (env.ADMIN_TOKEN) return { refused: wrong };
   // Without a password the dashboard is only open on your own computer.
-  return isProduction(env) ? { refused: notSetUp } : { role: "operator" };
+  return isProduction(env) || !fromThisComputer(req) ? { refused: notSetUp } : { role: "operator" };
+}
+// Asked for on this computer itself, under its own name, and not passed on by a proxy.
+function fromThisComputer({ socket, headers }) {
+  if (socket && !/^(?:::ffff:)?127\.|^::1$/.test(socket.remoteAddress || "")) return false;
+  if (!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(headers.host ?? "localhost")) return false;
+  return !["x-forwarded-for", "forwarded", "x-real-ip", "cf-connecting-ip"].some((name) => headers[name]);
 }
 const notSetUp = [503, "Set ADMIN_TOKEN to use the dashboard"];
 
@@ -44,11 +50,13 @@ export function ownerLink(store) {
 export function changeOwnerLink(store, action, now = new Date()) {
   if (action === "remove") {
     store.updateSettings({ ownerKey: undefined });
+    console.log(`[security] owner link removed: ${store.businessId}`);
     return ownerLink(store);
   }
   if (!["create", "replace"].includes(action)) throw new ValidationError('"action" must be "create", "replace" or "remove".');
   if (action === "create" && ownerLink(store).exists) throw new ConflictError("There is already a link. Replace it to get a new one.");
   const key = crypto.randomBytes(32).toString("base64url");
   store.updateSettings({ ownerKey: { hash: sha256(key).toString("hex"), createdAt: now.toISOString() } });
+  console.log(`[security] owner link ${action}d: ${store.businessId}`);
   return { ...ownerLink(store), key };
 }

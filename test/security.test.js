@@ -49,7 +49,12 @@ test("a customer can only book one appointment (Claude tools)", async () => {
 test("one phone number can't be used for endless leads", async () => {
   const { service } = svc({ biz: { ...business, demo: false } });
   for (let i = 0; i < 3; i++) await service.intake({ name: `N${i}`, phone: "(555) 010-4444" });
-  await assert.rejects(service.intake({ name: "N4", phone: "555-010-4444" }), TooManyRequestsError);
+  // The next one may be the person whose number it is, so it is still kept and answered. It is marked as extra.
+  const { lead, reply } = await service.intake({ name: "N4", phone: "555-010-4444" });
+  assert.deepEqual([lead.extra, service.leadList().length], ["phone", 4]);
+  assert.match(reply, /We have openings/);
+  for (let i = 5; i <= 12; i++) await service.intake({ name: `N${i}`, phone: "555-010-4444" });
+  await assert.rejects(service.intake({ name: "N13", phone: "555-010-4444" }), TooManyRequestsError);
   await service.intake({ name: "Other", phone: "5550104445" }); // a different number still works
 
   // A demo is tried over and over by the same person, and never texts anyone.

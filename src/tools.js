@@ -129,8 +129,14 @@ const closedNow = (lead, reason) => ({ messages: messageCount(lead), reason });
 
 // Runs one action against the store. Returns a string on success,
 // or {error: true, text} when the action isn't allowed.
+// ctx.visits: how many visits the person writing may still hold today (see leads.js), or nothing.
 export function runTool(name, input, ctx) {
   const { store, business, lead, now, events } = ctx;
+  const text = (v, max) => String(v ?? "").slice(0, max).toWellFormed();
+  // STOP may have come in while an answer was still being written. Only the owner may still hear of it.
+  if (lead.status === "opted_out" && name !== "get_available_slots" && input?.status !== "needs_human") {
+    return { error: true, text: "This customer asked for no more messages. Do nothing more." };
+  }
   if (name === "get_available_slots") {
     const slots = openSlots(ctx, 6);
     return slots.length ? slots.map((s) => `${s} (${formatSlot(s)})`).join("\n") : "No open slots in the next week.";
@@ -148,18 +154,25 @@ export function runTool(name, input, ctx) {
     if (!open.includes(input.slot)) {
       return { error: true, text: `Slot "${input.slot}" is not open. If it was offered before, tell the customer that time is gone. Call get_available_slots and offer times from that list.` };
     }
-    const booking = store.addBooking({ leadId: lead.id, slot: input.slot, service: input.service, notes: input.notes, at: now(), demo: business.demo === true });
+    if (ctx.visits?.spent()) {
+      flagNeedsYou(ctx, "other", `wants to come in on ${formatSlot(input.slot)}. Not booked, because several visits came from the same connection today: call to confirm`);
+      return { error: true, passedOn: true, text: "This time could not be booked here. Tell them it has been passed on, and that someone will call to confirm it." };
+    }
+    ctx.visits?.add();
+    const booking = store.addBooking({ leadId: lead.id, slot: input.slot, service: text(input.service, 100), notes: text(input.notes, 5000), at: now(), demo: business.demo === true });
     store.updateLead(lead.id, { status: "booked" });
     events.push({ type: "booking.created", booking, lead: { id: lead.id, name: lead.name, phone: lead.phone } });
     return `Booked ${formatSlot(input.slot)} for ${input.service}. Booking id ${booking.id}.`;
   }
   if (name === "update_lead_status") {
+    const reason = text(input.reason, 300);
     if (input.status === "needs_human") {
-      flagNeedsYou(ctx, "other", input.reason);
+      flagNeedsYou(ctx, "other", reason);
       return "Status set to needs_human.";
     }
-    store.updateLead(lead.id, { status: input.status, statusReason: input.reason, ...(input.status === "not_a_fit" && { closed: closedNow(lead, input.reason) }) });
-    events.push({ type: `lead.${input.status}`, lead: { id: lead.id, name: lead.name, phone: lead.phone }, reason: input.reason });
+    if (!["contacted", "qualified", "not_a_fit", "opted_out"].includes(input.status)) return { error: true, text: `Unknown status ${text(input.status, 40)}` };
+    store.updateLead(lead.id, { status: input.status, statusReason: reason, ...(input.status === "not_a_fit" && { closed: closedNow(lead, reason) }) });
+    events.push({ type: `lead.${input.status}`, lead: { id: lead.id, name: lead.name, phone: lead.phone }, reason });
     return `Status set to ${input.status}.`;
   }
   return { error: true, text: `Unknown tool ${name}` };

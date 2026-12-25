@@ -95,7 +95,7 @@ So most of the $297 is margin. Your real cost is your time on setup and support.
 ## 8. Delivering for a client (checklist)
 
 - [ ] Start Twilio A2P 10DLC registration the day they say yes; approval can take weeks.
-- [ ] Finish their business file: services, prices, area, hours, approved answers and emergency instructions. Then add `smsNumber` (their Twilio number) and `ownerPhone` (their mobile, for booking and "needs you" alerts). Set `"demo": false` only when they're ready for real customers.
+- [ ] Finish their business file: services, prices, area, hours, approved answers and emergency instructions. Set their Twilio number and their mobile (for booking and "needs you" alerts) in Render's Environment tab, never in the file (README section 4). Set `"demo": false` only when they're ready for real customers.
 - [ ] Connect their website form or lead ads (README "Connecting lead sources") and add the consent checkbox wording from the demo form.
 - [ ] Set the Twilio number's incoming-message webhook (README section 4).
 - [ ] Keep the dashboard password to yourself: it opens every business. Make the owner his own private link on the dashboard ("Owner link"), send it to him, and open it on his phone together. Show him Call, Handled and Undo. The page doesn't show the weekly numbers, so send him those.

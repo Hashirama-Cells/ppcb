@@ -8,58 +8,51 @@ import { DataFileError, Store } from "./store.js";
 import { createAgent, detectMode } from "./agent.js";
 import { LeadService } from "./leads.js";
 import { dayOffFields, handledFields, leadFields, linkAction, messageText, visitFields } from "./input.js";
-import { authorize, changeOwnerLink, ownerLink } from "./auth.js";
+import { authorize, changeOwnerLink, isProduction, ownerLink } from "./auth.js";
+import { DAY_MS, TEN_MINUTES, rateLimiter, visitorLimiter } from "./limits.js";
 import { errorTrail } from "./log.js";
 import { openSlots } from "./tools.js";
 import { normalizePhone, twilioConfigured, validateTwilioSignature } from "./sms.js";
-import { createSetupChecker } from "./setup.js";
+import { createSetupChecker, isShortPassword } from "./setup.js";
 
+export { rateLimiter };
 const PUBLIC = path.join(ROOT, "public");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png" };
 const MAX_BODY = 100_000; // bytes
+const WEBHOOK_WAIT_MS = 5000;
+const STUCK_MS = 120_000; // a connection on which nothing moves; longer than any answer takes
+const TEXTS_REMEMBERED = 1000;
 const EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
 const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
   "x-frame-options": "DENY",
+  "permissions-policy": "camera=(), microphone=(), geolocation=()",
   // One strict policy for every page: nothing but our own files, so no script or style inside the HTML.
   "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
 // What a client's own website may call from a visitor's browser. Everything else is for our pages only.
 const PUBLIC_ROUTES = /^\/api\/(?:health|b\/[a-z0-9-]+\/(?:business|leads|leads\/[\w-]+\/messages))$/;
 
-// Fixed-window limiter kept in memory: allow `limit` hits per key per window.
-export function rateLimiter({ limit, windowMs, now = Date.now }) {
-  const hits = new Map();
-  const allow = (key) => {
-    const t = now();
-    let entry = hits.get(key);
-    if (!entry || t - entry.start >= windowMs) {
-      entry = { start: t, count: 0 };
-      hits.set(key, entry);
-    }
-    entry.count++;
-    if (hits.size > 10_000) for (const [k, v] of hits) if (t - v.start >= windowMs) hits.delete(k);
-    return entry.count <= limit;
-  };
-  // Looks without counting: has this key used up its hits?
-  allow.spent = (key) => {
-    const entry = hits.get(key);
-    return Boolean(entry) && now() - entry.start < windowMs && entry.count >= limit;
-  };
-  return allow;
+// How many proxies stand in front of this server: 0 when nobody vouches for the visitor's address.
+// Render always has one, so there it is on unless it is switched off.
+export function proxiesInFront(env) {
+  const said = String(env.TRUST_PROXY ?? "").trim().toLowerCase();
+  if (!said) return env.RENDER ? 1 : 0;
+  if (["true", "yes", "on", "cloudflare"].includes(said)) return 1;
+  return /^[1-9]$/.test(said) ? Number(said) : 0;
 }
 
 function clientIp(req, env) {
   // Behind a hosting proxy (Render, Railway, Fly) the visitor's address is in a header.
-  if (env.TRUST_PROXY) {
+  const proxies = proxiesInFront(env);
+  if (proxies) {
     // Render sits behind Cloudflare, which always sets this one itself; a visitor can put anything first
     // in X-Forwarded-For. Without Cloudflare a visitor could make this one up, so it isn't read.
-    const behindCloudflare = Boolean(env.RENDER) || env.TRUST_PROXY === "cloudflare";
+    const behindCloudflare = Boolean(env.RENDER) || /^\s*cloudflare\s*$/i.test(env.TRUST_PROXY);
     const cloudflare = behindCloudflare ? String(req.headers["cf-connecting-ip"] || "").trim() : "";
     if (cloudflare) return cloudflare;
     // Each proxy adds the address it saw at the end; everything before that is whatever the visitor sent.
-    const proxies = Math.max(1, Number.parseInt(env.TRUST_PROXY, 10) || 1);
     const forwarded = String(req.headers["x-forwarded-for"] || "").split(",").map((s) => s.trim()).filter(Boolean);
     if (forwarded.length) return forwarded.at(-proxies) || forwarded[0];
   }
@@ -77,12 +70,19 @@ export function visitorKey(ip) {
   return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
 
+// The visitor, and the larger IPv6 block (its first three groups) that one connection may be given whole.
+function visitorOf(req, env) {
+  const key = visitorKey(clientIp(req, env));
+  return { key, block: key.endsWith("::/64") ? key.split(":").slice(0, 3).join(":") : null };
+}
+
 // Posts events (new lead, booking, needs human) to a webhook: Zapier, Make, n8n, Slack, etc.
 export async function webhookNotify(event) {
   console.log(`[event] ${event.type} ${event.lead?.id ?? ""}`.trim()); // no customer details in the log
   const url = process.env.NOTIFY_WEBHOOK_URL;
   if (!url) return;
-  await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(event) });
+  // Not sent on to wherever the answer points: it holds a customer's name and number.
+  await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(event), redirect: "error", signal: AbortSignal.timeout(WEBHOOK_WAIT_MS) });
 }
 
 async function readBody(req) {
@@ -124,6 +124,14 @@ function readUrl(req) {
   }
 }
 
+// The pages, kept in memory once: they change only with a new version. A name that isn't there isn't kept.
+const pages = new Map();
+function readPage(file) {
+  let page = pages.get(file);
+  if (!page && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) pages.set(file, page = fs.readFileSync(file));
+  return page;
+}
+
 function send(res, status, data) {
   res.writeHead(status, { ...SECURITY_HEADERS, "content-type": "application/json", "cache-control": "no-store" });
   res.end(JSON.stringify(data));
@@ -154,22 +162,33 @@ const publicBusiness = ({ id, name, agentName, phone, services, serviceArea, dem
 export function createServer({ services, defaultId, env = process.env, limits = {}, setup = null }) {
   const pending = new Set(); // background work (incoming texts), so tests and shutdown can wait for it
   // Per visitor: new leads and chat messages. Stops one person from running up your AI bill.
-  const leadLimit = rateLimiter({ limit: limits.leadsPerIp ?? 5, windowMs: 10 * 60 * 1000 });
+  // Per visitor, against floods. What one of them may use of a business's day is in leads.js.
   // A roofer trying his demo sends the form again and again, so demos get their own, larger allowance.
-  const demoLeadLimit = rateLimiter({ limit: limits.demoLeadsPerIp ?? 20, windowMs: 10 * 60 * 1000 });
-  const demoMessageLimit = rateLimiter({ limit: limits.demoMessagesPerIp ?? 200, windowMs: 10 * 60 * 1000 });
-  const messageLimit = rateLimiter({ limit: limits.messagesPerIp ?? 40, windowMs: 10 * 60 * 1000 });
-  const wrongKeys = rateLimiter({ limit: limits.wrongKeysPerIp ?? 10, windowMs: 10 * 60 * 1000 });
+  const perTenMinutes = (limit) => visitorLimiter({ limit, windowMs: TEN_MINUTES });
+  const perDay = (limit) => visitorLimiter({ limit, windowMs: DAY_MS });
+  const live = {
+    leads: perTenMinutes(limits.leadsPerIp ?? 5),
+    messages: perTenMinutes(limits.messagesPerIp ?? 40), messagesToday: perDay(limits.messagesPerIpPerDay ?? 300),
+  };
+  const demo = {
+    leads: perTenMinutes(limits.demoLeadsPerIp ?? 20),
+    messages: perTenMinutes(limits.demoMessagesPerIp ?? 200), messagesToday: perDay(limits.demoMessagesPerIpPerDay ?? 1000),
+  };
+  const wrongKeys = rateLimiter({ limit: limits.wrongKeysPerIp ?? 10, windowMs: TEN_MINUTES });
+  const textsSeen = new Set();
   const who = (req, service = null) => {
-    const visitor = visitorKey(clientIp(req, env));
-    return authorize(req, service?.business.id ?? null, env, service?.store, { spent: () => wrongKeys.spent(visitor), add: () => wrongKeys(visitor) });
+    const { key } = visitorOf(req, env);
+    const add = () => { wrongKeys(key); if (wrongKeys.spent(key)) console.warn("[security] a visitor used up the wrong password tries"); };
+    return authorize(req, service?.business.id ?? null, env, service?.store, { spent: () => wrongKeys.spent(key), add });
   };
   const refuse = (res, [status, error]) => send(res, status, { error });
-  const tooMany = (res) => send(res, 429, { error: "Too many requests. Please wait a few minutes or call us." });
+  const tooMany = (res, { business }) => send(res, 429, { error: `Too many requests from this connection. Please wait a while, or call ${business.phone}.` });
+  const isOnline = Boolean(env.RENDER) || /^https:/i.test(publicUrl(env));
 
   // Nothing a visitor sends may escape this try: an error outside it would stop the whole server.
   const server = http.createServer({ connectionsCheckingInterval: 5000 }, async (req, res) => {
     try {
+      if (isOnline) res.setHeader("strict-transport-security", "max-age=31536000");
       const url = readUrl(req);
       const p = url.pathname;
       const open = PUBLIC_ROUTES.test(p);
@@ -180,7 +199,8 @@ export function createServer({ services, defaultId, env = process.env, limits = 
       }
 
       if (req.method === "GET" && p === "/api/health") {
-        return send(res, 200, { ok: true, mode: detectMode(), businesses: services.size, defaultBusiness: defaultId, sms: twilioConfigured(env), commit: (env.RENDER_GIT_COMMIT || "").slice(0, 7) || null });
+        const saving = [...services.values()].every((s) => !s.store.saveFailed());
+        return send(res, 200, { ok: true, saving, mode: detectMode(), businesses: services.size, defaultBusiness: defaultId, sms: twilioConfigured(env), commit: (env.RENDER_GIT_COMMIT || "").slice(0, 7) || null });
       }
 
       if (req.method === "POST" && p === "/api/sms/inbound") return await handleInboundSms(req, res, url);
@@ -205,16 +225,18 @@ export function createServer({ services, defaultId, env = process.env, limits = 
         const rest = b[2];
         if (req.method === "GET" && rest === "/business") return send(res, 200, publicBusiness(service.business));
         if (req.method === "POST" && rest === "/leads") {
-          const allow = service.business.demo === true ? demoLeadLimit : leadLimit;
-          if (!allow(visitorKey(clientIp(req, env)))) return tooMany(res);
-          const { lead, reply } = await service.intake(leadFields(await readJson(req)));
+          const visitor = visitorOf(req, env);
+          const { leads } = service.business.demo === true ? demo : live;
+          if (!leads(visitor)) return tooMany(res, service);
+          const { lead, reply } = await service.intake(leadFields(await readJson(req)), { visitor });
           return send(res, 201, { lead: publicLead(lead), reply });
         }
         const m = rest.match(/^\/leads\/([\w-]+)\/messages$/);
         if (req.method === "POST" && m) {
-          const allow = service.business.demo === true ? demoMessageLimit : messageLimit;
-          if (!allow(visitorKey(clientIp(req, env)))) return tooMany(res);
-          const { lead, reply } = await service.message(m[1], messageText(await readJson(req)));
+          const visitor = visitorOf(req, env);
+          const { messages, messagesToday } = service.business.demo === true ? demo : live;
+          if (!messages(visitor) || !messagesToday(visitor, service.business.id)) return tooMany(res, service);
+          const { lead, reply } = await service.message(m[1], messageText(await readJson(req)), { visitor });
           return send(res, 200, { lead: publicLead(lead), reply });
         }
         if (rest.startsWith("/admin/")) {
@@ -229,9 +251,10 @@ export function createServer({ services, defaultId, env = process.env, limits = 
 
       if (req.method === "GET" && !p.startsWith("/api/")) {
         const file = path.normalize(path.join(PUBLIC, p === "/" ? "index.html" : p));
-        if (file.startsWith(PUBLIC + path.sep) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+        const page = file.startsWith(PUBLIC + path.sep) && readPage(file);
+        if (page) {
           res.writeHead(200, { ...SECURITY_HEADERS, "content-type": TYPES[path.extname(file)] || "application/octet-stream" });
-          return fs.createReadStream(file).on("error", () => res.destroy()).pipe(res);
+          return res.end(page);
         }
       }
       send(res, 404, { error: "not found" });
@@ -260,6 +283,12 @@ export function createServer({ services, defaultId, env = process.env, limits = 
 
     res.writeHead(200, { "content-type": "text/xml" });
     res.end(EMPTY_TWIML);
+    // The same text delivered twice is answered once.
+    if (params.MessageSid) {
+      if (textsSeen.has(params.MessageSid)) return;
+      textsSeen.add(params.MessageSid);
+      if (textsSeen.size > TEXTS_REMEMBERED) textsSeen.delete(textsSeen.values().next().value);
+    }
 
     const job = service.inboundSms({ from: params.From, body: params.Body })
       .catch((err) => console.error("inbound sms failed:", errorTrail(err)))
@@ -269,18 +298,34 @@ export function createServer({ services, defaultId, env = process.env, limits = 
 
   server.requestTimeout = 15_000; // slow or unfinished requests don't hold a connection open
   server.headersTimeout = 10_000;
-  server.drain = () => Promise.all([...pending]);
+  server.setTimeout(STUCK_MS); // nor does a visitor who asks and never reads the answer
+  server.drain = async () => {
+    await Promise.all([...pending]);
+    await Promise.all([...services.values()].flatMap((s) => [...s.background]));
+  };
   return server;
 }
 
 export function buildServices({ businesses, store, agent, notify = webhookNotify, sms, smsEnabled, now }) {
   const services = new Map();
   for (const business of businesses.values()) {
-    if (business.demo === true) store.forBusiness(business.id).markTrials();
+    if (business.demo === true) {
+      store.forBusiness(business.id).markTrials();
+      store.forBusiness(business.id).trimTrials();
+    }
     store.forBusiness(business.id).markHandoffs();
     services.set(business.id, new LeadService({ store: store.forBusiness(business.id), business, agent, notify, sms, smsEnabled, now }));
   }
   return services;
+}
+
+function settingsToCheck(env) {
+  const said = String(env.TRUST_PROXY ?? "").trim();
+  return [
+    !env.ADMIN_TOKEN && (isProduction(env) ? "ADMIN_TOKEN is not set, so the dashboard stays closed." : "ADMIN_TOKEN is not set, so the dashboard opens on this computer only."),
+    env.ADMIN_TOKEN && isShortPassword(env) && "ADMIN_TOKEN is short enough to guess. Use at least 20 random characters.",
+    said && !proxiesInFront(env) && !/^(?:false|0|no|off)$/i.test(said) && "TRUST_PROXY makes no sense, so it is off. Use true, cloudflare or a number.",
+  ].filter(Boolean);
 }
 
 function start() {
@@ -295,6 +340,7 @@ function start() {
   createServer({ services, defaultId, setup }).listen(port, () => {
     console.log(`LeadBot on http://localhost:${port}  (agent: ${detectMode()}, SMS: ${twilioConfigured() ? "on" : "off"})`);
     for (const b of businesses.values()) console.log(`  ${b.name}: /demo.html?b=${b.id}`);
+    for (const problem of settingsToCheck(process.env)) console.error(`  CHECK ${problem}`);
     for (const { file, problem } of businesses.warnings) console.error(`  CHECK ${file}: ${problem}`);
     for (const { file, problems } of businesses.skipped) console.error(`  SKIPPED ${file}: ${problems.join(" ")}`);
   });

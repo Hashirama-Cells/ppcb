@@ -46,9 +46,9 @@ This creates `config/businesses/peak-roofing.json` and prints the demo link (`/d
 2. Fill in `"answers"` with sentences the owner approves, such as `"financing": "We offer financing."`. Leave one as `""` and the assistant passes that question on to the owner. **The assistant only states facts from this file.**
 3. Restart LeadBot. Once it's online, commit and push the file, and Render redeploys automatically.
 
-New businesses start with `"demo": true`. Their demo page says clearly that it's a demo not run by them, and it never sends real texts. When they become a paying client (their trial leads and visits then stop counting), change it to `"demo": false` and also fill in:
-- `"smsNumber"`: the Twilio number that texts their leads (see section 4).
-- `"ownerPhone"`: the owner's mobile. They get a text for every booking and every lead that needs them. Without texting set up there are no alerts: the owner has to check his page.
+New businesses start with `"demo": true`. Their demo page says clearly that it's a demo not run by them, and it never sends real texts. When they become a paying client (their trial leads and visits then stop counting), change it to `"demo": false` and set their two phone numbers **on the server, not in the file** (in Render: the Environment tab). A file in this project can be read by anyone who can see the project, and stays in its history. For `peak-roofing` the settings are:
+- `SMS_NUMBER_PEAK_ROOFING`: the Twilio number that texts their leads (see section 4).
+- `OWNER_PHONE_PEAK_ROOFING`: the owner's mobile. They get a text for every booking and every lead that needs them. Without texting set up there are no alerts: the owner has to check his page.
 
 **Give the owner his page.** On the dashboard, pick the business and press **Create a link** under "Owner link". Copy it right away, because it is shown only once, and send it to the owner. It opens a page made for a phone: who needs him, with a Call button and **Handled**; upcoming visits with the address, a map and **Cancel visit**; his **days off**; and every request with its conversation. The link opens that one business and nothing else, and his phone remembers it. If he loses his phone or the link gets around, press **Replace the link**: the old one stops working at once. "Forget this phone" signs the phone out, but the link may still be in its messages and browser history, so replace the link whenever the phone changes hands. A wrong or old link never makes his phone forget the one that works.
 
@@ -67,7 +67,7 @@ You need this to send prospects a demo link, and for real clients.
    - `ANTHROPIC_API_KEY`: for real AI replies.
    - `TWILIO_*`: for real texts.
 4. Click **Apply**. A few minutes later you get a web address like `https://leadbot-xxxx.onrender.com`.
-5. Open your service's **Environment** tab and copy the `ADMIN_TOKEN` that Render generated. Your dashboard is `https://leadbot-xxxx.onrender.com/dashboard.html`, and that token is its password. The page forgets it when you close the tab. An old bookmark with `?token=` in it still opens the page, which then takes the password out of the address; make a new bookmark without it. If you ever used such a bookmark, change `ADMIN_TOKEN` once: the old one is still in the browser's history.
+5. Open your service's **Environment** tab and copy the `ADMIN_TOKEN` that Render generated. Your dashboard is `https://leadbot-xxxx.onrender.com/dashboard.html`, and that token is its password. The page forgets it when you close the tab. An old bookmark with `?token=` in it fills the password in, and you press the button; make a new bookmark without it. If you ever used such a bookmark, change `ADMIN_TOKEN` once: the old one is still in the browser's history.
 6. Look at the **Setup checklist** at the top of the dashboard. It tests your live settings (password, saving, AI key, Twilio) and says in plain words what to fix. Click **Check again** after changing anything.
 
 **Cost:** the blueprint uses Render's Starter plan (about $7/month) because saving leads needs a disk. The free plan works for demos, but it forgets leads whenever it restarts and is slow to wake up.
@@ -81,7 +81,7 @@ There's also a `Dockerfile` if you'd rather host it elsewhere (Railway, Fly.io, 
 2. **Register for A2P 10DLC** in the Twilio console (Messaging → Regulatory compliance). US carriers block business texts from unregistered numbers.
    - Approval can take days to a few weeks, and there are small registration fees. Start this as soon as a client says yes.
 3. In Render, under **Environment**, set `TWILIO_ACCOUNT_SID` and `TWILIO_AUTH_TOKEN`. Both are on the Twilio console home page.
-4. In the client's business file, set `"smsNumber"` to the Twilio number and `"ownerPhone"` to the owner's mobile. Push the change.
+4. There too, set the client's `SMS_NUMBER_…` to the Twilio number and `OWNER_PHONE_…` to the owner's mobile ([section 2](#2-add-a-business-or-make-a-prospects-demo) shows the names). Never put them in the business file.
 5. In Twilio, open the number's settings. Under **Messaging → A message comes in**, choose **Webhook**, enter `https://YOUR-APP.onrender.com/api/sms/inbound`, method **HTTP POST**. Save.
 6. Test it by texting the number from your own phone. You should get a reply within a few seconds.
 
@@ -100,22 +100,27 @@ How LeadBot behaves once SMS is on:
 
 | Risk | Protection |
 |---|---|
-| Someone floods the form to run up your AI bill | 5 new leads and 40 messages per visitor per 10 minutes (one IPv6 household counts as one visitor); 100 new leads per business per day (answers to your own texts, stops and emergencies always get through); 30 messages per customer, then the owner takes over. Demos allow more (20 leads, 200 messages, 500 leads a day), because one person tries them many times |
-| Someone enters a stranger's number to harass them | Anyone can tick the consent box for someone else, so forms cause at most one text per number per day, and messages typed on the web are never texted. A number that texted STOP gets nothing more until that phone writes again. The greeting repeats a name only if it is a plain name, never a link. At most 3 leads per phone number per day (demos don't count) |
-| "SMS pumping" fraud with expensive foreign numbers | Only US/Canada (+1) numbers are texted unless you set `SMS_ALLOWED_COUNTRY_CODES` |
-| Fake incoming texts | Every incoming text must carry Twilio's signature; none are accepted until `TWILIO_AUTH_TOKEN` is set |
-| Strangers reading your leads | The dashboard needs `ADMIN_TOKEN`, and online it refuses to open without one. The password and the owners' keys are never read from a web address, and a visitor gets 10 wrong tries per 10 minutes |
+| Someone floods the form | 5 new leads per visitor per 10 minutes and 40 messages (300 a day); 30 messages per customer, then the owner takes over. One IPv6 household counts as one visitor, and a larger block of addresses as three. A refused visitor is given the phone number. Demos allow more, because one person tries them many times |
+| A flood uses up the day for real customers | Each web address has a share of the day (10 leads). What comes in over that, over 100 leads a day, or over 3 with one phone number is still kept and answered, but without AI and without a text to that number, and doesn't count against anybody else |
+| Someone books up the calendar | One web visitor can take 3 times a day. Further ones go to the owner to confirm |
+| Someone runs up your AI bill | 1000 AI replies per business per day (300 for a demo), 100 per visitor. After that the assistant without AI answers |
+| Someone floods the owner's phone | At most 20 alert texts an hour and 60 a day, 3 an hour about one customer, and then one that says there is more on his page. A customer's first emergency always goes out. Alerts hold a plain first name and no links |
+| Someone enters a stranger's number to harass them | Anyone can tick the consent box for someone else, so forms cause at most one text per number per day, and messages typed on the web are never texted. A number that texted STOP gets nothing more until that phone writes again. The greeting repeats a name only if it is a plain name, never a link. When requests with one number don't agree on the name or address, neither is used, and the assistant asks |
+| "SMS pumping" fraud with expensive foreign numbers | Only US and Canadian numbers are texted, not other +1 countries or 900 lines, unless you set `SMS_ALLOWED_COUNTRY_CODES` |
+| Fake incoming texts | Every incoming text must carry Twilio's signature, and one that arrives twice is answered once; none are accepted until `TWILIO_AUTH_TOKEN` is set |
+| Strangers reading your leads | The dashboard needs `ADMIN_TOKEN`; without one it opens only on the computer LeadBot runs on. The password and the owners' keys are never read from a web address, and a visitor gets 10 wrong tries per 10 minutes |
 | One client reading another's leads | Each owner link holds a random key for that one business. LeadBot keeps only a fingerprint (hash) of the key, so a copy of the data file opens nothing |
 | A customer types code into the form | The dashboard and the owner's page add customer text as plain text, and every page tells the browser to run nothing but LeadBot's own files |
 | Someone types a customer's number to read that customer's texts | Texts are kept in a conversation of their own, which no web page can open. The dashboard shows which form it continues |
-| A customer tells the AI to "ignore your rules" | The AI can only offer and book real slots (one per customer) or flag the lead; it's told to ignore instructions in customer messages |
+| A customer tells the AI to "ignore your rules" | The AI can only offer and book real slots (one per customer) or flag the lead; it's told to ignore instructions in customer messages, and a web address it makes up is never sent |
+| A demo fills the disk | Each demo keeps its newest trial requests, up to 5 MB. Requests of a live business are never removed |
 | Reading files off the server | Only files in `public/` are served |
 | Customer details in the server log | The log holds event names and lead ids only |
 | Odd or malformed requests | They get a 400; the lead and message routes accept a fixed list of text fields and drop the rest |
 
 A customer who already holds a visit and sends another request (same phone number) can't book a second one. Every message goes to the owner as "Needs you". The form gets its normal answer, and later messages are answered "Thanks, I've passed that on", without mentioning the visit, because anyone can type someone else's number.
 
-You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay": 300 }`.
+You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay": 300 }`; the names are at the top of `src/leads.js`. If a lead service such as Zapier sends all of a client's leads, they come from a few web addresses, so raise `leadsPerVisitorPerDay` for that client. The counts per visitor, for alerts and for AI start again when LeadBot restarts.
 
 **Your part:**
 
@@ -123,7 +128,7 @@ You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay":
 2. **Set spending limits:**
    - Anthropic: console → Billing → set a monthly limit (start at $20).
    - Twilio: set usage alerts, and under Messaging → Geo permissions, allow only the US and Canada.
-3. **Never paste keys or tokens into code, chats, emails or GitHub.** They belong only in Render's Environment tab. If one leaks, make a new one at the provider and delete the old one.
+3. **Never paste keys or tokens into code, chats, emails or GitHub.** They belong only in Render's Environment tab. If one leaks, make a new one at the provider and delete the old one. If it was the dashboard password, also replace every owner link on the dashboard: links keep working when the password changes.
 4. **Keep the dashboard password to yourself.** It opens every business. Send each client the owner link of their own business instead, and only to the owner: whoever has the link can read that business's requests.
 5. **Customer data is personal information.** Don't copy it anywhere else, and delete a client's leads if they leave.
 
@@ -137,9 +142,10 @@ You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay":
 | `ADMIN_TOKEN` | Password for the dashboard, typed on the page. **Always set this when online.** |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | Turn on real texting. |
 | `PUBLIC_URL` | Your public address, e.g. `https://leads.example.com`. Optional on Render. |
-| `SMS_ALLOWED_COUNTRY_CODES` | Country codes LeadBot may text, comma-separated (default `1`, US/Canada). |
-| `TRUST_PROXY` | Set to `true` behind a hosting proxy so rate limits see real visitor addresses (already set in `render.yaml`). It reads the last address in `X-Forwarded-For`, the only one a visitor can't make up; behind two or more proxies, set their number instead, such as `2`. If you put Cloudflare in front of another host, use `cloudflare`. |
-| `NOTIFY_WEBHOOK_URL` | Every event (new lead, booking, needs a person, opted out) is POSTed here as JSON. Use it for Zapier, Make, n8n or Slack. |
+| `SMS_ALLOWED_COUNTRY_CODES` | Country codes LeadBot may text, comma-separated (default `1`, US/Canada). List another +1 area by itself, such as `1,1876`. |
+| `OWNER_PHONE_<BUSINESS>`, `SMS_NUMBER_<BUSINESS>` | A client's phone numbers, named after its file in capitals with `_` for `-`: `OWNER_PHONE_PEAK_ROOFING`. |
+| `TRUST_PROXY` | Set to `true` behind a hosting proxy so rate limits see real visitor addresses (on Render it is on by itself). `false` switches it off. It reads the last address in `X-Forwarded-For`, the only one a visitor can't make up; behind two or more proxies, set their number instead, such as `2`. If you put Cloudflare in front of another host, use `cloudflare`. |
+| `NOTIFY_WEBHOOK_URL` | Every event (new lead, booking, needs a person, opted out) is POSTed here as JSON. Use it for Zapier, Make, n8n or Slack. Use the final `https` address: LeadBot doesn't follow redirects. |
 | `DEFAULT_BUSINESS` | Which business `/demo.html` shows with no `?b=`. Defaults to the first alphabetically. If its file is broken, the setup checklist says so and its older records are kept for it. |
 | `PORT` | Web port (default 3000). |
 | `DATA_FILE` | Where leads, bookings, days off and the fingerprints of owner links are saved (default `data/db.json`). If this file is damaged, LeadBot won't start, and it leaves the file as it is. |

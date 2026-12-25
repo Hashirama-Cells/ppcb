@@ -111,6 +111,18 @@ function guessNiche({ name, services }) {
   return /clean/i.test(about) ? "cleaning" : "plumbing";
 }
 
+// Phone numbers of a client don't belong in a file that is pushed to GitHub. They come from the host's settings:
+// OWNER_PHONE_SAMPLE_ROOFING and SMS_NUMBER_SAMPLE_ROOFING for the business "sample-roofing".
+export const phoneSetting = (what, id) => `${what}_${id.toUpperCase().replaceAll("-", "_")}`;
+function phonesFromSettings(business, env) {
+  const ownerPhone = env[phoneSetting("OWNER_PHONE", business.id)]?.trim();
+  const smsNumber = env[phoneSetting("SMS_NUMBER", business.id)]?.trim();
+  const problem = !ownerPhone && business.ownerPhone
+    ? `The owner's private number is in this file. Take it out and set ${phoneSetting("OWNER_PHONE", business.id)} on the server instead, or anyone who can see the project can read it.` : null;
+  Object.assign(business, ownerPhone && { ownerPhone }, smsNumber && { smsNumber });
+  return problem;
+}
+
 const FILE_NAME = /^[a-z0-9-]+\.json$/;
 
 // Reads one file. Returns {business} or {problems}; never throws.
@@ -139,7 +151,7 @@ function readBusinessFile(file) {
 // A bad file is skipped so it can't take the others down. The returned Map lists what was
 // skipped as businesses.skipped: [{file, problems}], and files that run but need a look as
 // businesses.warnings: [{file, problem}].
-export function loadBusinesses({ dir = businessesDir(), file = process.env.BUSINESS_CONFIG } = {}) {
+export function loadBusinesses({ dir = businessesDir(), file = process.env.BUSINESS_CONFIG, env = process.env } = {}) {
   if (!file && !fs.existsSync(dir)) throw new ConfigError(`The business folder ${dir} does not exist. Check BUSINESSES_DIR.`);
   const files = file
     ? [file]
@@ -150,6 +162,8 @@ export function loadBusinesses({ dir = businessesDir(), file = process.env.BUSIN
   for (const f of files) {
     const { business, problems, warning } = readBusinessFile(f);
     if (warning && business) businesses.warnings.push({ file: path.basename(f), problem: warning });
+    const exposed = business && phonesFromSettings(business, env);
+    if (exposed) businesses.warnings.push({ file: path.basename(f), problem: exposed });
     if (business) businesses.set(business.id, business);
     else businesses.skipped.push({ file: path.basename(f), problems });
   }

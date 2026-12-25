@@ -7,12 +7,15 @@ import Anthropic from "@anthropic-ai/sdk";
 import { comingDaysOff, runTool, flagNeedsYou } from "./tools.js";
 import { formatStretch } from "./scheduling.js";
 import { ScriptedAgent } from "./scripted.js";
-import { describeError } from "./log.js";
+import { describeError, withoutKeys } from "./log.js";
 
 export { ScriptedAgent };
 
 export const MODEL = process.env.LEADBOT_MODEL || "claude-opus-5-5";
 const MAX_TOOL_ROUNDS = 6;
+const REPLY_CHARS = 1000;
+// A customer's words can steer the model, and its answer goes out as a text from the business.
+const HAS_LINK = /https?:|www\.|\b[a-z0-9-]+\.(?:[a-z]{2,}\/|(?:com|net|org|info|biz|io|co|us|ly|me|app|xyz|top|shop|site|online|link|click|example)\b)/gi;
 
 export function detectMode() {
   if (process.env.LEADBOT_MODE) return process.env.LEADBOT_MODE;
@@ -102,7 +105,7 @@ Write the first text message to this customer now.`;
 
 export class ClaudeAgent {
   constructor({ client } = {}) {
-    this.client = client || new Anthropic();
+    this.client = client || new Anthropic({ timeout: 30_000, maxRetries: 1 }); // a customer is waiting; the backup answers
   }
 
   // userText: the next "user" turn (form submission or the lead's text).
@@ -149,7 +152,9 @@ export class ClaudeAgent {
     }
 
     store.updateLead(lead.id, { apiMessages: messages });
-    return reply || `Thanks for reaching out! A team member will follow up shortly, or call ${business.phone}.`;
+    const known = JSON.stringify(business).toLowerCase();
+    if ((reply.match(HAS_LINK) || []).some((link) => !known.includes(link.toLowerCase()))) reply = "";
+    return reply.slice(0, REPLY_CHARS).toWellFormed() || `Thanks for reaching out! A team member will follow up shortly, or call ${business.phone}.`;
   }
 }
 
@@ -163,6 +168,7 @@ export class FallbackAgent {
 
   async respond(ctx, userText) {
     const { lead, store } = ctx;
+    if (ctx.aiSpent?.()) return this.backup.respond(ctx, userText); // enough for today (see leads.js)
     const saved = lead.apiMessages.length;
     try {
       const reply = await this.primary.respond(ctx, userText);
@@ -171,8 +177,8 @@ export class FallbackAgent {
       return reply;
     } catch (err) {
       console.error(`[agent] AI reply failed for lead ${lead.id}, sending scripted reply instead: ${describeError(err)}`);
-      lead.apiMessages.length = saved; // keep the Claude history valid for next time
-      store.updateLead(lead.id, { apiMessages: lead.apiMessages, aiError: err.message });
+      lead.apiMessages.length = Math.min(saved, lead.apiMessages.length); // keep the Claude history valid for next time
+      store.updateLead(lead.id, { apiMessages: lead.apiMessages, aiError: withoutKeys(err.message) });
       return this.backup.respond(ctx, userText);
     }
   }

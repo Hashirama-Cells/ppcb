@@ -262,12 +262,14 @@ test("a full day never drops an answer to our text, a stop or an emergency", asy
   const { svc, text, form, kinds } = setup({ ...live, limits: { leadsPerDay: 1 } });
   await form();
   await text("need a quote", "+15550104001");
-  await assert.rejects(text("need a quote", "+15550104002"), /lot of requests/);
+  const over = await text("need a quote", "+15550104002"); // an ordinary one isn't dropped either
+  assert.equal(over.lead.extra, "busy");
+  assert.match(over.reply, /We have openings/);
   assert.equal((await text("stop texting me")).lead.status, "opted_out");
   assert.equal((await text("STOP", "+15550104003")).lead.status, "opted_out");
   assert.match((await text("water is pouring in", "+15550104004")).reply, /That sounds urgent/);
   assert.equal(kinds("emergency").length, 1);
-  assert.equal(svc.store.listLeads().filter((l) => l.phoneE164 === "+15550104002").length, 0);
+  assert.equal(svc.store.listLeads().filter((l) => l.phoneE164 === "+15550104002").length, 1);
 });
 
 test("after STOP by text, calling off the visit booked on the web reaches the owner", async () => {

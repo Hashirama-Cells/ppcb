@@ -5,13 +5,14 @@ const PASSWORD = "leadbot-password";
 const store = saved("sessionStorage"); // forgotten when the tab is closed
 const params = new URLSearchParams(location.search);
 let slug = params.get("b");
-let password = params.get("token") || store.get(PASSWORD) || "";
+let password = store.get(PASSWORD) || "";
 let timer = null;
 let link = ""; // the new owner link, while it is on screen
 
-// Old bookmarks hold the password: take it out of the address bar.
+// Old bookmarks hold the password: take it out of the address bar. Anyone can send a link, so it is only
+// filled in for you to press the button, and never takes the place of the one that works.
 if (params.has("token")) {
-  if (password) store.set(PASSWORD, password);
+  $("password").value = params.get("token");
   params.delete("token");
   history.replaceState(null, "", `${location.pathname}${String(params) && `?${params}`}`);
 }

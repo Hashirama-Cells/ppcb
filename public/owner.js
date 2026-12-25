@@ -289,6 +289,7 @@ function needCard(lead) {
     reasons.map((r) => [el("p", {}, el("strong", {}, r.plain)), r.quoted && quote(r.quoted.text)]),
     isNew && [el("p", { class: "muted" }, "Their last message:"), quote(last)],
     lead.status === "opted_out" && el("p", {}, "They asked for no more messages."),
+    lead.manyFromSender && el("p", { class: "muted" }, "Many requests came from the same connection that day, so this one may not be real."),
     el("p", { class: "actions" },
       callOr(lead),
       el("button", { class: "btn secondary", type: "button", disabled: isSending, "data-focus": `handled-${lead.id}`, onclick: () => markHandled(lead) }, isSending ? "Saving…" : "Handled")),
@@ -300,7 +301,7 @@ const waitingSince = (lead) => lead.needs.map((n) => n.at).sort()[0];
 
 function drawNeeds(leads) {
   const list = leads.filter((l) => l.needs.length)
-    .sort((a, b) => isUrgent(b) - isUrgent(a) || waitingSince(a).localeCompare(waitingSince(b)));
+    .sort((a, b) => Boolean(a.manyFromSender) - Boolean(b.manyFromSender) || isUrgent(b) - isUrgent(a) || waitingSince(a).localeCompare(waitingSince(b)));
   $("needs").replaceChildren(
     el("h2", {}, list.length ? `Needs you (${list.length})` : "Needs you"),
     ...each(list, needCard),

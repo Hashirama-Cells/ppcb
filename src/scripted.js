@@ -8,7 +8,7 @@ import { STILL_WAITING, comingDaysOff, countsHere, dayOffCheck, runTool, flagNee
 import { besidesPick, hasMore, isSalesPitch, readQuestions } from "./answers.js";
 import { chooseSlot, copiedFromMenu, goneNote, isOnlyTime, wantsEarlier, wantsOtherTimes } from "./timing.js";
 import {
-  normalize, bare, tapback, isYes, isNo, isThanks, isUnclearStop, isContactPreference, isCorrection, isWrongNumber, asksWho, asksIfBot, isClearNo,
+  normalize, bare, firstName, tapback, isYes, isNo, isThanks, isUnclearStop, isContactPreference, isCorrection, isWrongNumber, asksWho, asksIfBot, isClearNo,
   agreesTo, questionsTime, refusedPick, urgency, urgentAdvice, urgentWords, isComplaint, wantsPerson, isSpanish, sentences, readPick, mentionsPick, isQuestion, isFlexible, replacesAddress, sameAddress, saysMore, wantsChange, cancelsVisit, findAddress,
 } from "./reading.js";
 
@@ -445,6 +445,7 @@ export class ScriptedAgent {
     const { lead, store } = ctx;
     const notes = [lead.message, lead.address && `Address: ${lead.address}`].filter(Boolean).join(" | ");
     const out = runTool("book_appointment", { slot, service: lead.service || "Service visit", notes }, ctx);
+    if (out.passedOn) return say(`Thanks! I've passed ${formatSlot(slot)} on to ${ctx.business.name.replace(/\.$/, "")}, and someone will call you to confirm it. If it's urgent, call ${ctx.business.phone}.`);
     if (typeof out !== "string") return this.#offer(ctx, null, say, this.#gone(ctx, slot));
     if (!lead.address) return say(`You're booked for ${formatSlot(slot)}! What's the street address for the visit?`);
     const booking = upcomingBookingFor(ctx, { leadId: lead.id });
@@ -453,8 +454,6 @@ export class ScriptedAgent {
   }
 }
 
-// Anyone can type anything into the form, and this goes out as a text: only a plain name is repeated.
-const firstName = (lead) => /^\p{L}[\p{L}'’-]{0,19}\.?$/u.exec((lead.name || "").trim().split(/\s+/)[0])?.[0] || "";
 const serviceAsked = ({ lead, business }) => business.services.find((s) => s.name.toLowerCase() === (lead.service || "").toLowerCase())?.name.toLowerCase() || "";
 // The words that can stand for a time in "yes, tuesday at 10".
 function waysToSay(slot) {
