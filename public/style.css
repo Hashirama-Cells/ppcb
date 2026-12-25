@@ -62,7 +62,14 @@ details.card summary { cursor:pointer; }
 }
 .btn:disabled { opacity:.6; cursor:default; }
 #login { max-width:420px; margin-top:24px; }
-#link-box, #page-box { margin-bottom:16px; }
+#link-box, #page-box, #backup-box, #erase-box { margin-bottom:16px; }
+.checks a { overflow-wrap:anywhere; }
+.stack .btn { padding:8px 12px; min-height:44px; }
+dialog { width:calc(100% - 24px); max-width:520px; max-height:calc(100dvh - 24px); color:var(--ink); overflow-wrap:anywhere; }
+dialog::backdrop { background:rgba(0,0,0,.6); }
+dialog ul { margin:6px 0; padding-left:20px; }
+dialog .btn { min-height:44px; }
+#erase-type { font-weight:400; }
 /* The owner's page, made for a phone. */
 .owner { max-width:640px; padding-bottom:110px; } /* room for the message bar */
 .owner h1 { font-size:24px; margin:20px 0 4px; }
@@ -79,7 +86,7 @@ details.card summary { cursor:pointer; }
 #forget { margin-top:24px; }
 .owner input { min-height:44px; min-width:0; -webkit-appearance:none; appearance:none; }
 @media (prefers-color-scheme: dark) { .owner input { color-scheme:dark; } }
-.owner .btn.danger { background:#b42318; color:#fff; }
+.btn.danger { background:#b42318; color:#fff; }
 .owner .ask { margin-top:12px; padding-top:4px; border-top:1px solid var(--line); scroll-margin-bottom:90px; } /* clear of the message bar */
 .owner .apart { margin-top:20px; padding-top:12px; border-top:1px solid var(--line); }
 .owner .warn { padding:8px 12px; border-left:4px solid #b42318; background:var(--bg); }

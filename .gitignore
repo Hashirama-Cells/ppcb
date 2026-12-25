@@ -9,3 +9,5 @@ data/
 *.zip
 db.json*
 *backup*
+!src/backup.js
+!test/backup.test.js

@@ -35,7 +35,7 @@ Track everything in a simple spreadsheet: business, owner name, contact, date co
 
 ## 3. Make their personal demo first
 
-Before you contact a business, spend 10 minutes making a demo with **their** name and services:
+Before you contact a business, spend 10 minutes making a demo with **their** name and services. From a phone, ask your coding assistant for it. On a computer:
 
 ```bash
 npm run new-client -- --name "Peak Roofing" --niche roofing --phone "(555) 010-3300" --city Boulder --timezone America/Denver
@@ -53,7 +53,7 @@ If they don't sign up, delete their file after a few weeks.
 >
 > Hi [Name], I filled out the request form on [business] Tuesday at 2pm, as a test, and heard back around 8pm. Most people who fill out a form call the next company on Google if they don't hear back within a few minutes.
 >
-> I set up an automated assistant that answers every new request within seconds, handles the common questions and books the appointment, 24/7. I made a version for [business] you can try as a customer, it takes a minute: [their personal demo link]
+> I set up an automated assistant that answers every new request within seconds, handles the common questions and books the appointment, also at night. I made a version for [business] you can try as a customer, it takes a minute: [their personal demo link]
 >
 > Worth a 10-minute call this week?
 > [Your name], [phone]
@@ -70,10 +70,10 @@ If they don't sign up, delete their file after a few weeks.
 2. Ask: "Roughly what's one job worth to you?"
 3. Have them open their personal demo **on their own phone** and play the customer.
 4. Do the maths together: "If this saves you one extra job a month, that's $[job value] for $297."
-5. Say plainly what happens next: the demo answers on the page. For their customers it answers by text message, and that starts once the phone carriers approve their number, which can take a few weeks. You start that the day they sign.
+5. Say plainly what they get: a page like this one for their customers, with a link for their website or Google profile, alerts on their phone through a free app, and a page of their own with requests, visits and days off. Their customers get no text messages at first. Texting can come later, once the phone carriers approve a number, which can take a few weeks.
 6. Offer the guarantee and ask: "Want me to start the setup this week?"
 
-If they ask, be straight about it: it's an automated assistant and says so. It keeps its own list of visits and doesn't connect to their calendar yet. It only states facts they've approved.
+If they ask, be straight about it: it's an automated assistant and says so. It keeps its own list of visits, doesn't connect to their calendar and knows no holidays: they block days off themselves. Alerts can be late or fail. It only states facts they've approved.
 
 ## 6. Pricing
 
@@ -88,20 +88,21 @@ These prices are common in the automation-agency guides, not proven numbers. Adj
 
 - AI replies: nothing, unless you turn them on. The built-in assistant uses no AI. With an API key, expect a few cents to tens of cents per lead; check your real usage on the provider's console after the first week.
 - Hosting: about $5–$20 a month for a small server that can run many clients.
-- SMS through Twilio: about 1¢ per text, plus a number (~$1–2/month) and 10DLC registration fees. You can pass these on or build them into the monthly price.
+- SMS through Twilio, only for clients with texting: about 1¢ per text, plus a number (~$1–2/month) and 10DLC registration fees. You can pass these on or build them into the monthly price.
 
 So most of the $297 is margin. Your real cost is your time on setup and support.
 
 ## 8. Delivering for a client (checklist)
 
-- [ ] Start Twilio A2P 10DLC registration the day they say yes; approval can take weeks.
-- [ ] Finish their business file: services, prices, area, hours, approved answers and emergency instructions. Set their Twilio number and their mobile (for booking and "needs you" alerts) in Render's Environment tab, never in the file (README section 4). Set `"demo": false` only when they're ready for real customers.
-- [ ] Connect their website form or lead ads (README "Connecting lead sources") and add the consent checkbox wording from the demo form.
-- [ ] Set the Twilio number's incoming-message webhook (README section 4).
-- [ ] Keep the dashboard password to yourself: it opens every business. Make the owner his own private link on the dashboard ("Owner link"), send it to him, and open it on his phone together. Show him Call, Handled and Undo. The page doesn't show the weekly numbers, so send him those.
-- [ ] Set up alerts on his phone while you are together (README section 2, "Alerts on the owner's phone"), up to the test that makes a sound. The setup checklist stays red until he has confirmed it.
-- [ ] Until texting is approved, website customers get no text, and the owner hears of them only through those phone alerts and his page. Alerts can be late or fail, so check the dashboard yourself too, or wait to connect their form until the number works.
-- [ ] Submit 5 test leads together, including a fake emergency and "STOP".
+The whole way, tap by tap, is in [`go-live.md`](go-live.md). In short:
+
+- [ ] Agreement signed and setup fee paid.
+- [ ] His answers from [`onboarding-questions.md`](onboarding-questions.md) are in his business file, and he approved the sentences.
+- [ ] Together with him: his own link, alerts on his phone up to the test that makes a sound, a test request with an emergency in it, Handled, days off.
+- [ ] The setup checklist has nothing red, and you downloaded a first backup.
+- [ ] The link to his customer page is on his website or Google profile. Without texting, don't connect his old form instead: customers who use it wouldn't see the answers.
+- [ ] Keep the dashboard password to yourself: it opens every business. His page doesn't show the weekly numbers, so send him those.
+- [ ] Only if he wants texting: start the Twilio registration (README section 4). Approval can take weeks.
 - [ ] Check in after week 1 with their numbers from the dashboard: leads, booked, reply speed.
 
 ## 9. Upsells for later
@@ -112,7 +113,7 @@ So most of the $297 is margin. Your real cost is your time on setup and support.
 
 ## 10. What not to do
 
-- Don't promise what isn't built: calendar or CRM sync, missed-call replies. Phone alerts work without texting, but they can be late or fail, so don't promise that every one arrives.
+- Don't promise what isn't built: calendar or CRM sync, holidays that are blocked by themselves, missed-call replies. Don't promise texting before the number is approved, that every alert arrives, or that LeadBot is never down.
 - Don't promise a number of jobs. Promise speed and follow-up, which you control.
 - Don't text people who didn't ask to be contacted. That's a legal risk under the TCPA, the US texting law, and it can get your number banned.
 - Don't spend weeks improving the code before you've talked to 20 businesses.

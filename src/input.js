@@ -96,3 +96,18 @@ export function actionOf(body) {
   requireObject(body);
   return text(body, "action");
 }
+
+// Deleting: {action: "show"} says what would go, {action: "delete", name, check} does it. what: "leadId" or "business".
+export function deleteFields(body, what) {
+  requireObject(body);
+  const fields = Object.fromEntries([what, "action", "name", "check"].map((key) => [key, text(body, key)]));
+  if (!fields[what]) throw new ValidationError(`"${what}" is missing.`);
+  if (!["show", "delete"].includes(fields.action)) throw new ValidationError('"action" must be "show" or "delete".');
+  return fields;
+}
+
+// Which business a backup is of; without one it is everything.
+export function backupFields(body) {
+  requireObject(body);
+  return { business: text(body, "business") || null };
+}

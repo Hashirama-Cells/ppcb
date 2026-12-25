@@ -7,6 +7,8 @@ const params = new URLSearchParams(location.search);
 let slug = params.get("b");
 let password = store.get(PASSWORD) || "";
 let timer = null;
+let businessName = "";
+let drawn = ""; // the lists on the screen; drawn again only when something changed, so that a tap never misses its button
 let limit = 100; // requests asked for, and as many that wait for the owner
 
 // Old bookmarks hold the password: take it out of the address bar. Anyone can send a link, so it is only
@@ -53,10 +55,12 @@ async function start() {
   $("picker").replaceChildren(...list.map((b) => el("option", { value: b.id }, b.name)));
   $("picker").value = slug;
   $("picker-row").hidden = list.length < 2;
-  $("title").textContent = `${list.find((b) => b.id === slug)?.name || slug} dashboard`;
+  businessName = list.find((b) => b.id === slug)?.name || slug;
+  $("title").textContent = `${businessName} dashboard`;
   loadSetup(false);
   loadLink();
   loadAlerts();
+  loadData();
   load();
   timer = setInterval(load, 5000);
 }
@@ -67,7 +71,8 @@ $("picker").addEventListener("change", () => { params.set("b", $("picker").value
 const ICON = { ok: "✓", warn: "!", error: "✗", off: "–" };
 const checkRow = (c) => el("li", { class: `check ${c.status}` },
   el("span", { class: "icon", "aria-hidden": "true" }, ICON[c.status]),
-  el("span", {}, el("strong", {}, c.label), el("br"), el("span", { class: "muted" }, c.detail)));
+  el("span", {}, el("strong", {}, c.label), el("br"), el("span", { class: "muted" }, c.detail),
+    c.page && [el("br"), el("a", { href: c.page }, location.origin + c.page)]));
 
 async function loadSetup(refresh) {
   try {
@@ -113,6 +118,7 @@ async function changeLink(action, question) {
     $("link-state").textContent = `That didn't work: ${e.message}`;
   }
   buttons.forEach((b) => { b.disabled = false; });
+  if (isDone) loadSetup(false);
   // A lost phone, or one that changed hands, still gets the alerts.
   if (isDone && action === "replace" && hasChannel) await changeAlerts("alert-channel", "replace", "The new link is made. Did the owner lose his phone, or does somebody else have it now? Then press OK for a new alert channel too: the old phone gets no more alerts, and the owner does the steps again.");
 }
@@ -180,6 +186,105 @@ $("alert-test").addEventListener("click", () => changeAlerts("alerts", "test"));
 $("alert-replace").addEventListener("click", () => changeAlerts("alert-channel", "replace", "Make a new channel? The old one gets no more alerts, and the owner has to do the steps again."));
 $("alert-remove").addEventListener("click", () => changeAlerts("alert-channel", "remove", "Turn phone alerts off? Nothing will ring on the owner's phone."));
 
+// ---- a copy of what is saved
+
+async function download(business, note) {
+  const buttons = document.querySelectorAll("#backup-box button, #ended button, #erase-backup");
+  buttons.forEach((b) => { b.disabled = true; });
+  $(note).textContent = "Making the file…";
+  try {
+    const file = await call("/api/admin/backup", { key: password, body: { business: business || undefined }, wait: 120_000, asFile: true });
+    const name = `leadbot-${business || "backup"}-${new Date().toLocaleDateString("en-CA")}.json`;
+    const link = el("a", { href: URL.createObjectURL(file), download: name });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    if (!business) { loadSetup(false); await loadData(); }
+    const last = note === "backup-state" && !business ? `${$(note).textContent} ` : "";
+    $(note).textContent = `${last}Sent to your phone as "${name}". Check that it is in Downloads.`;
+  } catch (e) { $(note).textContent = `That didn't work, so there is no new file: ${e.message}`; }
+  buttons.forEach((b) => { b.disabled = false; });
+}
+$("backup-all").addEventListener("click", () => download(null, "backup-state"));
+$("backup-one").addEventListener("click", () => download(slug, "backup-state"));
+
+const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+async function loadData() {
+  try {
+    const { lastBackup, ended } = await get("/api/admin/data");
+    $("backup-state").textContent = lastBackup ? `Last backup of everything: ${new Date(lastBackup).toLocaleString()}.` : "There is no backup of everything yet.";
+    $("ended").hidden = !ended.length;
+    $("ended-list").replaceChildren(...ended.map(({ id, requests, visits }) => el("div", {},
+      el("p", {}, el("strong", {}, id), `: ${count(requests, "request")}, ${count(visits, "visit")}`),
+      el("p", { class: "actions" },
+        el("button", { type: "button", class: "btn secondary", onclick: () => download(id, "backup-state") }, "Download its data"),
+        el("button", { type: "button", class: "btn secondary", onclick: () => askErase(ofBusiness(id, id)) }, "Delete all its data")))));
+  } catch (e) { $("backup-state").textContent = `Could not look for the last backup (${e.message}).`; }
+}
+
+// ---- deleting for good: first what will go, then the name typed, then it is gone
+
+let erasing = null; // {title, path, what, backup, check}
+const ofBusiness = (id, name) => ({ title: `Delete all data of ${name}`, path: "/api/admin/delete-business", what: { business: id }, backup: id });
+const ofCustomer = ({ id, name }) => ({ title: `Delete ${name || "this customer"}`, path: api("delete-customer"), what: { leadId: id }, backup: null });
+
+function whatGoes({ requests, visits, coming, blocked, hasPhone, hasLink, hasAlerts }) {
+  const isCustomer = hasPhone !== undefined;
+  const others = [hasLink && "its owner link", hasAlerts && "its alert channel"].filter(Boolean);
+  const shown = requests.slice(0, 10).map((r) => el("li", {}, [r.name || "No name", r.service, new Date(r.createdAt).toLocaleDateString()].filter(Boolean).join(", ")));
+  return [
+    el("p", {}, `This goes: ${count(requests.length, "request")} with the whole conversation, and ${count(visits, "visit")}.${isCustomer ? "" : ` Also its days off${others.map((o) => `, ${o}`).join("")}.`}`),
+    el("ul", {}, shown, requests.length > 10 && el("li", {}, `and ${requests.length - 10} more`)),
+    isCustomer && el("p", {}, hasPhone ? "These are all the requests with this phone number." : "This request has no full phone number, so only this one goes. Look for others of the same person yourself."),
+    coming.length > 0 && el("p", {}, el("strong", {}, `Still coming up: ${coming.join("; ")}. `), "Nobody tells the customer that the visit is gone. Its time can be booked again."),
+    blocked > 0 && el("p", {}, `${isCustomer ? "This phone" : count(blocked, "phone")} asked for no more texts. Only the number is kept, so that it stays blocked.`),
+  ].filter(Boolean);
+}
+async function askErase(target) {
+  erasing = target;
+  $("erase-title").textContent = target.title;
+  $("erase-what").replaceChildren(el("p", { class: "muted" }, "Loading…"));
+  $("erase-form").hidden = true;
+  $("erase-name").value = $("erase-note").textContent = "";
+  $("erase-close").textContent = "Keep it";
+  if (!$("erase").open) $("erase").showModal();
+  try {
+    const seen = await call(target.path, { key: password, body: { ...target.what, action: "show" } });
+    if (erasing !== target) return;
+    target.check = seen.check;
+    $("erase-what").replaceChildren(...whatGoes(seen));
+    $("erase-type").textContent = seen.type;
+    $("erase-form").hidden = false;
+  } catch (e) {
+    if (erasing !== target) return;
+    $("erase-what").replaceChildren();
+    $("erase-note").textContent = `That didn't work: ${e.message}`;
+  }
+}
+$("erase-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const target = erasing;
+  const { path, what, check } = target;
+  $("erase-go").disabled = true;
+  $("erase-note").textContent = "Deleting…";
+  try {
+    await call(path, { key: password, body: { ...what, action: "delete", name: $("erase-name").value, check } });
+    $("erase-form").hidden = true;
+    $("erase-what").replaceChildren();
+    $("erase-note").textContent = "Deleted.";
+    $("erase-close").textContent = "Close";
+    for (const refresh of [load, loadData, loadLink, loadAlerts]) refresh();
+    loadSetup(false);
+  } catch (err) {
+    if (err.status === 409) await askErase(target); // shows what there is now
+    $("erase-note").textContent = err.status === 0 ? "No answer came back. Close this and look whether it is gone." : err.status === 500 ? "It could not be saved, so nothing was deleted. The disk may be full." : err.message;
+  }
+  $("erase-go").disabled = false;
+});
+$("erase-close").addEventListener("click", () => $("erase").close());
+$("erase").addEventListener("close", () => { erasing = null; });
+$("erase-backup").addEventListener("click", () => download(erasing.backup, "erase-note"));
+$("erase-business").addEventListener("click", () => askErase(ofBusiness(slug, businessName)));
+
 // ---- numbers, bookings, leads
 
 const cell = (label, ...children) => el("td", { "data-label": label }, ...children);
@@ -190,11 +295,16 @@ async function load() {
     const [stats, about, leads, bookings] = await Promise.all([get(api("stats")), get(api("about")), get(api(`leads?limit=${limit}`)), get(api("bookings"))]);
     $("load-note").hidden = true;
     showCustomerPage(about.demo);
+    $("erase-live").hidden = about.demo;
+    $("erase-demo").hidden = !about.demo;
     $("s-leads").textContent = stats.leads;
     $("s-booked").textContent = stats.booked;
     $("s-needs").textContent = stats.needsHuman;
     $("s-rate").textContent = `${Math.round(stats.bookingRate * 100)}%`;
     $("s-speed").textContent = stats.avgFirstResponseMs == null ? "–" : `${(stats.avgFirstResponseMs / 1000).toFixed(1)}s`;
+    const now = JSON.stringify([about, leads, bookings]);
+    if (now === drawn) return;
+    drawn = now;
     const small = (text) => el("span", { class: "muted" }, text);
     $("bookings").replaceChildren(...bookings.map((b) => el("tr", {},
       cell("When", b.slot), cell("Service", b.service),
@@ -204,10 +314,11 @@ async function load() {
     $("leads").replaceChildren(...leads.map((l) => el("tr", {},
       cell("Received", new Date(l.createdAt).toLocaleString()), cell("Name", l.name), cell("Phone", l.phone), cell("Service", l.service),
       cell("Status", l.statusWords.flatMap((w) => [pill(w), " "]), l.continuedByText && [el("br"), small("Continues by text")], l.waitingFor.flatMap((w) => [el("br"), small(w)])),
-      cell("Last message", l.transcript.at(-1)?.text))));
+      cell("Last message", l.transcript.at(-1)?.text),
+      el("td", {}, el("button", { type: "button", class: "btn secondary", onclick: () => askErase(ofCustomer(l)) }, "Delete this customer")))));
     const more = about.all.requests - leads.length;
-    if (more > 0) $("leads").append(emptyRow(6, `${more} more requests. `, el("button", { type: "button", onclick: () => { limit += 100; load(); } }, "Load more")));
-    if (!leads.length) $("leads").append(emptyRow(6, "No leads yet.", about.demo && [" Try the ", el("a", { href: $("demo-link").href }, "demo"), "."]));
+    if (more > 0) $("leads").append(emptyRow(7, `${more} more requests. `, el("button", { type: "button", onclick: () => { limit += 100; load(); } }, "Load more")));
+    if (!leads.length) $("leads").append(emptyRow(7, "No leads yet.", about.demo && [" Try the ", el("a", { href: $("demo-link").href }, "demo"), "."]));
   } catch (e) {
     if (e.status === 401) { password = ""; store.remove(PASSWORD); return askPassword("The password has changed. Type the new one."); }
     $("load-note").textContent = `Could not load the newest numbers (${e.message}). Trying again.`;

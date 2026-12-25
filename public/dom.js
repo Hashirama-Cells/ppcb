@@ -37,8 +37,8 @@ export const saved = (storage) => ({
   remove: (name) => { try { window[storage].removeItem(name); } catch { /* nothing was saved */ } },
 });
 
-// Answers the JSON, or throws an error whose status is the HTTP status (0: no connection).
-export async function call(path, { key, body, wait = 15_000 } = {}) {
+// Answers the JSON (or the file itself, with asFile), or throws an error whose status is the HTTP status (0: no connection).
+export async function call(path, { key, body, wait = 15_000, asFile = false } = {}) {
   let r;
   try {
     r = await fetch(path, {
@@ -49,7 +49,7 @@ export async function call(path, { key, body, wait = 15_000 } = {}) {
       signal: AbortSignal.timeout?.(wait),
     });
   } catch { throw Object.assign(new Error("no connection"), { status: 0 }); }
-  const data = await r.json().catch(() => null);
+  const data = await (asFile && r.ok ? r.blob() : r.json()).catch(() => null);
   if (!r.ok || data === null) throw Object.assign(new Error(data?.error || `error ${r.status}`), { status: r.ok ? 502 : r.status });
   return data;
 }

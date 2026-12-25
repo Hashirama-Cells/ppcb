@@ -41,6 +41,9 @@ export const countsHere = (business, record) => business.demo === true || !recor
 // Leads saved before hand-offs were kept have only the status to go by.
 export const needsYou = (lead) => (lead.handoffs ? openHandoffs(lead).length > 0 : lead.status === "needs_human");
 
+// All that is left of a deleted customer whose phone said STOP (see backup.js). Not a request, until that phone writes again.
+export const isOnlyBlock = (lead) => lead.onlyBlock === true && !lead.transcript.length;
+
 // The words the dashboard shows for a lead. More than one can be true.
 export function statusWords(lead, hasVisit) {
   const words = [

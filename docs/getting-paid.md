@@ -37,8 +37,8 @@ Change the prices to whatever you decide. For your first client or two, a lower 
 
 1. **Send the agreement** (`docs/service-agreement.md`). Fill in the blanks, and have them sign and date it. A printed copy is fine, as is a free e-signature tool, or a reply email saying "I agree".
 2. **Send the setup link** and ask them to pay it before you start. That's normal and protects you.
-3. **Set them up**, and tell Claude, who'll help: change their demo to a live business, connect texting, and connect their website form.
-4. **When it's live, send the monthly link.** Stripe charges them every month after that until they cancel.
+3. **Set them up**, step by step with [`go-live.md`](go-live.md). Your coding assistant makes the changes to files.
+4. **When it's live, send the monthly link.** Live means that the link to their customer page is on their website or Google profile. Stripe charges them every month after that until they cancel.
 
 ## 4. Running it
 
@@ -46,7 +46,7 @@ Change the prices to whatever you decide. For your first client or two, a lower 
 - **Fees:** Stripe keeps about 3% of each card payment, roughly $9 of a $297 payment. Check stripe.com/pricing for the current rate.
 - **Cancellations:** customers can cancel a subscription from the receipt email, or you can cancel it in Stripe → Customers.
 - **Refunds:** if you promised the 30-day guarantee and it didn't book a job, refund the first month in Stripe → Payments → the payment → Refund. Keeping that promise is what makes the guarantee work as a selling point.
-- **Failed payments:** Stripe retries automatically and emails the customer. If a client stops paying, set their business back to `"demo": true` (or remove it) after a reminder.
+- **Failed payments:** Stripe retries automatically and emails the customer. If a client stops paying, switch them off after a reminder ([`go-live.md`](go-live.md#switching-a-client-off)).
 
 ## 5. What you keep (rough estimate per client)
 
@@ -55,7 +55,7 @@ Change the prices to whatever you decide. For your first client or two, a lower 
 | Client pays | $297 |
 | Stripe fee (~3%) | −$9 |
 | AI replies (depends on lead volume) | −$5 to −$20 |
-| Twilio number + texts + registration | −$5 to −$20 |
+| Twilio number + texts + registration (nothing without texting) | −$5 to −$20 |
 | Your share of hosting (Render ~$7 total) | −$1 to −$7 |
 | **You keep, before tax** | **about $240–$275** |
 

@@ -34,6 +34,7 @@ const TRIAL_BYTES = 500_000; // of trial requests kept for one demo
 const LONG_TRIAL = 10_000; // bytes; longer than somebody trying it out gets
 
 const MOST_REST_MS = 1000;
+export const EVERYTHING = "everything"; // what a whole backup says it is of (see backup.js)
 
 export class DataFileError extends Error {}
 
@@ -96,6 +97,26 @@ export class Store {
       try { fs.rmSync(tmp, { force: true }); } catch { /* the folder is gone too */ }
       throw err;
     }
+  }
+
+  // When the last whole backup was made. A restored one says it about itself.
+  lastBackup() {
+    const { madeAt, of } = this.data.backup || {};
+    return of === EVERYTHING && Date.parse(madeAt) ? madeAt : null;
+  }
+  backedUp(at) {
+    this.data.backup = { madeAt: at.toISOString(), of: EVERYTHING };
+    try { this.save(); } catch { /* with a full disk the copy matters most; the checklist shows it */ }
+  }
+
+  // Deletes for good (see backup.js), and puts blocks in their place. On the disk at once. If that fails, nothing was changed.
+  erase({ leads, bookings, settingsOf = null, blocks = [] }) {
+    const before = { ...this.data };
+    const without = (list, gone) => { const set = new Set(gone); return list.filter((r) => !set.has(r)); };
+    this.data.leads = [...without(this.data.leads, leads), ...blocks];
+    this.data.bookings = without(this.data.bookings, bookings);
+    this.data.settings = Object.fromEntries(Object.entries(this.data.settings).filter(([id]) => id !== settingsOf));
+    try { if (this.file) this.#write(); } catch (err) { Object.assign(this.data, before); throw err; }
   }
 
   ownerOf(record) {

@@ -11,15 +11,17 @@
 ## 1. What the Provider does
 
 The Provider sets up and runs LeadBot, an automated assistant, for the Client. LeadBot:
-- answers new enquiries from the Client's website form, lead ads or business text number, by text message
+- answers new enquiries on a web page made for the Client's customers
+- once texting is on, also answers enquiries from the Client's website form, lead ads or business text number, by text message
 - answers basic questions using information the Client has approved
 - passes on to the Client any question it has no approved answer for
 - offers open appointment times, from the hours the Client gives, and books them
-- alerts the Client by text when a job is booked, or when a customer needs a person (for example an emergency, a complaint, or a request to speak to someone)
+- alerts the Client's phone when a new request comes in, a job is booked, or a customer needs a person (for example an emergency, a complaint, or a request to speak to someone). Alerts come through a free app from another company, and by text too once texting is on. They can be late or fail
+- gives the Client a private page with the requests and visits, where the Client can block days off and cancel visits
 
-Text messages and text alerts start once the phone carriers approve the Client's text number, which can take several weeks. LeadBot "goes live" on the day it first answers the Client's real customers.
+Until texting is on, LeadBot works on the web page only and nobody gets a text message. Text messages and text alerts start, if the Client wants them, once the phone carriers approve the Client's text number, which can take several weeks. LeadBot "goes live" on the day it first answers the Client's real customers.
 
-LeadBot keeps its own list of appointments. It does not read or write the Client's calendar or other software. A change or cancellation a customer asks for is passed to the Client to arrange.
+LeadBot keeps its own list of appointments. It does not read or write the Client's calendar or other software, and it does not know public holidays. A change or cancellation a customer asks for is passed to the Client to arrange.
 
 The Provider sends the Client a summary of leads and bookings [every week / every month], and at any time on request.
 
@@ -29,9 +31,12 @@ The Client agrees to:
 - give accurate information about services, prices, hours and service area, and tell the Provider when it changes
 - keep the text-message consent wording the Provider supplies on any form that sends leads to LeadBot
 - only send LeadBot leads from people who asked to be contacted
-- tell the Provider about times that should not be offered
+- block days off, holidays included, on the private page, and tell the Provider about other times that should not be offered
+- call the customer after cancelling a visit on that page: LeadBot does not tell them by itself
+- look at the private page regularly, because alerts can be late or fail
+- keep the link to the private page private, and tell the Provider at once if it gets around or a phone is lost
 - follow up promptly on leads LeadBot passes to the Client, above all emergencies: LeadBot gives the customer the Client's phone number but does not send help
-- complete any phone carrier registration needed for business texting (the Provider will help)
+- complete any phone carrier registration needed for business texting, if the Client wants texting (the Provider will help)
 
 ## 3. Fees
 
@@ -49,14 +54,16 @@ This agreement runs month to month. Either side can cancel at any time by email 
 
 ## 6. No promise of results
 
-The Provider will do its best to keep LeadBot running and working well, but can't promise a specific number of leads, bookings or sales. LeadBot relies on outside services (hosting, phone carriers) that may occasionally be unavailable. The Provider will fix problems it can control within [2] business days of hearing about them.
+The Provider will do its best to keep LeadBot running and working well, but can't promise that it is always available, or a specific number of leads, bookings or sales. LeadBot relies on outside services (hosting, the alert app, phone carriers) that may occasionally be unavailable. The Provider will fix problems it can control within [2] business days of hearing about them.
 
 ## 7. Customer information
 
 Information about the Client's customers belongs to the Client. The Provider will:
 - use it only to run LeadBot for the Client
 - not sell or share it
-- delete it within 30 days after this agreement ends, or send the Client a copy first if asked
+- send the Client a copy when asked: a data file with the requests, conversations and visits
+- delete what is saved about one customer when the Client asks
+- delete all of it, backups included, within 30 days after this agreement ends, and send the Client a copy first if asked. Phone numbers that asked for no more texts are kept, only so that they are not texted again. Copies that the hosting company makes by itself disappear about a week later
 
 ## 8. Liability
 

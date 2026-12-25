@@ -5,8 +5,9 @@ import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { alertServer } from "./alerts.js";
 import { MODEL, detectMode } from "./agent.js";
-import { isProduction } from "./auth.js";
+import { isProduction, ownerLink } from "./auth.js";
 import { phoneSetting, publicUrl } from "./config.js";
+import { DAY_MS } from "./limits.js";
 import { describeError } from "./log.js";
 import { normalizePhone, twilioConfigured } from "./sms.js";
 
@@ -43,7 +44,7 @@ async function checkAnthropic(env, makeClient) {
 
 async function checkTwilio(env, doFetch) {
   const label = "Text messages (Twilio)";
-  if (!twilioConfigured(env)) return off(label, "Off. Demos work without it. Add TWILIO_ACCOUNT_SID and TWILIO_AUTH_TOKEN when you sign your first client.");
+  if (!twilioConfigured(env)) return off(label, "Off, and that is fine: the customer page and phone alerts work without it. Customers get no texts.");
   try {
     const sid = env.TWILIO_ACCOUNT_SID;
     const res = await doFetch(`https://api.twilio.com/2010-04-01/Accounts/${encodeURIComponent(sid)}.json`, {
@@ -89,14 +90,16 @@ function defaultLine({ wanted, used }, skipped) {
 
 const heldBackWords = (isDemo, share) => (isDemo ? "This demo gets none until tomorrow." : share === "later" ? "New requests and reminders don't ring until tomorrow." : "Only emergencies ring until tomorrow.");
 
+const dayOf = (iso, { timezone }) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: timezone });
+
 // Red whenever a customer could write to a live business without the owner's phone ringing.
 function alertLine({ business, phoneAlerts }) {
   if (!phoneAlerts) return [];
   const label = `${business.name}: phone alerts`;
   const isDemo = business.demo === true;
   const { state, confirmedAt, failed, missingAt, heldBack } = phoneAlerts.state();
-  const day = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: business.timezone });
-  if (state === "off") return isDemo ? [] : [bad(label, "Not set up, so nothing rings when a customer writes. Pick this business below and press \"Set up phone alerts\".")];
+  const day = (iso) => dayOf(iso, business);
+  if (state === "off") return isDemo ? [] : [bad(label, "Not set up, so nothing rings when a customer writes. Pick this business at the top of this page, then press \"Set up phone alerts\".")];
   if (failed) return [bad(label, `The last alert (${day(failed.at)}) could not be sent: ${failed.why}. ${failed.isFull ? "They should work again tomorrow." : "Send a test alert to see if it works again."}`)];
   if (state === "unconfirmed") return [(isDemo ? warn : bad)(label, "Not on yet. The owner has to do the steps on his page, up to \"It arrived and made a sound\".")];
   if (missingAt) return [(isDemo ? warn : bad)(label, `The owner says that a test alert (${day(missingAt)}) didn't arrive. Alerts are still being sent. Go through the steps on his page together, up to "It arrived and made a sound".`)];
@@ -104,25 +107,49 @@ function alertLine({ business, phoneAlerts }) {
   return [ok(label, `On since ${day(confirmedAt)}. They can still be late or fail.`)];
 }
 
-function businessLines(services, skipped, warnings) {
+function businessLines({ services, skipped, warnings, env }) {
   const broken = skipped.map(({ file, problems }) => bad(file, `Skipped, so this business is not running. ${problems.join(" ")}`));
   const check = warnings.map(({ file, problem }) => warn(file, problem));
-  const alerts = [...services.values()].flatMap(alertLine);
-  return [...broken, ...check, ...alerts, ...[...services.values()].map(({ business: b }) => {
-    const label = b.name;
-    if (b.demo === true) return off(label, "Demo: labeled as a demo, never sends texts.");
-    const problems = [];
-    if (!normalizePhone(b.smsNumber)) problems.push(`no smsNumber: set ${phoneSetting("SMS_NUMBER", b.id || "")} (the Twilio number that texts their leads)`);
-    if (!normalizePhone(b.ownerPhone)) problems.push(`no ownerPhone: set ${phoneSetting("OWNER_PHONE", b.id || "")} (where booking alerts go)`);
-    return problems.length ? warn(label, `Live client, but ${problems.join(" and ")}.`) : ok(label, `Live: texting from ${b.smsNumber}, alerts to ${b.ownerPhone}.`);
-  })];
+  return [...broken, ...check, ...[...services.values()].flatMap((s) => [mainLine(s, env), ...linkLine(s), ...alertLine(s)])];
 }
 
-export function createSetupChecker({ env = process.env, services, skipped = [], warnings = [], defaults = {}, dataFile, fetch: doFetch = fetch, makeAnthropic = () => new Anthropic(), cacheMs = 5 * 60 * 1000 }) {
+// What works for this business and what doesn't. Texting is an extra: a live business works without it.
+function mainLine({ business: b }, env) {
+  const label = b.name;
+  if (b.demo === true) return off(label, "Demo: labeled as a demo, never sends texts.");
+  const page = { page: `/r/${b.id}` };
+  const works = "Live. The customer page answers, offers times and books visits.";
+  const hasNumber = Boolean(normalizePhone(b.smsNumber));
+  if (!hasNumber) return { ...ok(label, `${works} Texting is off: customers get no texts and read the answers on that page.`), ...page };
+  if (!twilioConfigured(env)) return { ...warn(label, `${works} But no texts are sent: this business has a text number, and Twilio isn't connected.`), ...page };
+  const owner = normalizePhone(b.ownerPhone) ? `the owner gets alert texts at ${b.ownerPhone}` : `the owner gets no alert texts (for those, set ${phoneSetting("OWNER_PHONE", b.id || "")})`;
+  return { ...ok(label, `${works} Customers are texted from ${b.smsNumber}, and ${owner}. LeadBot can't see whether the phone companies have approved the number.`), ...page };
+}
+
+function linkLine({ business, store }) {
+  if (business.demo === true || !store) return [];
+  const label = `${business.name}: owner link`;
+  const { exists, createdAt } = ownerLink(store);
+  if (!exists) return [bad(label, 'Not made, so the owner can\'t see his requests. Pick this business at the top of this page, then press "Create a link".')];
+  return [ok(label, `Made ${dayOf(createdAt, business)}. LeadBot can't see whether the owner has it.`)];
+}
+
+const BACKUP_DAYS = 7;
+function backupLine(services, lastBackup) {
+  const label = "Backup";
+  const at = lastBackup?.();
+  const days = Math.floor((Date.now() - Date.parse(at)) / DAY_MS);
+  if (at && days < BACKUP_DAYS) return [ok(label, `Downloaded ${days < 1 ? "in the last 24 hours" : `${days} day${days > 1 ? "s" : ""} ago`}.`)];
+  if (![...services.values()].some((s) => s.business.demo !== true)) return [];
+  return [warn(label, `${at ? `The last one is ${days} days old` : "None yet"}. Once a week, press "Download backup" below.`)];
+}
+
+export function createSetupChecker({ env = process.env, services, skipped = [], warnings = [], defaults = {}, dataFile, lastBackup = null, fetch: doFetch = fetch, makeAnthropic = () => new Anthropic(), cacheMs = 5 * 60 * 1000 }) {
   let cached = null;
+  const withFresh = (result) => ({ ...result, checks: [...result.checks, ...backupLine(services, lastBackup)], businesses: businessLines({ services, skipped, warnings, env }) });
   // Only what asks other services is kept for a while.
   return async ({ refresh = false } = {}) => {
-    if (cached && !refresh && Date.now() - cached.at < cacheMs) return { ...cached.result, businesses: businessLines(services, skipped, warnings) };
+    if (cached && !refresh && Date.now() - cached.at < cacheMs) return withFresh(cached.result);
     const [ai, sms] = await Promise.all([checkAnthropic(env, makeAnthropic), checkTwilio(env, doFetch)]);
     const url = publicUrl(env);
     const result = {
@@ -136,9 +163,8 @@ export function createSetupChecker({ env = process.env, services, skipped = [], 
         url ? ok("Public address", url) : off("Public address", "Not online yet (or set PUBLIC_URL)."),
         ...(alertServer(env) ? [] : [bad("Phone alerts", "NTFY_URL must be an address that starts with https://. Until then no alert is sent.")]),
       ],
-      businesses: businessLines(services, skipped, warnings),
     };
     cached = { at: Date.now(), result };
-    return result;
+    return withFresh(result);
   };
 }

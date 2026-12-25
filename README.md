@@ -2,11 +2,11 @@
 
 LeadBot answers a local service business's new leads within seconds, replies to common questions in words the owner approved, and books them into an open appointment slot. Emergencies, upset customers and anything it can't handle are passed to the owner.
 
-It answers on a web page that each business gets for its customers. It answers by text message once a business has its own approved text number ([section 4](#4-real-text-messages-twilio)).
+It answers on a web page that each business gets for its customers. The owner has a page of his own, and his phone rings through a free alert app. It also answers by text message once a business has its own approved text number ([section 4](#4-real-text-messages-twilio)).
 
-You sell it to businesses like plumbers, HVAC companies, roofers and cleaners for a setup fee plus a monthly fee. One LeadBot server can run many businesses. See [`docs/sales-playbook.md`](docs/sales-playbook.md) for how to find and sign customers.
+You sell it to businesses like plumbers, HVAC companies, roofers and cleaners for a setup fee plus a monthly fee. One LeadBot server can run many businesses. See [`docs/sales-playbook.md`](docs/sales-playbook.md) for how to find and sign customers, [`docs/onboarding-questions.md`](docs/onboarding-questions.md) for what to ask a new one, and [`docs/go-live.md`](docs/go-live.md) for every step until he is live, from a phone.
 
-**Contents:** [Try it](#1-try-it-on-your-computer) · [Add a business](#2-add-a-business-or-make-a-prospects-demo) · [Put it online](#3-put-it-online-render) · [Real text messages](#4-real-text-messages-twilio) · [Keeping it safe](#5-keeping-it-safe) · [Settings](#settings) · [Connecting lead sources](#connecting-lead-sources)
+**Contents:** [Try it](#1-try-it-on-your-computer) · [Add a business](#2-add-a-business-or-make-a-prospects-demo) · [Put it online](#3-put-it-online-render) · [Real text messages](#4-real-text-messages-twilio) · [Keeping it safe](#5-keeping-it-safe) · [Backup and deleting](#backup-restoring-and-deleting) · [Settings](#settings) · [Connecting lead sources](#connecting-lead-sources)
 
 ## 1. Try it on your computer
 
@@ -46,7 +46,7 @@ This creates `config/businesses/peak-roofing.json` and prints the demo link (`/d
 2. Fill in `"answers"` with sentences the owner approves, such as `"financing": "We offer financing."`. Leave one as `""` and the assistant passes that question on to the owner. **The assistant only states facts from this file.**
 3. Restart LeadBot. Once it's online, commit and push the file, and Render redeploys automatically.
 
-New businesses start with `"demo": true`. Their demo page says clearly that it's a demo not run by them, and it never sends real texts. When they become a paying client (their trial leads and visits then stop counting), change it to `"demo": false` and set their two phone numbers **on the server, not in the file** (in Render: the Environment tab). A file in this project can be read by anyone who can see the project, and stays in its history. For `peak-roofing` the settings are:
+New businesses start with `"demo": true`. Their demo page says clearly that it's a demo not run by them, and it never sends real texts. When they become a paying client (their trial leads and visits then stop counting), change it to `"demo": false`. The customer page and phone alerts then work without anything else. Texting needs two phone numbers, set **on the server, not in the file** (in Render: the Environment tab). A file in this project can be read by anyone who can see the project, and stays in its history. For `peak-roofing` the settings are:
 - `SMS_NUMBER_PEAK_ROOFING`: the Twilio number that texts their leads (see section 4).
 - `OWNER_PHONE_PEAK_ROOFING`: the owner's mobile. They get a text for every booking and every lead that needs them. Alerts in an app on his phone work without texting; see below.
 
@@ -70,7 +70,7 @@ Cancelling a visit frees its time, and the customer can book again. **LeadBot se
 - An alert holds a first name, the service, what kind of news it is and the time of a visit. No phone number, no address and none of the customer's words. Tapping it opens his page.
 - An alert counts as sent once ntfy has taken it. One that failed, or that a restart cut off, is sent later, for up to a day. In rare cases he gets the same one twice.
 - **Alerts can be late or fail**, for example when the phone is off or has no internet. ntfy promises nothing about being up, and its free server takes 250 alerts a day from one address, which all businesses on your server share. LeadBot keeps the last 100 for emergencies of live businesses: demos stop first (at 75 in all, 30 for one demo), then new requests and reminders (at 110), then everything else (at 150). The dashboard and his page say so when that happens. That is why customers with an emergency are also given the phone number, and why he should still look at his page.
-- The setup checklist is red while a live business has no confirmed alerts, when the last one could not be sent, or when he said that a test didn't arrive.
+- The setup checklist is red while a live business has no owner link or no confirmed alerts, when the last one could not be sent, or when he said that a test didn't arrive.
 - Whoever knows the channel's name can read the alerts, send fake ones and make real ones disappear from the phone. LeadBot never acts on an alert, and the name is only shown on his page. If it gets around, press **New channel**; he then does the steps again.
 - A demo sends no alerts unless you set them up for it. That is how you show them to a prospect on your own phone. When the demo becomes a live business, the owner has to confirm them on his.
 
@@ -86,7 +86,7 @@ You need this to send prospects a demo link, and for real clients.
    - `TWILIO_*`: for real texts.
 4. Click **Apply**. A few minutes later you get a web address like `https://leadbot-xxxx.onrender.com`.
 5. Open your service's **Environment** tab and copy the `ADMIN_TOKEN` that Render generated. Your dashboard is `https://leadbot-xxxx.onrender.com/dashboard.html`, and that token is its password. The page forgets it when you close the tab. An old bookmark with `?token=` in it fills the password in, and you press the button; make a new bookmark without it. If you ever used such a bookmark, change `ADMIN_TOKEN` once: the old one is still in the browser's history.
-6. Look at the **Setup checklist** at the top of the dashboard. It tests your live settings (password, saving, AI key, Twilio, phone alerts) and says in plain words what to fix. Click **Check again** after changing anything.
+6. Look at the **Setup checklist** at the top of the dashboard. It tests your live settings (password, saving, AI key, Twilio) and each business, says in plain words what works, what doesn't and what to fix, and shows the link to each live business's customer page. A live business without texting is fine. It also reminds you when the last backup is a week old. Click **Check again** after changing anything.
 
 **Cost:** the blueprint uses Render's Starter plan (about $7/month) because saving leads needs a disk. The free plan works for demos, but it forgets leads whenever it restarts and is slow to wake up.
 
@@ -152,7 +152,26 @@ You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay":
    - Twilio: set usage alerts, and under Messaging → Geo permissions, allow only the US and Canada.
 3. **Never paste keys or tokens into code, chats, emails or GitHub.** They belong only in Render's Environment tab. If one leaks, make a new one at the provider and delete the old one. If it was the dashboard password, also replace every owner link on the dashboard: links keep working when the password changes.
 4. **Keep the dashboard password to yourself.** It opens every business. Send each client the owner link of their own business instead, and only to the owner: whoever has the link can read that business's requests.
-5. **Customer data is personal information.** Don't copy it anywhere else, and delete a client's leads if they leave.
+5. **Customer data is personal information.** Keep backups private and only as long as you need them, and delete a client's data if they leave (see below).
+
+### Backup, restoring and deleting
+
+**Backup.** **Download backup** on the dashboard makes one file with everything LeadBot has saved for all businesses. Do it once a week. **Download only this business** makes a file with the part of one business, which is what a client may ask for. Both hold customers' names, numbers, addresses and messages. Owner links and alert channels are left out, so that a lost file opens nothing. Files in `config/` and the settings in Render are not in it either.
+
+**Restoring.** There is no button for it. Two ways exist:
+
+1. **Render's own copies.** Render's manual says that it copies the disk once a day, keeps each copy for at least seven days, and lets you put one back on the service's **Disk** page. That replaces the whole disk: everything newer is lost. Download a backup first. This is the way that works from a phone.
+2. **Your own file.** It is a complete data file. Somebody with a computer puts it on the disk under a new name, such as `/data/restored.json`, and sets `DATA_FILE` to that. LeadBot then starts from it. Never write over the file LeadBot is using: it saves its own version again. Afterwards, make every owner link and alert channel again; the checklist shows them in red.
+
+The second way is tested with a second LeadBot, but neither was ever done on Render. Customers you deleted after the copy was made are back in it: delete them again.
+
+**Deleting.** Only with the dashboard password, and for good:
+
+- **Delete this customer**, at each request, takes every request, conversation and visit with the same phone number, in that business only. A visit that is still coming up goes too, and nobody tells the customer.
+- **Delete all data of this business** works for a demo, and for a business whose file is gone from `config/`. It also takes the days off, the owner link and the alert channel. A live business has to be made a demo or taken out first.
+- Both show what will go, offer a backup and ask you to type the name.
+- A phone that said STOP stays blocked. Its number is kept for that, and nothing else.
+- Not touched: backups you downloaded, Render's own copies (gone after about a week), alerts already on a phone, and what Twilio or a connected webhook keeps.
 
 ## Settings
 
@@ -199,6 +218,8 @@ Private endpoints read `Authorization: Bearer <password or key>` and nothing els
   - `POST …/visit` with `{id, action: "cancel" | "undo" | "called" | "uncalled"}`: `id` is the one from `…/bookings`; `called` means the owner has told the customer, `uncalled` takes that back. Both answer with the new `…/calendar`, or a 409 and a plain sentence when somebody else was first.
   - `GET …/alerts` shows the state of the phone alerts and the channel. `POST …/alerts` with `{action: "test" | "confirm" | "missing"}` sends a test, or says that it arrived or didn't. `confirm` needs a test from the last 30 minutes.
 - With `ADMIN_TOKEN` only: `GET /api/admin/businesses`, `GET /api/admin/setup`, `GET /api/b/<business>/admin/stats` and `…/slots`, and `GET` or `POST …/owner-link` with `{action: "create" | "replace" | "remove"}`. `POST …/alert-channel` takes the same three.
+  - `POST /api/admin/backup` with `{}` answers everything, with `{business}` one business's part. `GET /api/admin/data` says when the last whole backup was made and which businesses are gone from `config/` but still have data.
+  - `POST …/delete-customer` with `{leadId, action: "show"}` says what would go. Then `{leadId, action: "delete", name, check}` deletes it: `name` is the `type` from that answer, and `check` is refused when something changed since. `POST /api/admin/delete-business` works the same, with `business` instead of `leadId`.
 
 `POST` bodies there must be JSON. Other websites can call only the public endpoints above and `/api/health`.
 
@@ -215,6 +236,8 @@ The AI, Twilio and alert parts are tested against fakes, so the tests need no ke
 ## Not built yet
 
 - **Booking into the client's own calendar or CRM** (Google Calendar, Jobber, Housecall Pro). Today LeadBot keeps its own slot list, and the owner sees bookings on his page and in his alerts. It can't see the owner's other appointments.
+- **Holidays.** LeadBot knows none. The owner blocks his days off on his page.
+- **A button to put a backup back** ([what to do instead](#backup-restoring-and-deleting)).
 - **Moving a visit to another time from the owner's page.** He can cancel it, and the customer can book again.
 - **Missed-call text-back:** text people back when the owner misses their call. This is a good upsell.
 - **A real database.** The JSON file is fine for a handful of clients.

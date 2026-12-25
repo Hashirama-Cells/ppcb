@@ -5,11 +5,12 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { alertRoom, alertServer } from "./alerts.js";
+import { backupOf, deleteBusiness, deleteCustomer, endedBusinesses } from "./backup.js";
 import { ConfigError, ROOT, loadBusinesses, defaultBusinessId, legacyOwnerId, publicUrl } from "./config.js";
 import { DataFileError, Store } from "./store.js";
 import { createAgent, detectMode } from "./agent.js";
-import { LeadService } from "./leads.js";
-import { actionOf, dayOffFields, handledFields, leadFields, messageFields, visitFields } from "./input.js";
+import { LeadService, NotFoundError } from "./leads.js";
+import { actionOf, backupFields, dayOffFields, deleteFields, handledFields, leadFields, messageFields, visitFields } from "./input.js";
 import { authorize, changeOwnerLink, isProduction, ownerLink } from "./auth.js";
 import { DAY_MS, TEN_MINUTES, rateLimiter, visitorLimiter } from "./limits.js";
 import { errorTrail } from "./log.js";
@@ -175,6 +176,7 @@ const OPERATOR_ROUTES = {
   "GET owner-link": (service) => ownerLink(service.store),
   "POST owner-link": async (service, req) => changeOwnerLink(service.store, actionOf(await readOwnJson(req)), service.now()),
   "POST alert-channel": async (service, req) => service.phoneAlerts.changeChannel(actionOf(await readOwnJson(req))),
+  "POST delete-customer": async (service, req, store) => deleteCustomer(store, service, deleteFields(await readOwnJson(req), "leadId"), service.now()),
 };
 
 // What a visitor may see. No status: it would show whether the number he typed already has a visit.
@@ -183,8 +185,8 @@ const publicBusiness = ({ business: { id, name, agentName, phone, services, serv
 // choices: what the reply lets them choose from, for a page that shows buttons (see choices.js).
 const publicAnswer = ({ lead, reply, choices }) => ({ lead: publicLead(lead), reply, choices: choices || null });
 
-// services: Map of business id -> LeadService
-export function createServer({ services, defaultId, env = process.env, limits = {}, setup = null }) {
+// services: Map of business id -> LeadService. store: all the records. skipped: ids of businesses whose file has a mistake.
+export function createServer({ services, defaultId, env = process.env, limits = {}, setup = null, store = null, skipped = [] }) {
   const pending = new Set(); // background work (incoming texts), so tests and shutdown can wait for it
   // Per visitor: new leads and chat messages. Stops one person from running up your AI bill.
   // Per visitor, against floods. What one of them may use of a business's day is in leads.js.
@@ -207,6 +209,27 @@ export function createServer({ services, defaultId, env = process.env, limits = 
     return authorize(req, service?.business.id ?? null, env, service?.store, { spent: () => wrongKeys.spent(key), add });
   };
   const refuse = (res, [status, error]) => send(res, status, { error });
+  // What belongs to no single business, or to one that is gone from config/. Operator only.
+  const ADMIN_ROUTES = {
+    "GET businesses": () => [...services.values()].map((s) => ({ id: s.business.id, name: s.business.name, smsNumber: s.business.smsNumber || null })),
+    "GET setup": (req, res, url) => {
+      if (!setup) throw new NotFoundError("setup checks not enabled");
+      return setup({ refresh: url.searchParams.has("refresh") });
+    },
+    "GET data": () => ({ lastBackup: store.lastBackup(), ended: endedBusinesses(store, new Set([...services.keys(), ...skipped])) }),
+    "POST backup": async (req, res) => {
+      const { business } = backupFields(await readOwnJson(req));
+      const now = new Date();
+      const copy = backupOf(store, business, now);
+      console.log(`[security] backup downloaded: ${business ? (services.has(business) ? business : "one that is not running") : "everything"}`);
+      if (!business) res.once("finish", () => store.backedUp(now)); // not when the connection broke off
+      return copy;
+    },
+    "POST delete-business": async (req) => {
+      const { business: id, ...rest } = deleteFields(await readOwnJson(req), "business");
+      return deleteBusiness(store, { id, service: services.get(id), broken: skipped.includes(id) }, rest);
+    },
+  };
   const isOnline = Boolean(env.RENDER) || /^https:/i.test(publicUrl(env));
 
   // Nothing a visitor sends may escape this try: an error outside it would stop the whole server.
@@ -236,17 +259,11 @@ export function createServer({ services, defaultId, env = process.env, limits = 
 
       if (req.method === "POST" && p === "/api/sms/inbound") return await handleInboundSms(req, res, url);
 
-      if (req.method === "GET" && p === "/api/admin/businesses") {
-        const { refused } = who(req);
+      const adminRoute = p.startsWith("/api/admin/") && `${req.method} ${p.slice("/api/admin/".length)}`;
+      if (adminRoute && Object.hasOwn(ADMIN_ROUTES, adminRoute)) {
+        const { refused } = who(req); // an owner's key opens none of these
         if (refused) return refuse(res, refused);
-        return send(res, 200, [...services.values()].map((s) => ({ id: s.business.id, name: s.business.name, smsNumber: s.business.smsNumber || null })));
-      }
-
-      if (req.method === "GET" && p === "/api/admin/setup") {
-        const { refused } = who(req);
-        if (refused) return refuse(res, refused);
-        if (!setup) return send(res, 404, { error: "setup checks not enabled" });
-        return send(res, 200, await setup({ refresh: url.searchParams.has("refresh") }));
+        return send(res, 200, await ADMIN_ROUTES[adminRoute](req, res, url));
       }
 
       const b = p.match(/^\/api\/b\/([a-z0-9-]+)(\/.*)$/);
@@ -276,7 +293,7 @@ export function createServer({ services, defaultId, env = process.env, limits = 
           const forOperator = Object.hasOwn(OPERATOR_ROUTES, route);
           if (forOperator && role !== "operator") return refuse(res, [403, "not allowed"]);
           if (forOperator || Object.hasOwn(OWNER_ROUTES, route)) {
-            const answer = await (forOperator ? OPERATOR_ROUTES : OWNER_ROUTES)[route](service, req);
+            const answer = await (forOperator ? OPERATOR_ROUTES : OWNER_ROUTES)[route](service, req, store);
             if (req.method === "POST") await service.store.saved();
             return send(res, 200, answer);
           }
@@ -407,12 +424,12 @@ function start() {
   const check = () => { for (const s of services.values()) s.check().catch((err) => console.error("check failed:", errorTrail(err))); };
   check();
   setInterval(check, CHECK_MS).unref();
-  const setup = createSetupChecker({ services, skipped: businesses.skipped, warnings: businesses.warnings, dataFile, defaults: { wanted: legacyId, used: defaultId } });
+  const setup = createSetupChecker({ services, lastBackup: () => store.lastBackup(), skipped: businesses.skipped, warnings: businesses.warnings, dataFile, defaults: { wanted: legacyId, used: defaultId } });
   const port = Number(process.env.PORT || 3000);
   // Never open without a password: a request can look as if it came from this computer when a proxy passed it on.
   const madeUp = !process.env.ADMIN_TOKEN && !isProduction(process.env) && crypto.randomBytes(18).toString("base64url");
   const env = madeUp ? { ...process.env, ADMIN_TOKEN: madeUp } : process.env;
-  const server = createServer({ services, defaultId, setup, env });
+  const server = createServer({ services, defaultId, setup, env, store, skipped: businesses.skipped.map((s) => s.file.replace(/\.json$/, "")) });
   // A new version is about to start: whoever wrote to us just now still gets his answer.
   process.once("SIGTERM", async () => {
     await Promise.race([server.finish(), new Promise((done) => setTimeout(done, LAST_ANSWERS_MS))]);

@@ -56,6 +56,25 @@
       <button id="alert-remove" class="btn secondary" type="button" hidden>Turn off</button>
     </p>
   </section>
+  <section id="backup-box" class="card">
+    <h3>Backup</h3>
+    <p id="backup-state" class="muted" role="status"></p>
+    <p class="muted">The file holds customers' names, phone numbers and addresses, so keep it private. On Android it goes to "Downloads", which you find in the Files app. Owner links and alert channels are left out: after a restore they must be made again. There is no button to put a backup back; the README says how it is done.</p>
+    <p class="actions">
+      <button id="backup-all" class="btn secondary" type="button">Download backup</button>
+      <button id="backup-one" class="btn secondary" type="button">Download only this business</button>
+    </p>
+  </section>
+  <section id="erase-box" class="card">
+    <h3>Delete data</h3>
+    <p class="muted">To delete one customer, use the button at the request in the list below.</p>
+    <p id="erase-live" class="muted" hidden>This business is live, so its data can only be deleted once it is a demo again or its file is gone.</p>
+    <p id="erase-demo" class="actions" hidden><button id="erase-business" class="btn secondary" type="button">Delete all data of this business</button></p>
+    <div id="ended" hidden>
+      <p class="muted">Still saved, although the business is no longer on this server:</p>
+      <div id="ended-list"></div>
+    </div>
+  </section>
   <p id="load-note" class="banner" role="status" hidden></p>
   <div class="grid stats">
     <div class="card"><div class="muted">Leads</div><div class="stat" id="s-leads">–</div></div>
@@ -67,9 +86,22 @@
   <h2>Bookings</h2>
   <div class="card table-wrap"><table class="stack"><thead><tr><th>When</th><th>Service</th><th>Customer</th><th>Notes</th></tr></thead><tbody id="bookings"></tbody></table></div>
   <h2>Leads</h2>
-  <div class="card table-wrap"><table class="stack"><thead><tr><th>Received</th><th>Name</th><th>Phone</th><th>Service</th><th>Status</th><th>Last message</th></tr></thead><tbody id="leads"></tbody></table></div>
+  <div class="card table-wrap"><table class="stack"><thead><tr><th>Received</th><th>Name</th><th>Phone</th><th>Service</th><th>Status</th><th>Last message</th><td></td></tr></thead><tbody id="leads"></tbody></table></div>
   </div>
 </main>
+<dialog id="erase" class="card" aria-labelledby="erase-title">
+  <h3 id="erase-title"></h3>
+  <div id="erase-what"></div>
+  <form id="erase-form">
+    <p>This is final. Backups you downloaded earlier are not changed: delete those files yourself if they have to go too.</p>
+    <p class="actions"><button id="erase-backup" class="btn secondary" type="button">Download a backup first</button></p>
+    <label for="erase-name">To delete it, type: <span id="erase-type"></span></label>
+    <input id="erase-name" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="actions"><button id="erase-go" class="btn danger">Delete for good</button></p>
+  </form>
+  <p id="erase-note" role="alert"></p>
+  <p class="actions"><button id="erase-close" class="btn secondary" type="button">Keep it</button></p>
+</dialog>
 <script type="module" src="/dashboard.js"></script>
 </body>
 </html>

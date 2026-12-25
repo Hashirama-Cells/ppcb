@@ -4,7 +4,7 @@ import { formSubmissionText } from "./agent.js";
 import { choicesFor } from "./choices.js";
 import { PhoneAlerts, importance, isOverdue, isQuiet, isRecent, lookAtPage, manyAlert, moreFrom, newRequestAlert, newsKey, quietAlert, reminderAlert, requestsAlert, turnAlert, untold, untoldRequests } from "./alerts.js";
 import { describeError } from "./log.js";
-import { comingDaysOff, countsHere, flagNeedsYou, handoffName, isActiveBooking, leadName, messageCount, needsYou, openHandoffs, raisedAgain, runTool, statusWords, upcomingBookingFor, visitElsewhere } from "./tools.js";
+import { comingDaysOff, countsHere, flagNeedsYou, handoffName, isActiveBooking, isOnlyBlock, leadName, messageCount, needsYou, openHandoffs, raisedAgain, runTool, statusWords, upcomingBookingFor, visitElsewhere } from "./tools.js";
 import { isClearStop, isThanks, normalize, sameWholeAddress, urgency, urgentAdvice, urgentWords } from "./reading.js";
 import { normalizePhone, sendSms, smsAllowed, twilioConfigured, ownerAlertText, whoAlert } from "./sms.js";
 import { DAY_MS, TEN_MINUTES, rateLimiter, visitorLimiter } from "./limits.js";
@@ -109,6 +109,15 @@ export class LeadService {
   #leads() {
     return this.store.listLeads().filter((l) => countsHere(this.business, l));
   }
+
+  // Those a person may want to see.
+  #requests() {
+    return this.#leads().filter((l) => !isOnlyBlock(l));
+  }
+
+  // For deleting (see backup.js): is an answer to one of them being written? And what is only in the memory goes too.
+  isAnswering(isTheirs) { return [...this.answering].some((turn) => isTheirs(turn.lead)); }
+  forget(isTheirs) { for (const [id, { lead }] of this.aside) if (isTheirs(lead)) this.aside.delete(id); }
 
   #recentLeads() {
     const since = Date.now() - DAY_MS;
@@ -1089,7 +1098,7 @@ export class LeadService {
   // What the owner's page needs to know about the business. all: how many there are, also those not in the list.
   about() {
     const { name, timezone, demo, ownerPhone } = this.business;
-    const leads = this.#leads();
+    const leads = this.#requests();
     return { name, timezone, demo: demo === true, textAlerts: Boolean(this.smsEnabled && normalizePhone(ownerPhone)), all: { requests: leads.length, needs: leads.filter((l) => openHandoffs(l).length).length } };
   }
 
@@ -1097,7 +1106,7 @@ export class LeadService {
   // holds the assistant's own notes. Newest first: the newest ones (limit), the most urgent of those that wait
   // for the owner (as many again), and everybody with a visit he may have to call about.
   leadList(limit = LISTED) {
-    const leads = this.#leads();
+    const leads = this.#requests();
     const visits = new Set(this.#visits().map((b) => b.leadId));
     const byText = new Set(leads.map((l) => l.continues).filter(Boolean));
     const rank = (l) => (openHandoffs(l, "emergency").length ? 0 : 3) + (l.phoneProven ? 0 : l.extra === "visitor" ? 2 : 1); // from a real phone first
@@ -1118,7 +1127,7 @@ export class LeadService {
   }
 
   stats() {
-    const leads = this.#leads();
+    const leads = this.#requests();
     const times = leads.map((l) => l.firstResponseMs).filter((n) => typeof n === "number");
     // Counted from the visits, not the status: a booked customer who asks a question still has a visit.
     // A form and the texts that continue it are one customer.

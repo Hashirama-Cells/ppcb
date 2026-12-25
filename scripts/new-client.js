@@ -51,7 +51,8 @@ Next:
   2. Restart LeadBot (or redeploy) so it loads the new business.
   3. Demo link:      ${base}/demo.html?b=${id}
      Dashboard link: ${base}/dashboard.html?b=${id}
-     The demo answers on the page and never texts anyone. For a paying client, see README sections 2 and 4.`);
+     The demo answers on the page and never texts anyone. For a paying client, see docs/go-live.md:
+     a live business has its own customer page (/r/${id}), and works without texting.`);
 } catch (err) {
   console.error(`Error: ${err.message}`);
   process.exit(1);
