@@ -3,31 +3,35 @@ import http from "node:http";
 import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
-import crypto from "node:crypto";
 import { ConfigError, ROOT, loadBusinesses, defaultBusinessId, legacyOwnerId, publicUrl } from "./config.js";
 import { DataFileError, Store } from "./store.js";
 import { createAgent, detectMode } from "./agent.js";
 import { LeadService } from "./leads.js";
-import { leadFields, messageText } from "./input.js";
+import { handledFields, leadFields, linkAction, messageText } from "./input.js";
+import { authorize, changeOwnerLink, ownerLink } from "./auth.js";
 import { errorTrail } from "./log.js";
 import { openSlots } from "./tools.js";
 import { normalizePhone, twilioConfigured, validateTwilioSignature } from "./sms.js";
 import { createSetupChecker } from "./setup.js";
 
 const PUBLIC = path.join(ROOT, "public");
-const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" };
+const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".png": "image/png" };
 const MAX_BODY = 100_000; // bytes
 const EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
 const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
-  "referrer-policy": "no-referrer", // keeps ?token= out of Referer headers
+  "referrer-policy": "no-referrer",
   "x-frame-options": "DENY",
+  // One strict policy for every page: nothing but our own files, so no script or style inside the HTML.
+  "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
 };
+// What a client's own website may call from a visitor's browser. Everything else is for our pages only.
+const PUBLIC_ROUTES = /^\/api\/(?:health|b\/[a-z0-9-]+\/(?:business|leads|leads\/[\w-]+\/messages))$/;
 
 // Fixed-window limiter kept in memory: allow `limit` hits per key per window.
 export function rateLimiter({ limit, windowMs, now = Date.now }) {
   const hits = new Map();
-  return (key) => {
+  const allow = (key) => {
     const t = now();
     let entry = hits.get(key);
     if (!entry || t - entry.start >= windowMs) {
@@ -38,6 +42,12 @@ export function rateLimiter({ limit, windowMs, now = Date.now }) {
     if (hits.size > 10_000) for (const [k, v] of hits) if (t - v.start >= windowMs) hits.delete(k);
     return entry.count <= limit;
   };
+  // Looks without counting: has this key used up its hits?
+  allow.spent = (key) => {
+    const entry = hits.get(key);
+    return Boolean(entry) && now() - entry.start < windowMs && entry.count >= limit;
+  };
+  return allow;
 }
 
 function clientIp(req, env) {
@@ -66,8 +76,6 @@ export function visitorKey(ip) {
   const groups = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill("0"), ...tail] : head;
   return `${groups.slice(0, 4).map((g) => g.replace(/^0+(?=.)/, "")).join(":")}::/64`;
 }
-
-const isProduction = (env) => env.NODE_ENV === "production" || Boolean(env.RENDER);
 
 // Posts events (new lead, booking, needs human) to a webhook: Zapier, Make, n8n, Slack, etc.
 export async function webhookNotify(event) {
@@ -99,6 +107,12 @@ async function readJson(req) {
   try { return JSON.parse(body); } catch { throw Object.assign(new Error("invalid JSON"), { status: 400 }); }
 }
 
+// Changes made from our own pages: JSON only, which no form on another website can send.
+async function readOwnJson(req) {
+  if (!/^application\/json\b/i.test(req.headers["content-type"] || "")) throw Object.assign(new Error("send JSON"), { status: 415 });
+  return readJson(req);
+}
+
 // The address as a URL, or a 400 when it makes no sense ("GET http://[", "/%zz").
 function readUrl(req) {
   try {
@@ -111,22 +125,23 @@ function readUrl(req) {
 }
 
 function send(res, status, data) {
-  res.writeHead(status, { ...SECURITY_HEADERS, "content-type": "application/json", "access-control-allow-origin": "*" });
+  res.writeHead(status, { ...SECURITY_HEADERS, "content-type": "application/json", "cache-control": "no-store" });
   res.end(JSON.stringify(data));
 }
 
-const sha256 = (v) => crypto.createHash("sha256").update(String(v)).digest();
-
-// Returns null if allowed, otherwise [status, message].
-function adminDenied(req, url, env) {
-  const token = env.ADMIN_TOKEN;
-  if (!token) {
-    // Open dashboard is only OK on your own computer.
-    return isProduction(env) ? [503, "Set ADMIN_TOKEN to use the dashboard"] : null;
-  }
-  const given = req.headers.authorization?.replace(/^Bearer /, "") || url.searchParams.get("token") || "";
-  return crypto.timingSafeEqual(sha256(given), sha256(token)) ? null : [401, "unauthorized"];
-}
+// Everything under /api/b/<business>/admin/. The owner's key opens the first list, for his own business.
+const OWNER_ROUTES = {
+  "GET about": (service) => service.about(),
+  "GET leads": (service) => service.leadList(),
+  "GET bookings": (service) => service.bookingList(),
+  "POST handled": async (service, req) => service.handled(handledFields(await readOwnJson(req))),
+};
+const OPERATOR_ROUTES = {
+  "GET stats": (service) => service.stats(),
+  "GET slots": (service) => openSlots({ store: service.store, business: service.business, now: service.now }, 20),
+  "GET owner-link": (service) => ownerLink(service.store),
+  "POST owner-link": async (service, req) => changeOwnerLink(service.store, linkAction(await readOwnJson(req)), service.now()),
+};
 
 // What a visitor may see. No status: it would show whether the number he typed already has a visit.
 const publicLead = (l) => ({ id: l.id, name: l.name, stopped: l.status === "opted_out", transcript: l.transcript.map(({ role, text, at }) => ({ role, text, at })) });
@@ -141,6 +156,12 @@ export function createServer({ services, defaultId, env = process.env, limits = 
   const demoLeadLimit = rateLimiter({ limit: limits.demoLeadsPerIp ?? 20, windowMs: 10 * 60 * 1000 });
   const demoMessageLimit = rateLimiter({ limit: limits.demoMessagesPerIp ?? 200, windowMs: 10 * 60 * 1000 });
   const messageLimit = rateLimiter({ limit: limits.messagesPerIp ?? 40, windowMs: 10 * 60 * 1000 });
+  const wrongKeys = rateLimiter({ limit: limits.wrongKeysPerIp ?? 10, windowMs: 10 * 60 * 1000 });
+  const who = (req, service = null) => {
+    const visitor = visitorKey(clientIp(req, env));
+    return authorize(req, service?.business.id ?? null, env, service?.store, { spent: () => wrongKeys.spent(visitor), add: () => wrongKeys(visitor) });
+  };
+  const refuse = (res, [status, error]) => send(res, status, { error });
   const tooMany = (res) => send(res, 429, { error: "Too many requests. Please wait a few minutes or call us." });
 
   // Nothing a visitor sends may escape this try: an error outside it would stop the whole server.
@@ -148,12 +169,10 @@ export function createServer({ services, defaultId, env = process.env, limits = 
     try {
       const url = readUrl(req);
       const p = url.pathname;
+      const open = PUBLIC_ROUTES.test(p);
+      if (open) res.setHeader("access-control-allow-origin", "*");
       if (req.method === "OPTIONS") {
-        res.writeHead(204, {
-          "access-control-allow-origin": "*",
-          "access-control-allow-methods": "GET,POST",
-          "access-control-allow-headers": "content-type,authorization",
-        });
+        res.writeHead(204, open ? { "access-control-allow-methods": "GET,POST", "access-control-allow-headers": "content-type" } : {});
         return res.end();
       }
 
@@ -164,14 +183,14 @@ export function createServer({ services, defaultId, env = process.env, limits = 
       if (req.method === "POST" && p === "/api/sms/inbound") return await handleInboundSms(req, res, url);
 
       if (req.method === "GET" && p === "/api/admin/businesses") {
-        const denied = adminDenied(req, url, env);
-        if (denied) return send(res, denied[0], { error: denied[1] });
+        const { refused } = who(req);
+        if (refused) return refuse(res, refused);
         return send(res, 200, [...services.values()].map((s) => ({ id: s.business.id, name: s.business.name, smsNumber: s.business.smsNumber || null })));
       }
 
       if (req.method === "GET" && p === "/api/admin/setup") {
-        const denied = adminDenied(req, url, env);
-        if (denied) return send(res, denied[0], { error: denied[1] });
+        const { refused } = who(req);
+        if (refused) return refuse(res, refused);
         if (!setup) return send(res, 404, { error: "setup checks not enabled" });
         return send(res, 200, await setup({ refresh: url.searchParams.has("refresh") }));
       }
@@ -195,13 +214,12 @@ export function createServer({ services, defaultId, env = process.env, limits = 
           const { lead, reply } = await service.message(m[1], messageText(await readJson(req)));
           return send(res, 200, { lead: publicLead(lead), reply });
         }
-        if (req.method === "GET" && rest.startsWith("/admin/")) {
-          const denied = adminDenied(req, url, env);
-          if (denied) return send(res, denied[0], { error: denied[1] });
-          if (rest === "/admin/leads") return send(res, 200, service.leadList());
-          if (rest === "/admin/bookings") return send(res, 200, service.bookingList());
-          if (rest === "/admin/stats") return send(res, 200, service.stats());
-          if (rest === "/admin/slots") return send(res, 200, openSlots({ store: service.store, business: service.business, now: service.now }, 20));
+        if (rest.startsWith("/admin/")) {
+          const { role, refused } = who(req, service);
+          if (refused) return refuse(res, refused);
+          const route = `${req.method} ${rest.slice("/admin/".length)}`;
+          if (Object.hasOwn(OWNER_ROUTES, route)) return send(res, 200, await OWNER_ROUTES[route](service, req));
+          if (Object.hasOwn(OPERATOR_ROUTES, route)) return role === "operator" ? send(res, 200, await OPERATOR_ROUTES[route](service, req)) : refuse(res, [403, "not allowed"]);
         }
         return send(res, 404, { error: "not found" });
       }

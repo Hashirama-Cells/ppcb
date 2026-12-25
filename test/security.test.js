@@ -139,7 +139,7 @@ test("http: dashboard needs ADMIN_TOKEN when online", async () => {
     assert.equal((await fetch(stats)).status, 401);
     assert.equal((await fetch(`${stats}?token=wrong`)).status, 401);
     assert.equal((await fetch(stats, { headers: { authorization: "Bearer s3cret-token" } })).status, 200);
-    assert.equal((await fetch(`${stats}?token=s3cret-token`)).status, 200);
+    assert.equal((await fetch(`${stats}?token=s3cret-token`)).status, 401, "never from the address");
   });
 });
 

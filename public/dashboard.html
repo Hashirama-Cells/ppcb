@@ -3,19 +3,43 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LeadBot Dashboard</title>
+<meta name="robots" content="noindex, nofollow">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 <header><strong id="title">Dashboard</strong><nav><a href="/">LeadBot</a><a id="demo-link" href="/demo.html">Live demo</a></nav></header>
 <main>
+  <form id="login" class="card" hidden>
+    <label for="password">Dashboard password</label>
+    <input id="password" type="password" autocomplete="current-password">
+    <p id="login-note" class="muted" role="alert"></p>
+    <button class="btn">Open the dashboard</button>
+  </form>
+  <div id="content" hidden>
   <p id="picker-row" hidden><label for="picker">Business</label><select id="picker" class="picker"></select></p>
   <details id="setup-box" class="card" open>
     <summary><strong>Setup checklist</strong> <span id="setup-summary" class="muted"></span></summary>
     <ul id="setup" class="checks"></ul>
-    <p class="muted" style="margin-bottom:0">Businesses on this server:</p>
+    <p class="muted">Businesses on this server:</p>
     <ul id="setup-biz" class="checks"></ul>
     <button id="recheck" class="btn secondary" type="button">Check again</button>
   </details>
+  <section id="link-box" class="card">
+    <h3>Owner link</h3>
+    <p id="link-state" class="muted" role="status"></p>
+    <div id="link-new" hidden>
+      <label for="link">New link. Copy it now, it is only shown this once.</label>
+      <input id="link" readonly>
+      <p class="actions"><button id="link-copy" class="btn" type="button">Copy the link</button></p>
+      <p class="muted">Send it to the owner only. Whoever has it can read this business's requests.</p>
+    </div>
+    <p class="actions">
+      <button id="link-create" class="btn secondary" type="button" hidden>Create a link</button>
+      <button id="link-replace" class="btn secondary" type="button" hidden>Replace the link</button>
+      <button id="link-remove" class="btn secondary" type="button" hidden>Remove the link</button>
+    </p>
+  </section>
+  <p id="load-note" class="banner" role="status" hidden></p>
   <div class="grid stats">
     <div class="card"><div class="muted">Leads</div><div class="stat" id="s-leads">–</div></div>
     <div class="card"><div class="muted">Booked</div><div class="stat" id="s-booked">–</div></div>
@@ -27,64 +51,8 @@
   <div class="card table-wrap"><table class="stack"><thead><tr><th>When</th><th>Service</th><th>Customer</th><th>Notes</th></tr></thead><tbody id="bookings"></tbody></table></div>
   <h2>Leads</h2>
   <div class="card table-wrap"><table class="stack"><thead><tr><th>Received</th><th>Name</th><th>Phone</th><th>Service</th><th>Status</th><th>Last message</th></tr></thead><tbody id="leads"></tbody></table></div>
+  </div>
 </main>
-<script>
-const params = new URLSearchParams(location.search);
-const token = params.get("token");
-let slug = params.get("b");
-const get = (p) => fetch(p, { headers: token ? { authorization: "Bearer " + token } : {} }).then(r => r.ok ? r.json() : Promise.reject(r.status));
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" })[c]);
-async function init() {
-  try {
-    const [health, list] = await Promise.all([fetch("/api/health").then(r => r.json()), get("/api/admin/businesses")]);
-    slug = slug || health.defaultBusiness;
-    const picker = document.getElementById("picker");
-    for (const b of list) { const o = document.createElement("option"); o.value = b.id; o.textContent = b.name; picker.append(o); }
-    picker.value = slug;
-    document.getElementById("picker-row").hidden = list.length < 2;
-    picker.addEventListener("change", () => { params.set("b", picker.value); location.search = params.toString(); });
-    const current = list.find(b => b.id === slug);
-    document.getElementById("title").textContent = (current ? current.name : slug) + " dashboard";
-    document.getElementById("demo-link").href = "/demo.html?b=" + encodeURIComponent(slug);
-  } catch (e) { slug = slug || ""; }
-  loadSetup(false);
-  load(); setInterval(load, 5000);
-}
-const ICON = { ok: "✓", warn: "!", error: "✗", off: "–" };
-async function loadSetup(refresh) {
-  const row = (c) => `<li class="check ${c.status}"><span class="icon" aria-hidden="true">${ICON[c.status]}</span><span><strong>${esc(c.label)}</strong><br><span class="muted">${esc(c.detail)}</span></span></li>`;
-  try {
-    const r = await get("/api/admin/setup" + (refresh ? "?refresh=1" : ""));
-    document.getElementById("setup").innerHTML = r.checks.map(row).join("");
-    document.getElementById("setup-biz").innerHTML = r.businesses.map(row).join("");
-    const all = [...r.checks, ...r.businesses];
-    const problems = all.filter(c => c.status === "error").length;
-    const warnings = all.filter(c => c.status === "warn").length;
-    const parts = [];
-    if (problems) parts.push(`${problems} problem${problems > 1 ? "s" : ""} to fix`);
-    if (warnings) parts.push(`${warnings} warning${warnings > 1 ? "s" : ""}`);
-    document.getElementById("setup-summary").textContent = parts.length ? "· " + parts.join(", ") : "· all good";
-    document.getElementById("setup-box").open = parts.length > 0;
-  } catch (e) { document.getElementById("setup").innerHTML = `<li class="muted">Couldn't load checks (${esc(e)}).</li>`; }
-}
-document.getElementById("recheck").addEventListener("click", () => loadSetup(true));
-const PILL = { "Booked": "booked", "Needs you": "needs" };
-const pill = (word) => `<span class="pill ${PILL[word] || ""}">${esc(word)}</span>`;
-async function load() {
-  const api = `/api/b/${encodeURIComponent(slug)}/admin`;
-  try {
-    const [stats, leads, bookings] = await Promise.all([get(`${api}/stats`), get(`${api}/leads`), get(`${api}/bookings`)]);
-    document.getElementById("s-leads").textContent = stats.leads;
-    document.getElementById("s-booked").textContent = stats.booked;
-    document.getElementById("s-needs").textContent = stats.needsHuman;
-    document.getElementById("s-rate").textContent = Math.round(stats.bookingRate * 100) + "%";
-    document.getElementById("s-speed").textContent = stats.avgFirstResponseMs == null ? "–" : (stats.avgFirstResponseMs / 1000).toFixed(1) + "s";
-    const byId = Object.fromEntries(leads.map(l => [l.id, l]));
-    document.getElementById("bookings").innerHTML = bookings.map(b => `<tr><td data-label="When">${esc(b.slot)}</td><td data-label="Service">${esc(b.service)}</td><td data-label="Customer">${esc(byId[b.leadId]?.name)}<br><span class="muted">${esc(byId[b.leadId]?.phone)}</span></td><td data-label="Notes">${esc(b.notes)}</td></tr>`).join("") || `<tr><td colspan="4" class="muted">No bookings yet.</td></tr>`;
-    document.getElementById("leads").innerHTML = leads.map(l => `<tr><td data-label="Received">${new Date(l.createdAt).toLocaleString()}</td><td data-label="Name">${esc(l.name)}</td><td data-label="Phone">${esc(l.phone)}</td><td data-label="Service">${esc(l.service)}</td><td data-label="Status">${l.statusWords.map(pill).join(" ")}${l.continuedByText ? `<br><span class="muted">Continues by text</span>` : ""}${l.waitingFor.map(w => `<br><span class="muted">${esc(w)}</span>`).join("")}</td><td data-label="Last message">${esc(l.transcript.at(-1)?.text)}</td></tr>`).join("") || `<tr><td colspan="6" class="muted">No leads yet. Try the <a href="/demo.html?b=${encodeURIComponent(slug)}">demo</a>.</td></tr>`;
-  } catch (e) { document.getElementById("leads").innerHTML = `<tr><td colspan="6">Could not load (${esc(e)}). Add ?token=YOUR_ADMIN_TOKEN to the URL.</td></tr>`; }
-}
-init();
-</script>
+<script type="module" src="/dashboard.js"></script>
 </body>
 </html>

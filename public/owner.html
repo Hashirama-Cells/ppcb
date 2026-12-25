@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Your requests</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="owner">
+  <p id="gate" class="banner" role="alert">Loading…</p>
+  <div id="content" hidden>
+    <h1 id="biz"></h1>
+    <p id="updated" class="muted" role="status"></p>
+    <p id="offline" class="banner offline" role="alert" hidden></p>
+    <p id="alerts" class="banner"></p>
+    <section id="needs"></section>
+    <section id="visits"></section>
+    <section id="requests"></section>
+    <p class="actions"><button id="forget" class="btn secondary" type="button">Forget this phone</button></p>
+  </div>
+</main>
+<div id="toast" class="toast" role="status" hidden><span id="toast-text"></span><button id="undo" class="btn" type="button">Undo</button></div>
+<script type="module" src="/owner.js"></script>
+</body>
+</html>

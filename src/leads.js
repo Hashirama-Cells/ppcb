@@ -1,7 +1,7 @@
 // Ties one business's store view, the agent, SMS and notifications together.
 import { formSubmissionText } from "./agent.js";
 import { describeError } from "./log.js";
-import { countsHere, flagNeedsYou, isActiveBooking, needsYou, openHandoffs, runTool, statusWords, upcomingBookingFor, visitElsewhere } from "./tools.js";
+import { countsHere, flagNeedsYou, handoffName, isActiveBooking, needsYou, openHandoffs, raisedAgain, runTool, statusWords, upcomingBookingFor, visitElsewhere } from "./tools.js";
 import { isClearStop, isThanks, normalize, urgency, urgentAdvice, urgentWords } from "./reading.js";
 import { normalizePhone, sendSms, smsAllowed, twilioConfigured, ownerAlertText } from "./sms.js";
 import { formatSlot } from "./scheduling.js";
@@ -18,6 +18,7 @@ const LATE_KEPT = 20; // messages saved after an unsubscribe or past the message
 // One person tries a demo many times, and a demo never texts anyone.
 const DEMO_LIMITS = { leadsPerDay: 500 };
 const READ_CHARS = 2000; // of a very long message, this much of each end is read for stops and emergencies
+const SHOWN = ["id", "name", "phone", "phoneE164", "email", "address", "service", "message", "source", "status", "statusReason", "createdAt"];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export class LeadService {
@@ -89,6 +90,13 @@ export class LeadService {
     for (const e of events) await this.#emit(e);
   }
 
+  // The owner isn't told a second time, but a page that hasn't shown this message can't clear it.
+  #alreadyTold(lead, kind) {
+    const open = openHandoffs(lead, kind)[0];
+    if (open) this.store.updateLead(lead.id, { handoffs: raisedAgain(lead.handoffs, open, this.now()) });
+    return Boolean(open);
+  }
+
   async #emit(event) {
     await this.notify(event).catch((err) => console.error("notify failed:", describeError(err)));
     const text = ownerAlertText(event, this.business);
@@ -144,7 +152,7 @@ export class LeadService {
   // Past the message cap the owner is told once of each kind, so nobody can flood him.
   async #afterStop(lead, text, tooMany) {
     const about = (words = text.slice(0, 140)) => `wrote after unsubscribing: "${words}"`;
-    const tell = (kind, reason) => (tooMany && openHandoffs(lead, kind).length ? null : this.#needsYou(lead, kind, reason));
+    const tell = (kind, reason) => (tooMany && this.#alreadyTold(lead, kind) ? null : this.#needsYou(lead, kind, reason));
     if (this.#urgency(text) === "sure") await tell("emergency", about(this.#urgentWords(text)));
     // By text the visit may belong to the form this phone filled in, or to an earlier request.
     else if ((this.#holdsVisit(lead) || visitElsewhere(this.ctx(lead, []))) && !isThanks(normalize(text)) && !this.#isStop(lead, text)) await tell("reschedule", `has a visit booked and ${about()}`);
@@ -248,7 +256,7 @@ export class LeadService {
         return { lead, reply };
       }
       // Told once, even if something else already needs the owner: from here on the assistant is silent.
-      if (!openHandoffs(lead, "long").length) await this.#needsYou(lead, "long", "long conversation; please take over");
+      if (!this.#alreadyTold(lead, "long")) await this.#needsYou(lead, "long", "long conversation; please take over");
       return { lead, reply: null };
     }
     const reply = await this.#turn(lead, clean, { ownWords: full, byText });
@@ -342,13 +350,48 @@ export class LeadService {
     return this.store.listBookings().filter((b) => countsHere(this.business, b));
   }
 
-  // The leads as the dashboard shows them.
+  // The owner dealt with these hand-offs, or takes that back (undo). Only the ones named, so something
+  // that came in after his page was loaded stays open. Doing it twice changes nothing.
+  handled({ leadId, handoffs: names, undo = false }) {
+    const lead = this.store.getLead(leadId);
+    if (!lead || !countsHere(this.business, lead)) throw new NotFoundError("request not found");
+    const changed = [];
+    const handoffs = (lead.handoffs || []).map((h) => {
+      if (Boolean(h.handledAt) !== undo || !names.includes(handoffName(h))) return h;
+      changed.push(handoffName(h));
+      return { ...h, handledAt: undo ? undefined : this.now().toISOString() };
+    });
+    if (changed.length) this.store.updateLead(lead.id, { handoffs, ...this.#statusNow({ ...lead, handoffs }) });
+    return { changed, stillOpen: openHandoffs(lead).length };
+  }
+
+  // "Needs a person" ends with the last open hand-off; what else is true shows again.
+  #statusNow(lead) {
+    const open = openHandoffs(lead);
+    if (open.length) return lead.status === "contacted" ? { status: "needs_human", statusReason: open.at(-1).reason } : {};
+    if (lead.status !== "needs_human") return {}; // unsubscribed, booked or closed already
+    if (this.#visits().some((b) => b.leadId === lead.id)) return { status: "booked", statusReason: null };
+    const cameBack = lead.closed && lead.transcript.some((t) => t.role === "lead" && t.at > lead.closed.at);
+    if (lead.closed && !cameBack) return { status: "not_a_fit", statusReason: lead.closed.reason };
+    return { status: "contacted", statusReason: null };
+  }
+
+  // What the owner's page needs to know about the business.
+  about() {
+    const { name, timezone, demo, ownerPhone } = this.business;
+    return { name, timezone, demo: demo === true, textAlerts: Boolean(this.smsEnabled && normalizePhone(ownerPhone)) };
+  }
+
+  // The leads as the dashboard and the owner's page show them. Only what is listed here: a lead also
+  // holds the assistant's own notes.
   leadList() {
     const leads = this.#leads();
     const visits = new Set(this.#visits().map((b) => b.leadId));
     const byText = new Set(leads.map((l) => l.continues).filter(Boolean));
-    return leads.map(({ apiMessages, ...l }) => ({
-      ...l,
+    return leads.map((l) => ({
+      ...Object.fromEntries(SHOWN.map((key) => [key, l[key]])),
+      transcript: l.transcript.map(({ role, text, at }) => ({ role, text, at })),
+      needs: openHandoffs(l).map((h) => ({ name: handoffName(h), kind: h.kind, reason: h.reason, at: h.at, again: h.again })),
       statusWords: statusWords(l, visits.has(l.id)),
       waitingFor: openHandoffs(l).map((h) => h.reason),
       continuedByText: byText.has(l.id),
@@ -383,4 +426,5 @@ function ends(text) {
 
 export class ValidationError extends Error { status = 400; }
 export class NotFoundError extends Error { status = 404; }
+export class ConflictError extends Error { status = 409; }
 export class TooManyRequestsError extends Error { status = 429; }

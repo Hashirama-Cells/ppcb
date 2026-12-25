@@ -1,5 +1,6 @@
 // Actions the assistant can take on a lead. Shared by the Claude agent (as tools)
 // and the scripted agent, so both follow exactly the same booking rules.
+import crypto from "node:crypto";
 import { availableSlots, formatSlot, localParts } from "./scheduling.js";
 
 export const HANDOFF_KINDS = ["emergency", "person", "upset", "question", "reschedule", "no_times", "long", "undelivered", "ai_declined", "other"];
@@ -12,6 +13,15 @@ export const STILL_WAITING = "still waiting"; // a nudge about an open hand-off 
 // A lead's hand-offs that nobody has dealt with yet.
 export const openHandoffs = (lead, kind) =>
   (lead.handoffs || []).filter((h) => !h.handledAt && (!kind || h.kind === kind));
+
+// The name a page uses for one hand-off, so that "Handled" clears what was on the screen and nothing
+// else. Made from what the hand-off holds, so ones saved earlier have it too. It changes when the
+// customer raises the same thing again: a page that hasn't shown that can't clear it.
+export const handoffName = ({ at, again, kind, reason }) =>
+  crypto.createHash("sha256").update(JSON.stringify([at, again || null, kind, reason])).digest("hex").slice(0, 16);
+
+// The customer wrote again about something already on the list.
+export const raisedAgain = (handoffs, handoff, at) => handoffs.map((h) => (h === handoff ? { ...h, again: at.toISOString() } : h));
 
 // A visit that hasn't been called off.
 export const isActiveBooking = (b) => !b.cancelledAt && b.status !== "cancelled";
@@ -74,9 +84,10 @@ export function openSlots({ store, business, now }, limit = 200) {
 export function flagNeedsYou(ctx, kind, reason, { note = false } = {}) {
   const { store, lead, events } = ctx;
   if (!HANDOFF_KINDS.includes(kind)) throw new Error(`unknown hand-off kind "${kind}"`);
-  const handoffs = [...(lead.handoffs || [])];
-  const repeat = openHandoffs(lead, kind).some((h) => ((!KEPT_APART.includes(kind) || reason.startsWith(STILL_WAITING)) && !note && !h.note) || h.reason === reason);
-  if (!repeat) handoffs.push({ at: ctx.now().toISOString(), kind, reason, ...(note && { note }) });
+  let handoffs = [...(lead.handoffs || [])];
+  const repeat = openHandoffs(lead, kind).find((h) => ((!KEPT_APART.includes(kind) || reason.startsWith(STILL_WAITING)) && !note && !h.note) || h.reason === reason);
+  if (repeat) handoffs = raisedAgain(handoffs, repeat, ctx.now());
+  else handoffs.push({ at: ctx.now().toISOString(), kind, reason, ...(note && { note }) });
   while (handoffs.length > MAX_HANDOFFS) {
     // Make room with something handled, then a note, then an old question or message, and changes
     // to a visit after those.
@@ -88,6 +99,8 @@ export function flagNeedsYou(ctx, kind, reason, { note = false } = {}) {
   }
   // Someone who unsubscribed stays unsubscribed, even when the owner has to hear about it.
   const patch = lead.status === "opted_out" ? {} : { status: "needs_human", statusReason: reason };
+  // Kept, because a closed request goes back to closed once the owner has dealt with this.
+  if (lead.status === "not_a_fit") patch.closed = { at: new Date().toISOString(), reason: lead.statusReason };
   store.updateLead(lead.id, { ...patch, handoffs });
   events.push({ type: "lead.needs_human", kind, lead: { id: lead.id, name: lead.name, phone: lead.phone }, reason });
 }

@@ -98,8 +98,8 @@ So most of the $297 is margin. Your real cost is your time on setup and support.
 - [ ] Finish their business file: services, prices, area, hours, approved answers and emergency instructions. Then add `smsNumber` (their Twilio number) and `ownerPhone` (their mobile, for booking and "needs you" alerts). Set `"demo": false` only when they're ready for real customers.
 - [ ] Connect their website form or lead ads (README "Connecting lead sources") and add the consent checkbox wording from the demo form.
 - [ ] Set the Twilio number's incoming-message webhook (README section 4).
-- [ ] Keep the dashboard link to yourself: its token opens every business's dashboard. Until clients have their own login, send them their numbers every week.
-- [ ] Until texting is approved, nobody is alerted and website customers get no text. Check the dashboard yourself, or wait to connect their form until the number works.
+- [ ] Keep the dashboard password to yourself: it opens every business. Make the owner his own private link on the dashboard ("Owner link"), send it to him, and open it on his phone together. Show him Call, Handled and Undo. The page doesn't show the weekly numbers, so send him those.
+- [ ] Until texting is approved, nobody is alerted and website customers get no text. The owner has to check his page, so check the dashboard yourself too, or wait to connect their form until the number works.
 - [ ] Submit 5 test leads together, including a fake emergency and "STOP".
 - [ ] Check in after week 1 with their numbers from the dashboard: leads, booked, reply speed.
 

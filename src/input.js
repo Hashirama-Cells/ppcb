@@ -35,3 +35,20 @@ export function messageText(body) {
   requireObject(body);
   return text(body, "text");
 }
+
+// What the owner's page sends for "Handled" and "Undo".
+export function handledFields(body) {
+  requireObject(body);
+  const handoffs = given(body, "handoffs");
+  const undo = given(body, "undo") ?? false;
+  const leadId = text(body, "leadId");
+  if (!leadId) throw new ValidationError('"leadId" is missing.');
+  if (!Array.isArray(handoffs) || !handoffs.length || handoffs.length > 50 || !handoffs.every((h) => typeof h === "string")) throw new ValidationError('"handoffs" must list the names of what was dealt with.');
+  if (typeof undo !== "boolean") throw new ValidationError('"undo" must be true or false.');
+  return { leadId, handoffs, undo };
+}
+
+export function linkAction(body) {
+  requireObject(body);
+  return text(body, "action");
+}

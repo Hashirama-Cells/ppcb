@@ -18,6 +18,8 @@ function readData(file) {
     data[list] ??= [];
     if (!Array.isArray(data[list])) throw stop(`has a "${list}" entry that is not a list`);
   }
+  data.settings ??= {}; // files from before owner links don't have it
+  if (typeof data.settings !== "object" || Array.isArray(data.settings)) throw stop('has a "settings" entry that makes no sense');
   return data;
 }
 
@@ -33,7 +35,7 @@ export class Store {
   constructor(file, { defaultBusinessId = null } = {}) {
     this.file = file;
     this.defaultBusinessId = defaultBusinessId; // owner of records saved before multi-business support
-    this.data = { leads: [], bookings: [] };
+    this.data = { leads: [], bookings: [], settings: {} };
     if (file && fs.existsSync(file)) this.data = readData(file);
   }
 
@@ -70,6 +72,13 @@ export class Store {
       save: () => store.save(),
       updateLead: (id, patch) => (this.getLeadFor(businessId, id) ? store.updateLead(id, patch) : null),
       getLead: (id) => this.getLeadFor(businessId, id),
+
+      // What is kept about the business itself, apart from its file in config/: its owner link.
+      settings: () => (Object.hasOwn(store.data.settings, businessId) && store.data.settings[businessId]) || {},
+      updateSettings(patch) {
+        store.data.settings[businessId] = { ...this.settings(), ...patch };
+        store.save();
+      },
 
       createLead({ name, phone, email, address, service, message, source, smsConsent, demo = false }) {
         const clip = (v, n) => String(v || "").trim().slice(0, n);

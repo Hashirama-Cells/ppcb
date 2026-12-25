@@ -59,3 +59,27 @@ details.card summary { cursor:pointer; }
   .stack td { display:block; padding:2px 0; border:0; overflow-wrap:anywhere; }
   .stack td[data-label]::before { content:attr(data-label) ": "; color:var(--muted); }
 }
+.btn:disabled { opacity:.6; cursor:default; }
+#login { max-width:420px; margin-top:24px; }
+#link-box { margin-bottom:16px; }
+/* The owner's page, made for a phone. */
+.owner { max-width:640px; padding-bottom:110px; } /* room for the message bar */
+.owner h1 { font-size:24px; margin:20px 0 4px; }
+.owner h2 { margin:32px 0 12px; font-size:20px; }
+.owner .btn { min-height:44px; min-width:44px; text-align:center; }
+.owner .card { padding:16px; margin-bottom:12px; overflow-wrap:anywhere; }
+.owner .card h3 { font-size:19px; }
+.owner .card p { margin:6px 0; }
+.owner .urgent { border:2px solid #b42318; }
+.owner .actions { margin-top:12px; }
+.owner .actions .btn { flex:1 1 100px; padding:12px 10px; }
+.owner .actions .call { flex:2 1 180px; }
+#forget { margin-top:24px; }
+.owner summary { min-height:44px; padding:10px 0; cursor:pointer; }
+.owner blockquote { margin:8px 0; padding:8px 12px; border-left:4px solid var(--accent); background:var(--bg); white-space:pre-wrap; }
+.owner .talk { display:flex; flex-direction:column; gap:8px; }
+.owner .request { padding:4px 16px; }
+.owner .when { font-weight:700; }
+.offline { border-color:#b42318; position:sticky; top:8px; z-index:1; }
+.toast { position:fixed; left:12px; right:12px; bottom:12px; max-width:616px; margin:0 auto; display:flex; gap:12px; align-items:center; justify-content:space-between; background:var(--ink); color:var(--bg); border-radius:12px; padding:10px 10px 10px 16px; }
+.toast .btn { flex:none; }

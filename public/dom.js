@@ -1,0 +1,42 @@
+// Builds the parts of the dashboard and the owner's page. Text is always added as text, so nothing a
+// customer types can become part of the page.
+export const $ = (id) => document.getElementById(id);
+
+// el("p", { class: "muted" }, "Hello ", el("strong", {}, name))
+export function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === false) continue;
+    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
+    else node.setAttribute(key, value === true ? "" : value);
+  }
+  node.append(...children.flat(Infinity).filter((c) => c !== null && c !== undefined && c !== false && c !== ""));
+  return node;
+}
+
+const PILL = { Booked: " booked", "Needs you": " needs" };
+export const pill = (word) => el("span", { class: `pill${PILL[word] || ""}` }, word);
+
+// A saved word or key. Some phones refuse storage in private mode; the page then works until it is closed.
+export const saved = (storage) => ({
+  get: (name) => { try { return window[storage].getItem(name); } catch { return null; } },
+  set: (name, value) => { try { window[storage].setItem(name, value); } catch { /* kept in memory only */ } },
+  remove: (name) => { try { window[storage].removeItem(name); } catch { /* nothing was saved */ } },
+});
+
+// Answers the JSON, or throws an error whose status is the HTTP status (0: no connection).
+export async function call(path, { key, body } = {}) {
+  let r;
+  try {
+    r = await fetch(path, {
+      method: body ? "POST" : "GET",
+      headers: { ...(key && { authorization: `Bearer ${key}` }), ...(body && { "content-type": "application/json" }) },
+      body: body && JSON.stringify(body),
+      cache: "no-store",
+      signal: AbortSignal.timeout?.(15_000),
+    });
+  } catch { throw Object.assign(new Error("no connection"), { status: 0 }); }
+  const data = await r.json().catch(() => null);
+  if (!r.ok || data === null) throw Object.assign(new Error(data?.error || `error ${r.status}`), { status: r.ok ? 502 : r.status });
+  return data;
+}
