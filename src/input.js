@@ -70,7 +70,7 @@ export function visitFields(body) {
   const id = text(body, "id");
   const action = text(body, "action");
   if (!id) throw new ValidationError('"id" is missing.');
-  if (!["cancel", "undo", "called"].includes(action)) throw new ValidationError('"action" must be "cancel", "undo" or "called".');
+  if (!["cancel", "undo", "called", "uncalled"].includes(action)) throw new ValidationError('"action" must be "cancel", "undo", "called" or "uncalled".');
   return { id, action };
 }
 

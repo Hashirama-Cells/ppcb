@@ -73,14 +73,19 @@ export const asksForTimes = (piece) => bare(piece).length < 160 && TIMES_QUESTIO
 // "Can you come tuesday?" asks for a visit; "do I need to be home tuesday?" is a question for the owner.
 const VISIT_QUESTION = new RegExp(`\\b(?:can|could|will|would|may|might|is|are|does|do) (?:\\w+ ){0,2}(?:come|be here|be out|make it|stop by|swing by|do|get|schedule|book|send|have|set|work|open|available|free|ok|okay|good|possible|fine|taken|still|too)\\b|\\b(?:how|what) about\\b|^how (?:does|is) |^you (?:available|free|open)\\b|\\bany (?:openings?|times?|chance|way|thing)\\b|\\banything\\b|^(?:(?:is|does|will|would|are|on|at|this|next|the|maybe|or|ok|how) )*(?:${WEEKDAY}|today|tomorrow|tonight|${PART}|${MONTH} \\d|\\d)`);
 const NOT_A_VISIT = /\b(?:do|does|should|will|would|can|did|must) (?:i|we|my \w+) (?:have to|need|be|leave|move|pay|still|get my|stay|use|expect|hear)\b|\bneed (?:me|us|my)\b|^(?:why|how long|how much|how many|who|where)\b/;
-const NAMES_A_TIME = new RegExp(`\\b(?:${WEEKDAY}|${MONTH} \\d|the \\d{1,2}(?:st|nd|rd|th)|today|tomorrow|tonight|${PART}|week|weekends?|weekdays?|\\d{1,2}(?: ?(?:am|pm))?|noon|now|later|earlier|sooner)\\b`);
+const NAMES_A_TIME = new RegExp(`\\b(?:${WEEKDAY}|${MONTH} \\d|today|tomorrow|tonight|${PART}|week|weekends?|weekdays?|\\d{1,2}(?: ?(?:am|pm))?|noon|now|later|earlier|sooner)\\b`);
 // "Can you do my whole roof by friday?" is about when the work is finished, and no visit time answers that.
 const DEADLINE = /^(?!.*\b(?:come|look|stop by|swing by|inspect\w*|estimate|quote|someone|somebody|appointment|visit)\b).*\b(?:do|finish|fix|replace|repair|complete|have|get|done|patch|end|need|want|wrap up)\b.*\b(?:repairs?|roof|it|job|leak|replacement|work)\b.*\b(?:by|before|this week|this weekend|in (?:a|one|two|three|\d) (?:days?|weeks?))\b/;
 // "I need the roof finished by friday". Not "I finish work by 3 on friday", which is their own day.
 const FINISHED = /\b(?:finished|done|completed?|fixed|replaced|finish|end|wrap(?:ped)? up)\b/;
 const OWN_DAY = /\b(?:i|we|he|she|they) (?:(?:am|are|is|will|get|be|usually|should) )*(?:finish|finished|done|end|get off)\b/;
 export const asksDeadline = (piece) => bare(piece).length < 160 && DEADLINE.test(bare(piece)) && (isQuestion(piece) || (FINISHED.test(bare(piece)) && !OWN_DAY.test(bare(piece))));
-export const asksForVisitTime = (piece) => NAMES_A_TIME.test(piece) && VISIT_QUESTION.test(plainly(piece)) && !NOT_A_VISIT.test(bare(piece));
+// "Is the 17th ok" names a day. "The 10th street house" doesn't: the next word says what the 10th is. And
+// "until the 30th" or "before the 20th" is about a visit only when they speak of one.
+const A_DATE = /(?:\b(until|till?|before|after|by) )?\bthe \d{1,2}(?:st|nd|rd|th)\b(?: ([a-z]+))?/g;
+const OF_A_VISIT = /\b(?:come|coming|stop by|swing by|make it|be here|be out|send|book|schedule|appointment|visit|you (?:\w+ )?(?:available|free|open))\b/;
+const namesDate = (piece) => [...piece.matchAll(A_DATE)].some(([, limit, next]) => (!next || /^(?:still|taken)$/.test(next) || NOTHING_NEW.has(next) || onlyTiming(next)) && (!limit || OF_A_VISIT.test(piece)));
+export const asksForVisitTime = (piece) => (NAMES_A_TIME.test(piece) || namesDate(piece)) && VISIT_QUESTION.test(plainly(piece)) && !NOT_A_VISIT.test(bare(piece));
 
 const SOME = "(?:(?:ok|yes|no|hey|well|please|maybe|how about|what about|do you have|you have|have you got|got|is there|can (?:we|i|you) (?:do|come|make it)|could (?:we|i|you) (?:do|come|make it)|make it|i need|we need|i would like|we would like|something|anything|any times?|some ?time|a little(?: bit)?|a bit|much) )*";
 const LATER = new RegExp(`^(?!maybe )(?:(?:no |nope |nah )?(?:that is |it is |those are |they are )?(?:a (?:little|bit) |kind of |way )?too (?:early|soon)(?: (?:for me|for us))?$)|^(?!maybe )${SOME}later(?: (?:in the week|that week|this week|on|times?|dates?|please|instead|than that|than those|would be better|is better|works better))*$`);

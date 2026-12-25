@@ -17,6 +17,19 @@ export function el(tag, props = {}, ...children) {
 const PILL = { Booked: " booked", "Needs you": " needs" };
 export const pill = (word) => el("span", { class: `pill${PILL[word] || ""}` }, word);
 
+// The second tap of a double tap must not reach a button that came under the finger after the first one.
+// drawn: where each button was before and after a change on the page, as a Map of name -> top in pixels.
+// ignores: whether a tap on this button is too soon after it appeared or moved.
+export function tapGuard(ms = 700) {
+  const movedAt = new Map();
+  return {
+    drawn(before, after, now) {
+      for (const [name, top] of after) if (!(Math.abs(before.get(name) - top) < 10)) movedAt.set(name, now);
+    },
+    ignores: (name, now) => now - movedAt.get(name) < ms,
+  };
+}
+
 // A saved word or key. Some phones refuse storage in private mode; the page then works until it is closed.
 export const saved = (storage) => ({
   get: (name) => { try { return window[storage].getItem(name); } catch { return null; } },

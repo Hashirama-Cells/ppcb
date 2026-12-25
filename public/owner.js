@@ -1,6 +1,6 @@
 // The private page of one business's owner. Opened with the link the operator sent:
 // /owner.html?b=<business>#k=<key>. What follows # never reaches a server.
-import { $, call, el, pill, saved } from "/dom.js";
+import { $, call, el, pill, saved, tapGuard } from "/dom.js";
 
 const REFRESH_MS = 30_000;
 const SETTLE_MS = 3000; // nothing on the page moves this soon after a touch
@@ -26,6 +26,8 @@ let shown = PAGE;
 const openRows = new Set(); // the conversations that are open
 const sending = new Set(); // requests, visits and days off with a change on its way
 let asking = ""; // the visit whose "Cancel this visit?" is open
+let tapped = ""; // the card he touched last
+const guard = tapGuard();
 
 // ---- the key
 
@@ -166,6 +168,7 @@ function slotWords(slot) {
 // Draws when something changed, and never under a finger, a scroll or a selection.
 function draw({ now = false } = {}) {
   clearTimeout(waiting);
+  if (!data.bookings.some((b) => b.id === asking)) asking = ""; // cancelled somewhere else
   $("updated").textContent = `Last updated ${atTime(loadedAt)}. It refreshes by itself.`;
   const looks = JSON.stringify([data, ymd(new Date()), shown, asking, [...sending]]);
   if (looks === drawn) return;
@@ -200,17 +203,35 @@ const each = (list, card) => list.map((item) => {
   }
 });
 
-// What the owner is looking at stays where it is, and so does the keyboard focus.
+const spotOf = (node) => node?.closest?.("[data-spot]")?.dataset.spot || "";
+const buttonName = (node) => `${spotOf(node)} ${node.dataset.focus || node.id}`;
+const buttonPlaces = () => new Map([...document.querySelectorAll("#content .btn")].map((n) => [buttonName(n), n.getBoundingClientRect().top]));
+
+// What the owner is looking at stays where it is, and so does the keyboard focus. The card he just
+// touched comes first, then whichever card is at the top of the screen and still there afterwards.
 function keepPlace(change) {
-  const spot = [...document.querySelectorAll("[data-spot]")].find((n) => n.getBoundingClientRect().bottom > 0);
-  const top = spot?.getBoundingClientRect().top;
+  const buttons = buttonPlaces();
+  const seen = [...document.querySelectorAll("[data-spot]")].map((n) => [n.dataset.spot, n.getBoundingClientRect()]).filter(([, r]) => r.bottom > 0 && r.top < innerHeight);
+  const mine = Date.now() - touchedAt < SETTLE_MS && seen.find(([spot]) => spot === tapped);
   const focused = document.activeElement?.dataset?.focus;
   change();
   const find = (name, value) => [...document.querySelectorAll(`[data-${name}]`)].find((n) => n.dataset[name] === value);
   if (focused) find("focus", focused)?.focus({ preventScroll: true });
-  const moved = spot && scrollY > 0 && find("spot", spot.dataset.spot);
-  if (moved) scrollBy(0, moved.getBoundingClientRect().top - top);
+  for (const [spot, { top }] of [...(mine ? [mine] : []), ...(scrollY > 0 ? seen : [])]) {
+    const now = find("spot", spot);
+    if (!now) continue;
+    scrollBy(0, now.getBoundingClientRect().top - top);
+    break;
+  }
+  if (drawn) guard.drawn(buttons, buttonPlaces(), Date.now());
 }
+addEventListener("pointerdown", (e) => { tapped = spotOf(e.target); }, { capture: true, passive: true });
+addEventListener("click", (e) => {
+  const button = e.target.closest?.("#content .btn");
+  if (!button || !guard.ignores(buttonName(button), Date.now())) return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
 
 const nameOf = (lead) => lead?.name || "No name given";
 const shortName = (lead) => (nameOf(lead).length > 40 ? `${[...nameOf(lead)].slice(0, 39).join("")}…` : nameOf(lead));
@@ -304,7 +325,11 @@ function drawVisits(leads, bookings, calendar) {
 
 function visitCard(b, lead, calendar) {
   const address = b.address || lead?.address;
-  const ask = (id) => { asking = id; draw({ now: true }); };
+  const ask = (id) => {
+    asking = id;
+    draw({ now: true });
+    document.querySelector(".ask")?.scrollIntoView({ block: "nearest" }); // the button may have been at the edge of the screen
+  };
   const isSending = sending.has(b.id);
   return el("article", { class: "card", "data-spot": `visit-${b.id}` },
     el("p", { class: "when" }, slotWords(b.slot)),
@@ -314,7 +339,6 @@ function visitCard(b, lead, calendar) {
     el("p", { class: "actions" },
       lead && callButton(lead),
       address && el("a", { class: "btn secondary", target: "_blank", rel: "noopener noreferrer", "data-focus": `map-${b.id}`, href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(whole(address))}` }, "Map")),
-    // The question comes up where the button was, so a double tap can't answer it.
     asking === b.id
       ? el("div", { class: "ask" },
         el("p", {}, el("strong", {}, "Cancel this visit?")),
@@ -327,22 +351,30 @@ function visitCard(b, lead, calendar) {
 
 function cancelledCard(b, lead) {
   const isSending = sending.has(b.id);
-  const button = (action, words) => el("button", { class: "btn secondary", type: "button", disabled: isSending, "data-focus": `${action}-${b.id}`, onclick: () => changeVisit(b, action) }, words);
+  const address = b.address || lead?.address;
+  const button = (action, words) => el("button", { class: "btn secondary wide", type: "button", disabled: isSending, "data-focus": `${action}-${b.id}`, onclick: () => changeVisit(b, action) }, isSending ? "Saving…" : words);
   return el("article", { class: "card", "data-spot": `visit-${b.id}` },
     el("p", { class: "when" }, `Cancelled: ${slotWords(b.slot)}`),
     whoAndWhat(lead, b),
-    el("p", { class: "warn" }, el("strong", {}, "Call them, they haven't been told."), " If they write to us first, the assistant tells them."),
-    el("p", { class: "actions" }, callOr(lead)),
-    el("p", { class: "actions" }, button("called", "I told them"), b.canUndo && button("undo", "Undo")));
+    address && el("p", {}, address),
+    el("p", { class: "warn" }, el("strong", {}, "Call them, they haven't been told."),
+      lead?.status === "opted_out" ? " They asked for no more messages, so only a call can tell them." : " If they write to us first, the assistant tells them."),
+    el("p", { class: "actions" }, callOr(lead), button("called", "I told them")),
+    b.canUndo && el("p", { class: "actions apart" }, button("undo", "Undo: put this visit back")));
 }
 
 async function changeVisit(b, action) {
   const name = shortName(data.leads.find((l) => l.id === b.leadId));
-  const done = { cancel: `Visit cancelled. Call ${name}, they haven't been told.`, undo: `The visit with ${name} is back on.`, called: `${name}: done.` }[action];
-  await change(b.id, "visit", { id: b.id, action }, () => done);
-  if (asking !== b.id) return;
-  asking = "";
-  draw({ now: true });
+  const done = {
+    cancel: () => `Visit cancelled. Call ${name}, they haven't been told.`,
+    undo: () => `The visit with ${name} is back on.`,
+    called: () => `Marked as told: ${name}.`,
+    uncalled: () => (data.calendar.calledOff.some((v) => v.id === b.id) ? `${name} is back on your list to call.` : `${name} knows by now: the assistant told them.`),
+  }[action];
+  await change(b.id, "visit", { id: b.id, action }, done, {
+    undo: action === "called" && (() => changeVisit(b, "uncalled")),
+    retry: action === "uncalled" && (() => changeVisit(b, "uncalled")),
+  });
 }
 
 // ---- days off
@@ -359,7 +391,11 @@ function drawDaysOff(leads, bookings, { today, lastDay, closedDays, daysOff }) {
     if ($(id).max !== lastDay) $(id).max = lastDay;
   }
   $("off-closed").textContent = closedDays.length ? `You never take visits on ${listed(Object.keys(WEEKDAYS).filter((d) => closedDays.includes(d)).map((d) => WEEKDAYS[d]), "or")}, so you don't need to block those.` : "";
-  $("off-block").disabled = sending.has("block");
+  for (const [id, words] of [["off-block", "Block"], ["off-open", "Open again"]]) {
+    $(id).disabled = sending.has("days-off");
+    $(id).textContent = sending.has(id) ? "Saving…" : words;
+  }
+  $("off-open").hidden = !daysOff.length;
   $("off-list").replaceChildren(...each(daysOff, (d) => {
     const id = `off-${d.from}`;
     const visits = visitsIn(d, bookings);
@@ -371,42 +407,87 @@ function drawDaysOff(leads, bookings, { today, lastDay, closedDays, daysOff }) {
           const lead = leads.find((l) => l.id === b.leadId);
           return [el("p", {}, `${slotWords(b.slot)}, ${nameOf(lead)}`), el("p", { class: "actions" }, callOr(lead))];
         })),
-      el("p", { class: "actions" }, el("button", { class: "btn secondary", type: "button", disabled: sending.has(id), "data-focus": id, onclick: () => change(id, "days-off", { action: "remove", ...d }, () => `${stretchWords(d)}: open for visits again.`) }, "Remove")));
+      el("div", { class: visits.length ? "apart" : "" },
+        d.from !== d.to && el("p", { class: "muted" }, "To open only some of these days, pick them in the form above and press Open again."),
+        el("p", { class: "actions" }, el("button", { class: "btn secondary", type: "button", disabled: sending.has("days-off"), "data-focus": id, onclick: () => openDays(d, id) },
+          sending.has(id) ? "Saving…" : d.from === d.to ? "Open this day again" : "Open all these days again"))));
   }), ...(daysOff.length ? [] : [el("p", { class: "card muted" }, "No days off coming up.")]));
 }
 
+// Two changes to the days off at the same time would each undo a part of the other on the screen.
+async function changeDays(button, body, done, after) {
+  if (sending.has("days-off")) return;
+  sending.add("days-off");
+  await change(button, "days-off", body, done, { ...after, sent: () => sending.delete("days-off") });
+}
+const picked = () => ({ from: $("off-from").value, to: $("off-to").value || $("off-from").value });
+// Empties the form, unless he has picked another day by now.
+const usedUp = ({ from, to }) => { if (picked().from === from && picked().to === to) $("off-form").reset(); };
+
+// Opens blocked days again: a whole entry of the list, or some days out of one. Undo blocks that entry as it was.
+function openDays({ from, to }, button) {
+  const { daysOff, today } = data.calendar;
+  const was = daysOff.filter((d) => d.from <= to && from <= d.to);
+  const again = was.length === 1 && { from: was[0].from < today ? today : was[0].from, to: was[0].to };
+  const undo = () => changeDays("off-block", { action: "block", ...again }, () => `${stretchWords(again)}: blocked again.`, { retry: undo });
+  changeDays(button, { action: "remove", from, to }, () => {
+    if (button === "off-open") usedUp({ from, to });
+    return `${stretchWords({ from, to })}: open for visits again.`;
+  }, { undo: again && undo });
+}
+$("off-open").addEventListener("click", () => { if ($("off-form").reportValidity()) openDays(picked(), "off-open"); });
+$("go-off").addEventListener("click", () => $("days-off").scrollIntoView());
+
 $("off-form").addEventListener("submit", (e) => {
   e.preventDefault();
-  const from = $("off-from").value;
-  const to = $("off-to").value || from;
-  change("block", "days-off", { action: "block", from, to }, () => {
-    // Unless he has picked another day by now.
-    if ($("off-from").value === from && ($("off-to").value || from) === to) $("off-form").reset();
+  const { from, to } = picked();
+  changeDays("off-block", { action: "block", from, to }, () => {
+    usedUp({ from, to });
     const visits = visitsIn({ from, to }, data.bookings).map((b) => shortName(data.leads.find((l) => l.id === b.leadId)));
     const names = listed([...visits.slice(0, 3), ...(visits.length > 3 ? [`${visits.length - 3} more`] : [])], "and");
     return `${stretchWords({ from, to })}: blocked.${visits.length ? ` Still on: ${visits.length === 1 ? "the visit" : "the visits"} with ${names}. Please call them.` : ""}`;
   });
 });
 
-// Sends one change to visits or days off, then shows what is true now: somebody else may have been first.
+// Sends one change to visits or days off. The server's answer is drawn at once; what else changed comes after.
 // name: what is being changed, so that a second tap does nothing. done: the words for when it worked.
-async function change(name, route, body, done) {
+// undo: takes it back. retry: for an Undo that didn't get through. sent: called when the answer is there.
+async function change(name, route, body, done, { undo, retry, sent = () => {} } = {}) {
   if (sending.has(name)) return;
   sending.add(name);
-  $("toast").hidden = true;
+  clearToast();
   const used = key;
   let words = done;
+  let late = false; // somebody else may have been first: show what is true before saying so
   try {
     draw({ now: true });
-    await call(api(route), { key: used, body });
+    const calendar = await call(api(route), { key: used, body });
+    if (key === used && data) {
+      newest++; // an answer already on its way is from before this
+      data = { ...data, calendar, bookings: bookingsAfter(body) };
+    }
   } catch (err) {
     if (key === used && isRefusal(err)) failed(err, used);
-    words = () => ([400, 404, 409].includes(err.status) ? err.message : `${err.status ? "LeadBot has a problem right now" : "No connection"}. That may not be saved: please check, and try again.`);
-  } finally { sending.delete(name); }
-  if (key === used) await refresh({ now: true });
+    late = [404, 409].includes(err.status);
+    const isAnswer = late || err.status === 400;
+    undo = isAnswer ? null : retry;
+    words = () => (isAnswer ? err.message : `${err.status ? "LeadBot has a problem right now" : "No connection"}. That may not be saved: please check, and try again.`);
+  } finally {
+    sending.delete(name);
+    sent();
+  }
+  if (late && key === used) await refresh({ now: true });
   if (key !== used || !data) return;
+  const text = words();
   draw({ now: true });
-  toast(words());
+  toast(text, undo);
+  await refresh();
+}
+// A visit goes off the list, or back on it.
+function bookingsAfter({ id, action }) {
+  if (action === "cancel") return data.bookings.filter((b) => b.id !== id);
+  const back = action === "undo" && data.calendar.calledOff.find((b) => b.id === id);
+  return back ? [...data.bookings.filter((b) => b.id !== id), back] : data.bookings;
 }
 
 function conversation(lead, id, title = "Read the conversation") {
@@ -431,7 +512,7 @@ function drawRequests(leads) {
     return el("article", { class: "card request", "data-spot": id }, row);
   }));
   if (!leads.length) $("requests").append(el("p", { class: "card muted" }, "No requests yet. New ones show up here by themselves."));
-  if (more > 0) $("requests").append(el("button", { class: "btn secondary", type: "button", onclick: () => { shown += PAGE; draw({ now: true }); } }, `Show more (${more})`));
+  if (more > 0) $("requests").append(el("button", { class: "btn secondary", type: "button", "data-focus": "more", onclick: () => { shown += PAGE; draw({ now: true }); } }, `Show more (${more})`));
 }
 
 // ---- Handled and Undo
@@ -439,13 +520,17 @@ function drawRequests(leads) {
 // Undo stays until the next tap on Handled; a message alone goes away by itself.
 let toastTimer = null;
 let undoFor = ""; // the request that Undo is about
+let undoing = false; // the bar stays until the answer is there, so a second tap can't reach what is under it
+function clearToast() { if (!undoing) $("toast").hidden = true; }
 function toast(text, undo, id = "") {
   undoFor = id;
+  undoing = false;
   clearTimeout(toastTimer);
   if (!undo) toastTimer = setTimeout(() => { $("toast").hidden = true; }, 8000);
   $("toast-text").textContent = text;
   $("undo").hidden = !undo;
-  $("undo").onclick = undo || null;
+  const since = Date.now();
+  $("undo").onclick = undo ? () => { if (Date.now() - since < 700) return; toast("Saving…"); undoing = true; undo(); } : null;
   $("toast").hidden = false;
 }
 
@@ -454,7 +539,7 @@ function toast(text, undo, id = "") {
 async function sendHandled(lead, handoffs, undo) {
   if (sending.has(lead.id)) return;
   sending.add(lead.id);
-  $("toast").hidden = true; // that was about the tap before
+  clearToast(); // that was about the tap before
   newest++; // an answer already on its way is from before this
   const used = key;
   const name = shortName(lead);

@@ -1,0 +1,12 @@
+[
+  {"from": "day3-check", "area": "question", "ctx": "fresh", "say": ["is the coupon good until the 30th?"], "expect": ["handoff-open:question", "not-booked"]},
+  {"from": "day3-check", "area": "question", "ctx": "fresh", "say": ["can i get a quote before the 20th?"], "expect": ["handoff-open:question", "not-booked"]},
+  {"from": "day3-check", "area": "question", "ctx": "fresh", "say": ["can you do the 10th street house?"], "expect": ["handoff-open:question", "not-booked"]},
+  {"from": "day3-check", "area": "question", "ctx": "fresh", "say": ["do you do the 5th wheel roofs?"], "expect": ["handoff-open:question", "not-booked"]},
+  {"from": "day3-check", "area": "question", "ctx": "fresh", "say": ["can you fix the 10th floor?"], "expect": ["handoff-open:question", "not-booked"]},
+  {"from": "day3-check", "area": "schedule", "ctx": "fresh", "say": ["is the 11th ok"], "expect": ["offers|confirm-prompt", "no-handoff"]},
+  {"from": "day3-check", "area": "schedule", "ctx": "fresh", "say": ["could you do it the 17th or 18th?"], "expect": ["offers|confirm-prompt", "no-handoff"]},
+  {"from": "day3-check", "area": "schedule", "ctx": "fresh", "say": ["can you come before the 12th?"], "expect": ["offers|confirm-prompt", "no-handoff"]},
+  {"from": "day3-check", "area": "schedule", "ctx": "fresh", "say": ["is the 12th still open?"], "expect": ["offers|confirm-prompt", "no-handoff"]},
+  {"from": "day3-check", "area": "schedule", "ctx": "fresh", "say": ["can you send someone by the 13th?"], "expect": ["offers|confirm-prompt", "no-handoff"]}
+]

@@ -186,8 +186,11 @@ The lead holds an upcoming visit.
 
 - Only the owner cancels a visit, on his page. Nothing is sent to the customer at that moment; the page tells him to call.
 - The next reply to that customer starts, once, with "Your visit on `<when>` was called off by `<business>`. You can call them at `<phone>`." and then goes on as usual. That holds for every kind of reply, also an emergency and an unsubscribe.
+- It counts as told only once the reply went out. A text that could not be sent, or an assistant that failed, changes nothing: the next reply says it again and the owner's page still asks him to call. After a STOP by text he should call in any case, because the phone company may hold the answer back.
+- Not said when the same customer booked that very time again, also through a new request: nothing is off for them. If they hold a visit at another time, "Your other visit still stands." is added, but not on the web when that visit came from another request.
+- Old news is left alone: from the day after the visit if the owner marked them as told, and after a week in any case. "Cancel" then means what it means for anyone without a visit.
 - No reply takes that visit for granted: no "see you Friday", no "you're booked". A message about it ("thanks", "are you still coming", "running late") gets new times, and a change or a cancellation also goes to the owner.
-- The old menu is history: "2" as the first message after it books nothing. After that they can book like anyone.
+- The old menu is history: "2" as the first message after it books nothing. After that they can book like anyone. A change they had asked for before the visit was called off stays on the owner's list, but no longer holds the conversation up.
 - "Cancel" from someone who hasn't heard yet is about the visit, not an unsubscribe.
 - Someone who unsubscribed gets no reply, so what they write goes to the owner: they don't know their visit was cancelled.
 - Told only in the conversation that booked the visit, or by text to the phone it was booked with. On the web, someone who types the same number learns nothing.
@@ -205,6 +208,7 @@ The lead holds an upcoming visit.
   - A question about it, or a time on it: "We're off Fri, Nov 13." and the next openings. This holds for days too far ahead to book as well.
   - The hours are never given without the days off of the next two weeks. "We can usually come within a day or two" is left out when one of the next two days is off.
   - A time that was on the menu, or waiting for YES, when its day got blocked: "Sorry, that time is gone. We're off Tue, Nov 10." and other times. Nothing is booked, whatever else the message says.
+  - "The 17th" is a day only when nothing after it says otherwise ("the 10th street house"). "Until the 30th" or "before the 20th" is about a visit only when they speak of one; "is the coupon good until the 30th?" is a question for the owner.
   - A visit that was already on that day stays booked. If its customer asks about the hours, the question goes to the owner.
 
 ## R13. Spanish

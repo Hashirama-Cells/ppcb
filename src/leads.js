@@ -23,6 +23,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const OFF_AHEAD = 365; // how far ahead a day can be blocked, in days
 const OFF_STRETCH = 92; // days in one go; longer is more likely a slip in the date
 const OFF_ENTRIES = 50;
+const NEWS_DAYS = 7; // how long after its day a called-off visit is still news to a customer nobody told
 
 export class LeadService {
   // store: a business-scoped view from Store.forBusiness(business.id)
@@ -34,6 +35,7 @@ export class LeadService {
     this.smsEnabled = business.demo === true
       ? false
       : smsEnabled ?? (twilioConfigured() && Boolean(normalizePhone(business.smsNumber)));
+    this.telling = new Set(); // called-off visits whose customer is being told right now
     this.limits = { ...DEFAULT_LIMITS, ...(business.demo === true && DEMO_LIMITS), ...(business.limits || {}) };
   }
 
@@ -109,18 +111,20 @@ export class LeadService {
     }
   }
 
+  // Answers whether the text went out.
   async #deliver(lead, reply) {
-    if (!reply || !this.canText(lead)) return;
+    if (!reply || !this.canText(lead)) return false;
     // What the phone was shown, for when it texts back (see #startTextLead).
     const isForm = !lead.phoneProven;
     if (isForm) this.store.updateLead(lead.id, { texted: { at: new Date().toISOString(), text: reply, slots: [...(lead.offeredSlots || [])], message: lead.message, address: lead.address, history: lead.apiMessages.length } });
     const result = await this.sms({ to: lead.phoneE164, from: this.business.smsNumber, body: reply })
       .catch((err) => ({ sent: false, reason: describeError(err) }));
-    if (result.sent) return;
+    if (result.sent) return true;
     console.error(`reply to lead ${lead.id} not texted: ${result.reason}`);
     if (isForm) this.store.updateLead(lead.id, { texted: null }); // so the next form may be texted
     // They heard nothing, so a person has to reach out. Someone who said stop needs no more from us.
     if (lead.status !== "opted_out") await this.#needsYou(lead, "undelivered", `our text to them could not be sent (${result.reason})`);
+    return false;
   }
 
   #holdsVisit(lead) {
@@ -144,27 +148,55 @@ export class LeadService {
 
   // Visits the business called off that this customer hasn't heard about from us. Those made with the same
   // number count only when the message came from that phone: on the web anyone can type a number.
+  // Old news is left alone: from the next day on if the owner told them, and after a week in any case.
   #untold(lead) {
     const theirs = (b) => b.leadId === lead.id || (lead.phoneProven && this.store.getLead(b.leadId)?.phoneE164 === lead.phoneE164);
-    return this.store.listBookings().filter((b) => b.cancelledAt && !b.toldAt && countsHere(this.business, b) && theirs(b));
+    const today = this.#today();
+    const isNews = (b) => b.slot.slice(0, 10) >= (b.calledAt ? today : addDays(today, -NEWS_DAYS));
+    const standing = this.#visits();
+    return this.store.listBookings().filter((b) => b.cancelledAt && !b.toldAt && countsHere(this.business, b) && theirs(b) && isNews(b)
+      && !standing.some((v) => this.#sameAgain(v, b)));
   }
 
-  // What the next reply has to open with, once. Returns the visits in words, or "".
+  // The same customer booked the very same time again, maybe through a new request.
+  #sameAgain(a, b) {
+    if (a.slot !== b.slot || a.leadId === b.leadId) return a.slot === b.slot;
+    const phone = (v) => this.store.getLead(v.leadId)?.phoneE164;
+    return this.business.demo !== true && Boolean(phone(a)) && phone(a) === phone(b);
+  }
+
+  // What the next reply has to open with, or null.
   // The menu that visit came from is history: a "2" now is no choice from it.
-  #tellCalledOff(lead) {
-    const visits = this.#untold(lead);
-    if (!visits.length) return "";
-    for (const b of visits) this.store.updateBooking(b.id, { toldAt: this.now().toISOString() });
-    const when = visits.map((b) => formatSlot(b.slot)).join(" and ");
+  #news(lead) {
+    const visits = this.#untold(lead).filter((b) => !this.telling.has(b.id));
+    if (!visits.length) return null;
+    for (const b of visits) this.telling.add(b.id);
+    const when = [...new Set(visits.map((b) => formatSlot(b.slot)))].join(" and ");
     // For the AI, whose own history still says "booked". Kept there whichever assistant answers this time.
     lead.apiMessages.push({ role: "user", content: `[Office note] The business called off this customer's visit on ${when}. It no longer stands. A sentence saying so goes in front of your next reply, so don't repeat it. They can book a new time.` });
     this.store.updateLead(lead.id, { offeredSlots: [], pendingSlot: null });
-    return when;
+    const other = upcomingBookingFor(this.ctx(lead, []), { leadId: lead.id, phoneE164: lead.phoneProven ? lead.phoneE164 : null });
+    const { name, phone } = this.business;
+    return { visits, when, words: `Your visit on ${when} was called off by ${name.replace(/\.$/, "")}. ${other ? "Your other visit still stands. " : ""}You can call them at ${phone}.` };
   }
 
-  #withNews(calledOff, reply) {
-    const { name, phone } = this.business;
-    return calledOff ? `Your visit on ${calledOff} was called off by ${name.replace(/\.$/, "")}. You can call them at ${phone}. ${reply}` : reply;
+  // Writes a reply and sends it. News of a called-off visit goes in front, and counts as told only once
+  // the reply went out: until then the next reply has it again, and the owner is still asked to call.
+  // write: makes the reply, given the called-off visits in words.
+  async #respond(lead, { byText = false, isForm = false, stop = false }, write) {
+    const news = this.#news(lead);
+    try {
+      const reply = [news?.words, await write(news?.when || "")].filter(Boolean).join(" ");
+      lead.transcript.push({ role: "agent", text: reply, at: new Date().toISOString() });
+      this.store.save();
+      const sent = byText || isForm ? await this.#deliver(lead, reply) : true;
+      // After a STOP the phone company may hold back even a text it took from us, so he should still call.
+      const mark = byText && stop ? "maybeToldAt" : "toldAt";
+      if (sent) for (const b of news?.visits || []) this.store.updateBooking(b.id, { [mark]: this.now().toISOString() });
+      return reply;
+    } finally {
+      for (const b of news?.visits || []) this.telling.delete(b.id);
+    }
   }
 
   // Someone asked us to stop. The owner still hears about water coming in.
@@ -222,16 +254,16 @@ export class LeadService {
     const events = [];
     const ctx = this.ctx(lead, events);
     const stop = this.#isStop(lead, ownWords); // read first: "cancel" may be about the visit that was called off
-    ctx.calledOff = this.#tellCalledOff(lead);
-    const reply = this.#withNews(ctx.calledOff, await this.#reply(ctx, userText, ownWords, isForm, stop));
-    lead.transcript.push({ role: "agent", text: reply, at: new Date().toISOString() });
-    this.store.save();
-    if (byText || isForm) await this.#deliver(lead, reply);
+    const reply = await this.#respond(lead, { byText, isForm, stop }, (calledOff) => {
+      ctx.calledOff = calledOff;
+      return this.#reply(ctx, userText, ownWords, isForm, stop);
+    });
     for (const e of events) await this.#emit(e);
     return reply;
   }
 
-  #newLead(fields) {
+  #newLead(given) {
+    const fields = Object.fromEntries(Object.entries(given).map(([key, v]) => [key, typeof v === "string" ? customersOwn(v) : v]));
     const lead = this.store.createLead({ ...fields, demo: this.business.demo === true });
     return this.store.updateLead(lead.id, { phoneE164: normalizePhone(lead.phone) });
   }
@@ -283,10 +315,7 @@ export class LeadService {
       // A new emergency still gets through, once.
       if (this.#urgency(full) === "sure" && !openHandoffs(lead, "emergency").length) {
         await this.#needsYou(lead, "emergency", `possible emergency: "${this.#urgentWords(full)}"`);
-        const reply = this.#withNews(this.#tellCalledOff(lead), `That sounds urgent. ${urgentAdvice(normalize(full), this.business)}`);
-        lead.transcript.push({ role: "agent", text: reply, at: new Date().toISOString() });
-        this.store.save();
-        if (byText) await this.#deliver(lead, reply);
+        const reply = await this.#respond(lead, { byText }, () => `That sounds urgent. ${urgentAdvice(normalize(full), this.business)}`);
         return { lead, reply };
       }
       // Told once, even if something else already needs the owner: from here on the assistant is silent.
@@ -391,25 +420,29 @@ export class LeadService {
   // What the owner's page needs for days off, and the cancelled visits he still has to call about.
   calendar() {
     const today = this.#today();
+    const all = this.store.listBookings().filter((b) => countsHere(this.business, b));
     return {
       today,
       lastDay: addDays(today, OFF_AHEAD),
       closedDays: DAY_KEYS.filter((d) => !this.business.hours?.[d]),
       daysOff: comingDaysOff(this.ctx(null, [])),
-      calledOff: this.store.listBookings()
-        .filter((b) => b.cancelledAt && !b.toldAt && !b.calledAt && countsHere(this.business, b) && b.slot.slice(0, 10) >= today)
-        .map((b) => ({ id: b.id, leadId: leadName(b.leadId), slot: b.slot, service: b.service, canUndo: !this.#whyNoUndo(b) })),
+      calledOff: all
+        .filter((b) => b.cancelledAt && !b.toldAt && !b.calledAt && b.slot.slice(0, 10) >= today)
+        .filter((b) => !all.some((v) => v.createdAt > b.createdAt && this.#sameAgain(v, b))) // the newest one says it all
+        .map((b) => ({ id: b.id, leadId: leadName(b.leadId), slot: b.slot, service: b.service, address: b.address, canUndo: !this.#whyNoUndo(b) })),
     };
   }
 
-  // Blocks a day or a stretch, or takes one off the list again. Visits already on those days stay.
+  // Blocks a day or a stretch, or opens days again, also in the middle of a stretch. Visits already on
+  // those days stay.
   changeDaysOff({ action, from, to }) {
     const today = this.#today();
     let list = comingDaysOff(this.ctx(null, []));
     if (action === "remove") {
-      const left = list.filter((d) => d.from !== from || d.to !== to);
-      if (left.length === list.length) throw new ConflictError("That day off isn't on your list any more.");
-      list = left;
+      if (!list.some((d) => d.from <= to && from <= d.to)) throw new ConflictError(from === to ? "That day isn't blocked." : "Those days aren't blocked.");
+      const left = list.flatMap((d) => (d.to < from || to < d.from ? [d] : [{ from: d.from, to: addDays(from, -1) }, { from: addDays(to, 1), to: d.to }]));
+      const works = ({ from: first, to: last }) => Array.from({ length: 7 }, (_, i) => addDays(first, i)).some((d) => d <= last && worksOn(this.business, d));
+      list = left.filter((d) => d.to >= today && works(d)); // a weekend that is left over needs no block
     } else {
       if (from < today) throw new ValidationError("That day is already over.");
       if (to > addDays(today, OFF_AHEAD)) throw new ValidationError("You can block days up to one year ahead.");
@@ -427,7 +460,8 @@ export class LeadService {
     return this.calendar();
   }
 
-  // The owner cancels a visit, takes that back, or says he has called the customer about it.
+  // The owner cancels a visit or takes that back ("undo"), says he has called the customer about it or
+  // takes that back ("uncalled").
   // Whoever comes second, or from an old page, gets a plain answer and changes nothing.
   changeVisit({ id, action }) {
     const visit = this.store.listBookings().find((b) => b.id === id && countsHere(this.business, b));
@@ -440,7 +474,7 @@ export class LeadService {
       if (isActiveBooking(visit)) throw new ConflictError("That visit is on again.");
       const why = action === "undo" && this.#whyNoUndo(visit);
       if (why) throw new ConflictError(why);
-      this.store.updateBooking(id, action === "undo" ? { cancelledAt: undefined } : { calledAt: visit.calledAt || this.now().toISOString() });
+      this.store.updateBooking(id, { undo: { cancelledAt: undefined }, called: { calledAt: visit.calledAt || this.now().toISOString() }, uncalled: { calledAt: undefined } }[action]);
     }
     const lead = this.store.getLead(visit.leadId);
     if (lead) this.store.updateLead(lead.id, this.#statusNow(lead));
@@ -449,6 +483,8 @@ export class LeadService {
 
   // Why a cancelled visit can't be put back, or null when it can.
   #whyNoUndo(visit) {
+    if (this.telling.has(visit.id)) return "They are writing to us right now and are being told that this visit is off. Please call them.";
+    if (visit.maybeToldAt) return "They may have heard that this visit is off, so it can't be put back. Please call them.";
     if (visit.toldAt || visit.calledAt) return "They have been told that this visit is off, so it can't be put back. Please call them.";
     if (visit.slot.slice(0, 10) < this.#today()) return "That visit's day is over.";
     if (this.#visits().some((b) => b.slot === visit.slot)) return "That time has been booked by someone else since. Please call them.";
@@ -535,9 +571,13 @@ export class LeadService {
 // A long message without its middle. The checks for stops and emergencies compare words far apart, so
 // their cost grows much faster than the text; a stop stands at one end, as a sentence of its own.
 function ends(text) {
-  const all = String(text || "").trim();
+  const all = customersOwn(String(text || "")).trim();
   return all.length <= 2 * READ_CHARS ? all : `${all.slice(0, READ_CHARS)}\n${all.slice(-READ_CHARS)}`;
 }
+
+// "[Office note]" and "[Form submission]" start the messages this program writes itself. In what a
+// customer types they lose the bracket that makes them count.
+const customersOwn = (text) => text.replace(/\[(?=\W{0,20}(?:office\W{0,20}note|form\W{0,20}submission))/gi, "(");
 
 export class ValidationError extends Error { status = 400; }
 export class NotFoundError extends Error { status = 404; }

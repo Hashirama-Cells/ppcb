@@ -138,7 +138,9 @@ export class ScriptedAgent {
     // Someone at the business already has to call them: keep passing things on.
     const pick = !found && !isForm ? readPick(t, lead.offeredSlots?.length || 0) : null;
     const picking = pick && !visit;
-    const promised = openHandoffs(lead).filter((h) => !h.note && FOLLOW_UP_KINDS.includes(h.kind));
+    // A change to a visit that was called off since then holds nothing up: they can book like anyone.
+    const settled = (h) => h.kind === "reschedule" && !visit && store.listBookings().some((b) => b.leadId === lead.id && b.cancelledAt >= h.at);
+    const promised = openHandoffs(lead).filter((h) => !h.note && FOLLOW_UP_KINDS.includes(h.kind) && !settled(h));
     // It stays on the owner's list, but after two days a new message is read as a new message. A change
     // to a visit still coming up waits for as long as the visit does.
     const waitingOn = promised.find((h) => ctx.now() - Date.parse(h.at) < ON_HOLD_MS || (visit && h.kind === "reschedule")) || (WAITING.test(t) && !GREETING.test(bare(t)) ? promised[0] : undefined) || (promised.length ? undefined : this.#stillWaits(ctx, t));
