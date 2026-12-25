@@ -189,7 +189,8 @@ export class FallbackAgent {
 
   async respond(ctx, userText) {
     const { lead, store } = ctx;
-    if (ctx.aiSpent?.()) return this.backup.respond(ctx, userText); // enough for today (see leads.js)
+    // A tap on one of the backup's own buttons needs no reading; after that, enough for today (see leads.js).
+    if (ctx.choice || ctx.aiSpent?.()) return this.backup.respond(ctx, userText);
     const saved = lead.apiMessages.length;
     try {
       const reply = await this.primary.respond(ctx, userText);

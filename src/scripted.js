@@ -52,6 +52,9 @@ export class ScriptedAgent {
     const say = (...parts) => [intro, ...leadIn, ...parts].filter(Boolean).join(" ").replace(/! Thanks, I've/g, "! I've");
     const pass = (kind, reason, options) => flagNeedsYou(ctx, kind, `${reason}: "${raw.slice(0, 140)}"`, options);
 
+    const tapped = ctx.choice && this.#tapped(ctx, { choice: ctx.choice, visit, pending, say });
+    if (tapped) return tapped;
+
     const reaction = tapback(raw);
     if (reaction) return reaction.agrees && pending ? this.#book(ctx, pending, say) : say("Got it, thanks!");
 
@@ -256,7 +259,7 @@ export class ScriptedAgent {
     if (isForm || !bare(t)) return this.#offer(ctx, null, say, bare(t) ? ifUrgent : ""); // the form is already saved with the lead
     if (isNo(t)) return this.#askForDay(ctx, visit, said, t, say, ifUrgent);
     if ((isYes(t) || isThanks(t)) && lead.offeredSlots?.some((s) => !open.includes(s))) return this.#offer(ctx, null, say);
-    if ((isYes(t) || isThanks(t)) && lead.offeredSlots?.length) return say(`Great! Which time works best? ${replyWith(lead.offeredSlots.length)}.`);
+    if ((isYes(t) || isThanks(t)) && lead.offeredSlots?.length) return say("Great! Which time works best?", this.#withButtons(ctx, { slots: lead.offeredSlots, said: `${replyWith(lead.offeredSlots.length)}.`, instead: "" }));
     if (visited && !lead.offeredSlots?.length) {
       if (isYes(t)) return say("You're welcome.");
       pass("other", "wrote after their visit");
@@ -268,6 +271,22 @@ export class ScriptedAgent {
     if (pending && !found && agreesInPart(t, waysToSay(pending)) && open.includes(pending)) return this.#askToConfirm(ctx, pending, say, [], ifUrgent);
     // Nothing above could read this one, so the number goes with it: no list of words covers every emergency.
     return this.#offer(ctx, null, say, intro ? "" : again ? `Thanks, I've passed that on to ${business.name.replace(/\.$/, "")}.` : "Thanks, I've added that to your request.", ifUrgent);
+  }
+
+  // A button on our own page (see choices.js). It names the exact time, so nothing has to be read, and only that time
+  // is booked. Null when they hold another visit: then it is read like any other message about a change.
+  #tapped(ctx, { choice, visit, pending, say }) {
+    const { lead } = ctx;
+    if (visit) return choice === visit.slot ? say(`You're booked for ${formatSlot(visit.slot)}.`) : null;
+    const open = openSlots(ctx);
+    if (choice === "none") return this.#laterTimes(ctx, open, say, []);
+    if (choice === "other") {
+      const others = [...new Set([...(lead.offeredSlots || []), ...open])].filter((s) => open.includes(s) && s !== pending).slice(0, 3).sort();
+      return others.length ? this.#offer(ctx, others, say, "No problem! Here are some other times.") : this.#noTimes(ctx, say, []);
+    }
+    if (ctx.calledOff) return this.#offer(ctx, null, say, "If you'd still like a visit, pick a new time.");
+    if (open.includes(choice)) return this.#book(ctx, choice, say);
+    return this.#offer(ctx, null, say, dayOffCheck(ctx)(choice.slice(0, 10)) ? goneNote(choice) : `Sorry, ${formatSlot(choice)} isn't open any more.`);
   }
 
   #chooseSlot(ctx, text) {
@@ -397,7 +416,7 @@ export class ScriptedAgent {
   #askToConfirm(ctx, slot, say, info = [], after = "") {
     if (!openSlots(ctx).includes(slot)) return this.#offer(ctx, null, say, ...info, this.#gone(ctx, slot), after);
     ctx.store.updateLead(ctx.lead.id, { pendingSlot: slot });
-    return say(...info, `Book ${formatSlot(slot)}? Reply YES to confirm.`, info.some((s) => s.includes(ctx.business.phone)) ? "" : after);
+    return say(...info, this.#withButtons(ctx, { slots: [slot], confirm: true, said: `Book ${formatSlot(slot)}? Reply YES to confirm.`, instead: `Book ${formatSlot(slot)}?` }), info.some((s) => s.includes(ctx.business.phone)) ? "" : after);
   }
 
   #laterTimes(ctx, open, say, info) {
@@ -433,7 +452,14 @@ export class ScriptedAgent {
       return say(...before, `${this.#offWithin(ctx, business.bookingDaysAhead || 7).length ? "We have no open times right now" : "We're fully booked right now"}; someone from ${business.name} will call you to find a time. You can also call ${business.phone}.`);
     }
     store.updateLead(lead.id, { offeredSlots: list });
-    return say(...before, `We have openings: ${list.map((s, i) => `${i + 1}) ${formatSlot(s)}`).join("  ")}. ${replyWith(list.length)} to book.`);
+    const said = `We have openings: ${list.map((s, i) => `${i + 1}) ${formatSlot(s)}`).join("  ")}. ${replyWith(list.length)} to book.`;
+    return say(...before, this.#withButtons(ctx, { slots: list, said, instead: list.length > 1 ? "Which time works for you?" : "Does this time work for you?" }));
+  }
+
+  // Our own pages show the times of this reply as buttons (see choices.js). Answers the sentence for everybody else.
+  #withButtons(ctx, offer) {
+    ctx.offer = offer;
+    return offer.said;
   }
 
   // Why a time they were shown can't be booked any more.

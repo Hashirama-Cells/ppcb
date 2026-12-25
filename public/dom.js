@@ -1,4 +1,4 @@
-// Builds the parts of the dashboard and the owner's page. Text is always added as text, so nothing a
+// Builds the parts of the pages. Text is always added as text, so nothing a
 // customer types can become part of the page.
 export const $ = (id) => document.getElementById(id);
 
@@ -38,7 +38,7 @@ export const saved = (storage) => ({
 });
 
 // Answers the JSON, or throws an error whose status is the HTTP status (0: no connection).
-export async function call(path, { key, body } = {}) {
+export async function call(path, { key, body, wait = 15_000 } = {}) {
   let r;
   try {
     r = await fetch(path, {
@@ -46,7 +46,7 @@ export async function call(path, { key, body } = {}) {
       headers: { ...(key && { authorization: `Bearer ${key}` }), ...(body && { "content-type": "application/json" }) },
       body: body && JSON.stringify(body),
       cache: "no-store",
-      signal: AbortSignal.timeout?.(15_000),
+      signal: AbortSignal.timeout?.(wait),
     });
   } catch { throw Object.assign(new Error("no connection"), { status: 0 }); }
   const data = await r.json().catch(() => null);

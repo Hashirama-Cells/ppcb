@@ -136,9 +136,14 @@ export class Store {
         store.save();
       },
 
-      createLead({ name, phone, email, address, service, message, source, smsConsent, demo = false, phoneE164 = null, extra = null }) {
+      createLead(fields) {
+        return this.addLead(this.draftLead(fields));
+      },
+
+      // One that isn't kept yet.
+      draftLead({ name, phone, email, address, service, message, source, smsConsent, demo = false, phoneE164 = null, extra = null }) {
         const clip = (v, n) => String(v || "").trim().slice(0, n).toWellFormed();
-        const lead = {
+        return {
           id: crypto.randomUUID(),
           businessId,
           name: clip(name, 100),
@@ -158,8 +163,11 @@ export class Store {
           apiMessages: [], // raw Claude conversation, kept append-only
           ...(extra && { extra }), // over a daily limit: "visitor", "busy" or "phone" (see leads.js)
         };
+      },
+
+      addLead(lead) {
         store.data.leads.push(lead);
-        if (demo) this.trimTrials(lead);
+        if (lead.demo) this.trimTrials(lead);
         store.save();
         return lead;
       },

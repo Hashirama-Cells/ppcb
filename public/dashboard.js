@@ -8,7 +8,6 @@ let slug = params.get("b");
 let password = store.get(PASSWORD) || "";
 let timer = null;
 let limit = 100; // requests asked for, and as many that wait for the owner
-let link = ""; // the new owner link, while it is on screen
 
 // Old bookmarks hold the password: take it out of the address bar. Anyone can send a link, so it is only
 // filled in for you to press the button, and never takes the place of the one that works.
@@ -55,7 +54,6 @@ async function start() {
   $("picker").value = slug;
   $("picker-row").hidden = list.length < 2;
   $("title").textContent = `${list.find((b) => b.id === slug)?.name || slug} dashboard`;
-  $("demo-link").href = `/demo.html?b=${encodeURIComponent(slug)}`;
   loadSetup(false);
   loadLink();
   loadAlerts();
@@ -91,9 +89,8 @@ $("recheck").addEventListener("click", () => loadSetup(true));
 // ---- the owner's private link
 
 function showLink({ exists, createdAt, key }) {
-  link = key ? `${location.origin}/owner.html?b=${encodeURIComponent(slug)}#k=${key}` : "";
-  $("link").value = link;
-  $("link-new").hidden = !link;
+  $("link").value = key ? `${location.origin}/owner.html?b=${encodeURIComponent(slug)}#k=${key}` : "";
+  $("link-new").hidden = !key;
   $("link-state").textContent = exists
     ? `The owner has a private link, made ${new Date(createdAt).toLocaleString()}. It opens this business only.`
     : "The owner has no link yet. A link opens a page with this business's requests and visits, and nothing else.";
@@ -122,12 +119,25 @@ async function changeLink(action, question) {
 $("link-create").addEventListener("click", () => changeLink("create"));
 $("link-replace").addEventListener("click", () => changeLink("replace", "Make a new link? The old one stops working at once, and the owner needs the new one."));
 $("link-remove").addEventListener("click", () => changeLink("remove", "Remove the link? The owner can't open his page any more."));
-$("link-copy").addEventListener("click", async () => {
-  $("link").select();
+async function copy(field, state, done) {
+  $(field).select();
   let copied;
-  try { await navigator.clipboard.writeText(link); copied = true; } catch { copied = document.execCommand("copy"); }
-  $("link-state").textContent = copied ? "Copied. Now send it to the owner." : "Couldn't copy by itself. Press and hold the link to copy it.";
-});
+  try { await navigator.clipboard.writeText($(field).value); copied = true; } catch { copied = document.execCommand("copy"); }
+  $(state).textContent = copied ? done : "Couldn't copy by itself. Press and hold the link to copy it.";
+}
+$("link-copy").addEventListener("click", () => copy("link", "link-state", "Copied. Now send it to the owner."));
+
+// ---- the page for a live business's customers. A demo has the demo page instead.
+
+function showCustomerPage(isDemo) {
+  const address = isDemo ? `/demo.html?b=${encodeURIComponent(slug)}` : `/r/${encodeURIComponent(slug)}`;
+  if ($("demo-link").getAttribute("href") === address) return; // drawn already, and maybe selected to copy it
+  $("page-box").hidden = isDemo;
+  $("page-link").value = location.origin + address;
+  $("demo-link").href = address;
+  $("demo-link").textContent = isDemo ? "Live demo" : "Customer page";
+}
+$("page-copy").addEventListener("click", () => copy("page-link", "page-state", "Copied. It opens the page this business's customers use."));
 
 // ---- alerts on the owner's phone
 
@@ -179,6 +189,7 @@ async function load() {
   try {
     const [stats, about, leads, bookings] = await Promise.all([get(api("stats")), get(api("about")), get(api(`leads?limit=${limit}`)), get(api("bookings"))]);
     $("load-note").hidden = true;
+    showCustomerPage(about.demo);
     $("s-leads").textContent = stats.leads;
     $("s-booked").textContent = stats.booked;
     $("s-needs").textContent = stats.needsHuman;
@@ -196,7 +207,7 @@ async function load() {
       cell("Last message", l.transcript.at(-1)?.text))));
     const more = about.all.requests - leads.length;
     if (more > 0) $("leads").append(emptyRow(6, `${more} more requests. `, el("button", { type: "button", onclick: () => { limit += 100; load(); } }, "Load more")));
-    if (!leads.length) $("leads").append(emptyRow(6, "No leads yet. Try the ", el("a", { href: $("demo-link").href }, "demo"), "."));
+    if (!leads.length) $("leads").append(emptyRow(6, "No leads yet.", about.demo && [" Try the ", el("a", { href: $("demo-link").href }, "demo"), "."]));
   } catch (e) {
     if (e.status === 401) { password = ""; store.remove(PASSWORD); return askPassword("The password has changed. Type the new one."); }
     $("load-note").textContent = `Could not load the newest numbers (${e.message}). Trying again.`;

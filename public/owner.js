@@ -189,6 +189,8 @@ function draw({ now = false } = {}) {
   keepPlace(() => {
     const { about, leads, bookings, calendar } = data;
     document.title = $("biz").textContent = about.name;
+    $("own-page").hidden = about.demo;
+    $("own-link").href = $("own-link").textContent = `${location.origin}/r/${encodeURIComponent(slug)}`;
     drawBanner(data);
     drawNeeds(leads);
     drawVisits(leads, bookings, calendar);

@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{name}}: request service</title>
+<meta name="robots" content="noindex, nofollow">
+<meta name="format-detection" content="telephone=no">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="request">
+  <h1>{{name}}</h1>
+  <p class="call-bar"><a class="btn" href="tel:{{tel}}">Call {{phone}}</a></p>
+  <p>An automated assistant answers here. In an emergency, call. If anyone is in danger, call 911 first.</p>
+  <noscript><p class="banner">This form needs JavaScript. Please call {{phone}}.</p></noscript>
+  <p id="load-note" class="banner" role="alert" hidden></p>
+  <form id="form" class="card" method="post">
+    <h2>Request service</h2>
+    <fieldset id="form-fields">
+    <label for="name">Name</label><input id="name" name="name" maxlength="100" autocomplete="name" required>
+    <label for="phone">Phone</label><input id="phone" name="phone" type="tel" maxlength="40" autocomplete="tel" required pattern="(?:\D*\d){10}.*" title="A phone number with the area code">
+    <label for="address">Address <span class="muted">(optional)</span></label><input id="address" name="address" maxlength="300" autocomplete="street-address">
+    <label for="service">Service</label><select id="service" name="service"><option value="">Choose one, if you know</option></select>
+    <label for="message">What's going on?</label><textarea id="message" name="message" rows="3" maxlength="2000"></textarea>
+    <!-- A trap for programs that fill in everything. Browsers and screen readers skip what is hidden. -->
+    <div hidden><label for="more_info_2">Leave this empty</label><input id="more_info_2" name="more_info_2" tabindex="-1" autocomplete="off" data-1p-ignore data-lpignore="true" data-bwignore></div>
+    <label id="consent" class="consent" hidden><input type="checkbox" name="smsConsent" value="true" disabled> <span>I agree to receive text messages about my request from <span class="biz-name">{{name}}</span>. Msg &amp; data rates may apply. Reply STOP to opt out.</span></label>
+    <p id="web-only" class="muted" hidden><span class="biz-name">{{name}}</span> will call you. We don't send texts: the conversation is on this page only.</p>
+    <p><button id="form-send" class="btn" type="submit" disabled>Send</button></p>
+    </fieldset>
+    <div id="form-notice" class="banner" role="alert" hidden></div>
+  </form>
+  <section id="chat-card" class="card" aria-labelledby="chat-title" hidden>
+    <h2 id="chat-title">Your request</h2>
+    <div id="chat" class="chat" role="log" aria-label="Conversation" tabindex="0"></div>
+    <div id="choices" class="choices" role="group" aria-label="Your choices"></div>
+    <form id="reply" class="row"><input id="text" placeholder="Type a message" aria-label="Your message" maxlength="1000" autocomplete="off" disabled><button id="reply-send" class="btn" disabled>Send</button></form>
+    <div id="notice" class="banner" role="status" hidden></div>
+  </section>
+  <p><button id="restart" class="btn secondary" type="button" hidden>Start over</button></p>
+</main>
+<footer>Automated by LeadBot</footer>
+<script type="module" src="/request.js"></script>
+</body>
+</html>

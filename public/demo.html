@@ -21,19 +21,20 @@
       <label for="service">Service</label><select id="service" name="service"></select>
       <label for="message">What's going on?</label><textarea id="message" name="message" rows="3" maxlength="2000" placeholder="Describe what you need"></textarea>
       <label class="consent"><input type="checkbox" name="smsConsent" value="true"> <span>I agree to receive text messages about my request from <span class="biz-name">this business</span>. Msg &amp; data rates may apply. Reply STOP to opt out.</span></label>
-      <p><button class="btn" type="submit">Send</button></p>
+      <p><button id="form-send" class="btn" type="submit">Send</button></p>
       <p id="form-notice" class="banner" role="alert" hidden></p>
       </fieldset>
     </form>
     <div id="chat-card" class="card">
       <h3>Conversation</h3>
-      <div id="chat" class="chat" aria-live="polite"></div>
-      <form id="reply" class="row"><input id="text" placeholder="Reply…" aria-label="Your reply" maxlength="1000" autocomplete="off" disabled><button class="btn" disabled>Send</button></form>
+      <div id="chat" class="chat" role="log" aria-label="Conversation" tabindex="0"></div>
+      <div id="choices" class="choices" role="group" aria-label="Your choices"></div>
+      <form id="reply" class="row"><input id="text" placeholder="Reply…" aria-label="Your reply" maxlength="1000" autocomplete="off" disabled><button id="reply-send" class="btn" disabled>Send</button></form>
       <p id="notice" class="banner" role="status" hidden></p>
       <p><button id="restart" class="btn secondary" type="button" hidden>Start over</button></p>
     </div>
   </div>
 </main>
-<script src="/demo.js"></script>
+<script type="module" src="/demo.js"></script>
 </body>
 </html>

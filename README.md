@@ -2,7 +2,7 @@
 
 LeadBot answers a local service business's new leads within seconds, replies to common questions in words the owner approved, and books them into an open appointment slot. Emergencies, upset customers and anything it can't handle are passed to the owner.
 
-It answers on the demo page today. It answers by text message once a business has its own approved text number ([section 4](#4-real-text-messages-twilio)).
+It answers on a web page that each business gets for its customers. It answers by text message once a business has its own approved text number ([section 4](#4-real-text-messages-twilio)).
 
 You sell it to businesses like plumbers, HVAC companies, roofers and cleaners for a setup fee plus a monthly fee. One LeadBot server can run many businesses. See [`docs/sales-playbook.md`](docs/sales-playbook.md) for how to find and sign customers.
 
@@ -49,6 +49,13 @@ This creates `config/businesses/peak-roofing.json` and prints the demo link (`/d
 New businesses start with `"demo": true`. Their demo page says clearly that it's a demo not run by them, and it never sends real texts. When they become a paying client (their trial leads and visits then stop counting), change it to `"demo": false` and set their two phone numbers **on the server, not in the file** (in Render: the Environment tab). A file in this project can be read by anyone who can see the project, and stays in its history. For `peak-roofing` the settings are:
 - `SMS_NUMBER_PEAK_ROOFING`: the Twilio number that texts their leads (see section 4).
 - `OWNER_PHONE_PEAK_ROOFING`: the owner's mobile. They get a text for every booking and every lead that needs them. Alerts in an app on his phone work without texting; see below.
+
+**The customer page.** A live business has its own page at `/r/<business>`, such as `/r/peak-roofing`. The dashboard shows the link with a copy button, and the owner finds it on his page too. He can put it on his website, or send it to people. It shows the business's name, a button that calls it, a short form and then the conversation. Times come as buttons, and typing works as well.
+
+- While a business is a demo, that address leads to its demo page. Once it is live, the demo link leads to the customer page. So no customer sees a demo, and nobody takes a demo for the real thing.
+- The box to agree to texts shows only when texting is on for that business. When it is off, the page says that the business will call and that the conversation is on this page only.
+- The phone keeps the conversation for a day after the last message, so a reload doesn't lose it. **Start over** clears it.
+- Search engines are asked not to list the page, so that it doesn't show up in place of the business's own website.
 
 **Give the owner his page.** On the dashboard, pick the business and press **Create a link** under "Owner link". Copy it right away, because it is shown only once, and send it to the owner. It opens a page made for a phone: who needs him, with a Call button and **Handled**; upcoming visits with the address, a map and **Cancel visit**; his **days off**; and every request with its conversation. The link opens that one business and nothing else, and his phone remembers it. If he loses his phone or the link gets around, press **Replace the link**: the old one stops working at once. "Forget this phone" signs the phone out, but the link may still be in its messages and browser history, so replace the link whenever the phone changes hands. The alert app on the old phone knows nothing about that: if phone alerts are on, also make a **New channel** (the dashboard asks you after replacing the link). A wrong or old link never makes his phone forget the one that works.
 
@@ -98,7 +105,7 @@ There's also a `Dockerfile` if you'd rather host it elsewhere (Railway, Fly.io, 
 
 How LeadBot behaves once SMS is on:
 
-- **Form leads are only texted if they ticked the consent box.** The demo form has the standard wording; copy it onto the client's real form. Leads without consent are marked "needs human" and the owner is alerted to call them.
+- **Form leads are only texted if they ticked the consent box.** The customer page and the demo form have the standard wording; copy it onto the client's own form if he has one. Leads without consent are marked "needs human" and the owner is alerted to call them.
 - **Anyone who texts the number first counts as opted in.** They get a reply and become a lead.
 - **A form's first answer is texted; what follows is answered where it was written.** Someone who answers that text carries on by text, with the times it gave.
 - **If a text can't be sent, the owner is told** to contact that person instead.
@@ -117,6 +124,8 @@ How LeadBot behaves once SMS is on:
 | Someone runs up your AI bill | 1000 AI replies per business per day (300 for a demo), 100 per visitor. After that the assistant without AI answers |
 | Someone floods the owner's phone | At most 20 alert texts an hour and 60 a day, 8 a day caused by one web visitor and 3 an hour about one customer, and then one that says there is more on his page. A customer's first emergency, a new visit and the first message about one have room of their own, and those that come by text don't share it with the web form. When it is used up, one text an hour says there are more. Alerts in the app follow the same limits, with room of their own for new requests (40 a day) and reminders, and part of the day's alerts is kept for emergencies ([section 2](#2-add-a-business-or-make-a-prospects-demo)). Alerts hold a plain first name and none of the customer's links |
 | Someone enters a stranger's number to harass them | Anyone can tick the consent box for someone else, so forms cause at most one text per number per day, and messages typed on the web are never texted. A number that texted STOP gets nothing more until that phone writes again. The greeting repeats a name only if it is a plain name, never a link. When requests with one number don't all say the same, none of it is used, and the assistant asks |
+| Programs that fill in every form | Our own forms have a field that people, browsers and screen readers don't get to see. A form with something in it gets the usual answer, but isn't kept and alerts nobody. It is kept if the words sound urgent, and as soon as somebody writes on in that conversation |
+| One request arrives twice (a double tap, a bad connection, a reload) | The page gives each thing it sends a random id, and a repeat gets the first answer again. The id counts only together with the very same words, so it opens nothing |
 | "SMS pumping" fraud with expensive foreign numbers | Only US and Canadian numbers are texted, not other +1 countries or 900 lines, unless you set `SMS_ALLOWED_COUNTRY_CODES` |
 | Fake incoming texts | Every incoming text must carry Twilio's signature, and one that arrives twice is answered once; none are accepted until `TWILIO_AUTH_TOKEN` is set |
 | A stranger learns the name of an alert channel | The name is 160 random bits, is never logged, and is shown only on the owner's page. An alert holds no phone number, address or customer's words, and nothing in LeadBot is done because of one |
@@ -170,15 +179,18 @@ You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay":
 Each business has its own endpoints under `/api/b/<business>/`:
 
 ```
-POST /api/b/<business>/leads                {name, phone, email, address, service, message, source, smsConsent}  -> {lead, reply}
-POST /api/b/<business>/leads/:id/messages   {text}  -> {lead, reply}
+POST /api/b/<business>/leads                {name, phone, email, address, service, message, source, smsConsent, requestId}  -> {lead, reply, choices}
+POST /api/b/<business>/leads/:id/messages   {text, requestId} or {choice, requestId}  -> {lead, reply, choices}
 POST /api/sms/inbound   Twilio webhook (all businesses; matched by the "To" number)
 ```
 
 - **Website form:** POST the form to `/api/b/<business>/leads`. Form-encoded and JSON bodies both work. Every value must be text (put phone numbers in quotes in JSON), and a phone or email is required. Include a consent checkbox named `smsConsent` with value `true`.
 - **Facebook/Google lead ads:** use a Zapier or Make "new lead" trigger, then a webhook step to the same address.
 
-The reply comes back in the response, and the form's first answer also goes out by text when texting is on and the customer agreed to it. `lead` holds `id`, `name`, `stopped` (they asked for no more messages) and `transcript` (this web conversation only). **Without texting, a customer who used the website form doesn't see the reply**, unless the website shows it to them.
+The reply comes back in the response, and the form's first answer also goes out by text when texting is on and the customer agreed to it. `lead` holds `id`, `name`, `stopped` (they asked for no more messages) and `transcript` (this web conversation only). **Without texting, a customer who used the website form doesn't see the reply**, unless the website shows it to them. The customer page (`/r/<business>`) does that, so linking to it is the easiest way.
+
+- `requestId` is optional: 20 to 64 random letters and digits, new for each request or message. Sending the same thing again with the same id gives the first answer again and does nothing else.
+- `choices` is there when the reply offers times or asks for a yes, and otherwise `null`: `text` is the reply without "Reply 1, 2 or 3", and `options` lists a `label` for each button and the `choice` to send back when it is pressed. A time is sent as `2026-11-10 10:00`. If it is gone by then, nothing is booked and the reply offers others. AI replies come without `choices`.
 
 Private endpoints read `Authorization: Bearer <password or key>` and nothing else; `?token=` in the address no longer works.
 

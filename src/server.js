@@ -9,7 +9,7 @@ import { ConfigError, ROOT, loadBusinesses, defaultBusinessId, legacyOwnerId, pu
 import { DataFileError, Store } from "./store.js";
 import { createAgent, detectMode } from "./agent.js";
 import { LeadService } from "./leads.js";
-import { actionOf, dayOffFields, handledFields, leadFields, messageText, visitFields } from "./input.js";
+import { actionOf, dayOffFields, handledFields, leadFields, messageFields, visitFields } from "./input.js";
 import { authorize, changeOwnerLink, isProduction, ownerLink } from "./auth.js";
 import { DAY_MS, TEN_MINUTES, rateLimiter, visitorLimiter } from "./limits.js";
 import { errorTrail } from "./log.js";
@@ -131,6 +131,26 @@ function readUrl(req) {
 
 // The pages, read once: they change only with a new version. The disk is never asked for a name a visitor sent.
 const pages = new Map(fs.readdirSync(PUBLIC).map((name) => [`/${name}`, fs.readFileSync(path.join(PUBLIC, name))]));
+// The page for a business's own customers. Its name and number are put in here, so that they are on the screen before
+// (and also when) anything else loads.
+const requestPage = pages.get("/request.html").toString();
+pages.delete("/request.html");
+const REQUEST_PAGE = /^\/(?:r(?:\/([^?#]*?)\/?)?|request\.html)(?:[?#]|$)/;
+const escapeHtml = (text) => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+function customerPage({ name, phone }) {
+  const values = { name, phone, tel: normalizePhone(phone) || phone.replace(/\D/g, "") };
+  return requestPage.replace(/\{\{(\w+)\}\}/g, (_, key) => escapeHtml(values[key]));
+}
+const pageOf = ({ business: { id, demo } }) => (demo === true ? `/demo.html?b=${id}` : `/r/${id}`);
+
+function sendPage(res, status, page, type = TYPES[".html"]) {
+  res.writeHead(status, { ...SECURITY_HEADERS, "content-type": type });
+  res.end(page);
+}
+function sendTo(res, address) {
+  res.writeHead(302, { ...SECURITY_HEADERS, location: address, "cache-control": "no-store" });
+  res.end();
+}
 
 function send(res, status, data) {
   res.writeHead(status, { ...SECURITY_HEADERS, "content-type": "application/json", "cache-control": "no-store" });
@@ -159,7 +179,9 @@ const OPERATOR_ROUTES = {
 
 // What a visitor may see. No status: it would show whether the number he typed already has a visit.
 const publicLead = (l) => ({ id: l.id, name: l.name, stopped: l.status === "opted_out", transcript: l.transcript.map(({ role, text, at }) => ({ role, text, at })) });
-const publicBusiness = ({ id, name, agentName, phone, services, serviceArea, demo }) => ({ id, name, agentName, phone, services, serviceArea, demo: demo === true });
+const publicBusiness = ({ business: { id, name, agentName, phone, services, serviceArea, demo }, smsEnabled }) => ({ id, name, agentName, phone, services, serviceArea, demo: demo === true, texting: smsEnabled });
+// choices: what the reply lets them choose from, for a page that shows buttons (see choices.js).
+const publicAnswer = ({ lead, reply, choices }) => ({ lead: publicLead(lead), reply, choices: choices || null });
 
 // services: Map of business id -> LeadService
 export function createServer({ services, defaultId, env = process.env, limits = {}, setup = null }) {
@@ -185,13 +207,19 @@ export function createServer({ services, defaultId, env = process.env, limits = 
     return authorize(req, service?.business.id ?? null, env, service?.store, { spent: () => wrongKeys.spent(key), add });
   };
   const refuse = (res, [status, error]) => send(res, status, { error });
-  const tooMany = (res, { business }) => send(res, 429, { error: `Too many requests from this connection. Please wait a while, or call ${business.phone}.` });
   const isOnline = Boolean(env.RENDER) || /^https:/i.test(publicUrl(env));
 
   // Nothing a visitor sends may escape this try: an error outside it would stop the whole server.
   const server = http.createServer({ connectionsCheckingInterval: 5000 }, async (req, res) => {
     try {
       if (isOnline) res.setHeader("strict-transport-security", "max-age=31536000");
+      const customers = req.method === "GET" && REQUEST_PAGE.exec(req.url); // people may type or shorten this address, so nothing in it is an error
+      if (customers) {
+        const service = services.get(customers[1]?.toLowerCase());
+        if (!service) return sendPage(res, 404, pages.get("/unavailable.html"));
+        if (service.business.demo === true) return sendTo(res, pageOf(service));
+        return sendPage(res, 200, customerPage(service.business));
+      }
       const url = readUrl(req);
       const p = url.pathname;
       const open = PUBLIC_ROUTES.test(p);
@@ -226,21 +254,20 @@ export function createServer({ services, defaultId, env = process.env, limits = 
         const service = services.get(b[1]);
         if (!service) return send(res, 404, { error: "unknown business" });
         const rest = b[2];
-        if (req.method === "GET" && rest === "/business") return send(res, 200, publicBusiness(service.business));
+        if (req.method === "GET" && rest === "/business") return send(res, 200, publicBusiness(service));
         if (req.method === "POST" && rest === "/leads") {
           const visitor = visitorOf(req, env);
           const { leads } = service.business.demo === true ? demo : live;
-          if (!leads(visitor)) return tooMany(res, service);
-          const { lead, reply } = await service.intake(leadFields(await readJson(req)), { visitor });
-          return send(res, 201, { lead: publicLead(lead), reply });
+          const isOver = !leads(visitor);
+          return send(res, 201, publicAnswer(await service.intake(leadFields(await readJson(req)), { visitor, isOver })));
         }
         const m = rest.match(/^\/leads\/([\w-]+)\/messages$/);
         if (req.method === "POST" && m) {
           const visitor = visitorOf(req, env);
           const { messages, messagesToday } = service.business.demo === true ? demo : live;
-          if (!messages(visitor) || !messagesToday(visitor, service.business.id)) return tooMany(res, service);
-          const { lead, reply } = await service.message(m[1], messageText(await readJson(req)), { visitor });
-          return send(res, 200, { lead: publicLead(lead), reply });
+          const isOver = !messages(visitor) || !messagesToday(visitor, service.business.id);
+          const { text, ...tapped } = messageFields(await readJson(req));
+          return send(res, 200, publicAnswer(await service.message(m[1], text, { visitor, isOver, ...tapped })));
         }
         if (rest.startsWith("/admin/")) {
           const { role, refused } = who(req, service);
@@ -259,11 +286,10 @@ export function createServer({ services, defaultId, env = process.env, limits = 
 
       if (req.method === "GET" && !p.startsWith("/api/")) {
         const name = p === "/" ? "/index.html" : p;
+        const shown = name === "/demo.html" && services.get(url.searchParams.get("b") || defaultId);
+        if (shown && shown.business.demo !== true) return sendTo(res, pageOf(shown));
         const page = pages.get(name);
-        if (page) {
-          res.writeHead(200, { ...SECURITY_HEADERS, "content-type": TYPES[path.extname(name)] || "application/octet-stream" });
-          return res.end(page);
-        }
+        if (page) return sendPage(res, 200, page, TYPES[path.extname(name)] || "application/octet-stream");
       }
       send(res, 404, { error: "not found" });
     } catch (err) {
@@ -395,7 +421,7 @@ function start() {
   });
   server.listen(port, () => {
     console.log(`LeadBot on http://localhost:${port}  (agent: ${detectMode()}, SMS: ${twilioConfigured() ? "on" : "off"})`);
-    for (const b of businesses.values()) console.log(`  ${b.name}: /demo.html?b=${b.id}`);
+    for (const s of services.values()) console.log(`  ${s.business.name}: ${pageOf(s)}`);
     if (madeUp) console.log(`  Dashboard password until the next start: ${madeUp}  (set ADMIN_TOKEN to choose your own)`);
     for (const problem of settingsToCheck(env)) console.error(`  CHECK ${problem}`);
     for (const { file, problem } of businesses.warnings) console.error(`  CHECK ${file}: ${problem}`);

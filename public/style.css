@@ -15,6 +15,7 @@ h2 { margin-top:48px; }
 .grid { display:grid; gap:16px; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); }
 .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:20px; }
 .card h3 { margin:0 0 6px; }
+.card a:not(.btn) { color:var(--accent); }
 .price { font-size:28px; font-weight:700; }
 .muted { color:var(--muted); }
 label { display:block; font-weight:600; margin:12px 0 4px; }
@@ -61,7 +62,7 @@ details.card summary { cursor:pointer; }
 }
 .btn:disabled { opacity:.6; cursor:default; }
 #login { max-width:420px; margin-top:24px; }
-#link-box { margin-bottom:16px; }
+#link-box, #page-box { margin-bottom:16px; }
 /* The owner's page, made for a phone. */
 .owner { max-width:640px; padding-bottom:110px; } /* room for the message bar */
 .owner h1 { font-size:24px; margin:20px 0 4px; }
@@ -97,3 +98,29 @@ details.card summary { cursor:pointer; }
 .owner #alert-setup h3 { margin-top:24px; }
 .owner textarea { resize:none; overflow-wrap:anywhere; }
 .owner #alert-setup ul { margin:6px 0; padding-left:20px; }
+/* Times and answers to tap, below a conversation. */
+.choices { display:flex; flex-direction:column; gap:8px; margin-top:8px; }
+.choices:empty { display:none; }
+.choices .btn { min-height:44px; }
+.choices .btn.secondary { border-color:var(--muted); }
+.row + .banner { margin-top:8px; }
+.banner p { margin:0; }
+.banner .actions { margin-top:10px; }
+.banner .btn { min-height:44px; }
+/* The page for a business's customers, made for a phone. */
+.request { max-width:560px; }
+.request h1 { font-size:24px; margin:16px 0 8px; overflow-wrap:anywhere; }
+.request h2 { font-size:19px; margin:0 0 6px; }
+.request p { margin:8px 0; }
+.request .btn { min-height:44px; min-width:44px; text-align:center; }
+.request .call-bar { position:sticky; top:0; z-index:1; margin:0 -16px; padding:8px 16px; background:var(--bg); } /* always in reach */
+.request .call-bar .btn { display:block; font-size:19px; }
+.request .card { padding:16px; }
+.request input:not([type=checkbox]), .request select, .request textarea { min-height:44px; min-width:0; border-color:var(--muted); }
+.request .consent input { width:22px; height:22px; flex:none; margin-top:0; }
+.request #form-send { width:100%; }
+.request .chat { min-height:0; max-height:none; }
+.request .bubble { scroll-margin-top:76px; } /* clear of the call button */
+.request ::placeholder { color:var(--muted); opacity:1; }
+.request .btn.secondary { border-color:var(--muted); }
+@media (prefers-color-scheme: dark) { .request { color-scheme:dark; } }

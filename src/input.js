@@ -1,5 +1,6 @@
 // Strangers can post anything to the public routes. Only the fields listed here get through,
 // and only as text of a sensible length.
+import { choiceWords, isChoice } from "./choices.js";
 import { ValidationError } from "./leads.js";
 
 export const FIELD_CAPS = { name: 100, phone: 40, email: 200, address: 300, service: 100, source: 60, message: 2000 };
@@ -17,6 +18,14 @@ function text(body, key) {
   return value?.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, " ");
 }
 
+// A page makes a random id for each thing it sends, so that sending it again is no second request. One that
+// can't be random is left out rather than refused: it may come from a website of a client.
+const requestId = (body) => (typeof given(body, "requestId") === "string" && /^[\w-]{20,64}$/.test(body.requestId) ? { requestId: body.requestId } : {});
+
+// A field of our own forms that nobody can see (public/request.html). Only a program fills it in. The name means
+// nothing, so that no browser fills it in by itself and no client's form has it.
+export const TRAP = "more_info_2";
+
 // The fields of a new lead. Anything not on the list is dropped.
 export function leadFields(body) {
   requireObject(body);
@@ -28,12 +37,21 @@ export function leadFields(body) {
   const consent = given(body, "smsConsent");
   if (consent !== undefined && !["string", "boolean"].includes(typeof consent)) throw new ValidationError('"smsConsent" must be true or false.');
   fields.smsConsent = consent === true || consent === "true" || consent === "on";
-  return fields;
+  const isBot = typeof given(body, TRAP) === "string" && body[TRAP].trim() !== "";
+  return { ...fields, ...requestId(body), ...(isBot && { isBot }) };
 }
 
 export function messageText(body) {
   requireObject(body);
   return text(body, "text");
+}
+
+// A chat message: {text}, or {choice} for a tap on one of the choices that came with the last reply.
+export function messageFields(body) {
+  const said = messageText(body);
+  const choice = text(body, "choice");
+  if (choice !== undefined && !isChoice(choice)) throw new ValidationError('"choice" must be one of the choices that came with the reply.');
+  return { text: choice ? choiceWords(choice) : said, choice, ...requestId(body) };
 }
 
 // What the owner's page sends for "Handled" and "Undo".

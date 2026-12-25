@@ -1,5 +1,7 @@
 // Ties one business's store view, the agent, SMS and notifications together.
+import crypto from "node:crypto";
 import { formSubmissionText } from "./agent.js";
+import { choicesFor } from "./choices.js";
 import { PhoneAlerts, importance, isOverdue, isQuiet, isRecent, lookAtPage, manyAlert, moreFrom, newRequestAlert, newsKey, quietAlert, reminderAlert, requestsAlert, turnAlert, untold, untoldRequests } from "./alerts.js";
 import { describeError } from "./log.js";
 import { comingDaysOff, countsHere, flagNeedsYou, handoffName, isActiveBooking, leadName, messageCount, needsYou, openHandoffs, raisedAgain, runTool, statusWords, upcomingBookingFor, visitElsewhere } from "./tools.js";
@@ -53,6 +55,7 @@ const OFF_AHEAD = 365; // how far ahead a day can be blocked, in days
 const OFF_STRETCH = 92; // days in one go; longer is more likely a slip in the date
 const OFF_ENTRIES = 50;
 const OFF_KEPT = 14; // days a day off is kept after it is over, for the reminders
+const ASIDE = 200; // forms filled in by bots that are remembered, in case it was a person after all
 const NEWS_DAYS = 7; // how long after its day a called-off visit is still news to a customer nobody told
 
 export class LeadService {
@@ -71,6 +74,8 @@ export class LeadService {
     this.turns = new Map(); // the answer being written for each lead, so that they are written one after the other
     this.background = new Set(); // messages to the owner on their way; no customer waits for them
     this.answering = new Set(); // the messages being answered right now (see #begin)
+    this.underway = new Map(); // the same by the id the page gave them (see #once)
+    this.aside = new Map(); // lead id -> {lead, events}: forms a bot filled in (see #setAside)
     this.ringing = new Set(); // news in alerts that are on their way right now
     this.unsaved = []; // texts to the owner that wait until saving works again
     this.unsavedSince = new WeakMap(); // for a new lead, how many saves had worked before it
@@ -185,8 +190,9 @@ export class LeadService {
 
   // One message being answered. entry: its text in the conversation, if it came by text message. Its owner news is gathered in
   // happened, as {event, told}, for one alert. before: the news that was already there. told: an alert went out.
-  #begin(lead) {
-    const turn = { lead, entry: null, happened: [], before: new Set(this.#notAlerted(lead).map(newsKey)), told: false };
+  // key: what a repeat of it is known by (see #once). choices: what the page can show as buttons with the reply.
+  #begin(lead, key = null) {
+    const turn = { lead, key, choices: null, entry: null, happened: [], before: new Set(this.#notAlerted(lead).map(newsKey)), told: false };
     this.answering.add(turn);
     return turn;
   }
@@ -525,7 +531,7 @@ export class LeadService {
       const words = await write(news?.when || "");
       if (words === null) return null;
       const reply = [news?.words, words].filter(Boolean).join(" ");
-      lead.transcript.push({ role: "agent", text: reply, at: new Date().toISOString() });
+      this.#write(turn, reply);
       this.store.save();
       const sent = byText || isForm ? await this.#deliver(turn, reply) : true;
       if (byText && stop && this.smsEnabled) this.store.updateLead(lead.id, { stopUnsaid: !sent || undefined });
@@ -536,6 +542,12 @@ export class LeadService {
     } finally {
       for (const b of news?.visits || []) this.telling.delete(b.id);
     }
+  }
+
+  #write(turn, reply) {
+    const choices = turn.offer ? choicesFor(reply, turn.offer) : null;
+    turn.choices = choices;
+    turn.lead.transcript.push({ role: "agent", text: reply, at: new Date().toISOString(), ...(turn.key && { key: turn.key, ...(choices && { choices }) }) });
   }
 
   // Someone asked us to stop. The owner still hears about water coming in.
@@ -592,18 +604,19 @@ export class LeadService {
 
   // Stops are honoured here, before any assistant sees the message.
   // What is typed on the web is answered on the web; only a form's first answer is also texted.
-  async #turn(turn, userText, { ownWords = userText, isForm = false, visitor = null } = {}) {
+  async #turn(turn, userText, { ownWords = userText, isForm = false, visitor = null, choice = null } = {}) {
     const { lead } = turn;
     const byText = Boolean(turn.entry);
     const events = [];
     const pass = () => { for (const e of events.splice(0)) this.#emit(e, turn); };
-    const ctx = this.ctx(lead, events);
+    const ctx = { ...this.ctx(lead, events), choice };
     ctx.aiSpent = () => Boolean(lead.extra) || Boolean(visitor && !this.visitorAi(visitor)) || !this.ai("");
     if (visitor && this.business.demo !== true) ctx.visits = { spent: () => this.visits.spent(visitor), add: () => this.visits(visitor) };
     const stop = this.#isStop(lead, ownWords); // read first: "cancel" may be about the visit that was called off
     const reply = await this.#respond(turn, { isForm, stop }, async (calledOff) => {
       ctx.calledOff = calledOff;
       const words = await this.#reply(ctx, userText, ownWords, isForm, stop);
+      turn.offer = ctx.offer;
       const stoppedNow = events.some((e) => e.type === "lead.opted_out");
       if (events.some((e) => e.kind === "emergency")) pass(); // the owner doesn't wait for the text to the customer
       if (this.smsEnabled && byText) await this.store.saved(); // before a text tells them about it; for a form see #deliver
@@ -620,17 +633,78 @@ export class LeadService {
   }
 
   #newLead(given) {
+    return this.#add(this.#draft(given));
+  }
+  #draft(given) {
     const fields = Object.fromEntries(Object.entries(given).map(([key, v]) => [key, typeof v === "string" ? customersOwn(v) : v]));
-    const saves = this.store.saves();
-    const lead = this.store.createLead({ ...fields, phoneE164: normalizePhone(fields.phone), demo: this.business.demo === true });
-    this.unsavedSince.set(lead, saves);
-    return lead;
+    return this.store.draftLead({ ...fields, phoneE164: normalizePhone(fields.phone), demo: this.business.demo === true });
+  }
+  #add(lead) {
+    this.unsavedSince.set(lead, this.store.saves());
+    return this.store.addLead(lead);
+  }
+
+  // What a page sends a second time (after a slow connection, or a reload while sending) gets the answer of the
+  // first time and does nothing else, also after a restart. lead: the conversation that may hold that answer.
+  async #once(key, lead, work) {
+    if (!key) return work();
+    const first = this.underway.get(key);
+    if (first) return first;
+    const said = lead?.transcript.find((t) => t.key === key);
+    if (said) {
+      await this.store.saved();
+      const isLast = said === lead.transcript.findLast((t) => t.role === "agent");
+      return { lead, reply: said.role === "agent" ? said.text : null, choices: isLast ? said.choices : null };
+    }
+    const job = work().finally(() => this.underway.delete(key));
+    this.underway.set(key, job);
+    return job;
   }
 
   // New lead from a web form, ad form or webhook. Replies immediately.
-  // visitor: who sent it, {key, block} (see limits.js).
-  async intake(fields, { visitor = null } = {}) {
-    if (!fields.phone && !fields.email) throw new ValidationError("phone or email is required");
+  // visitor: who sent it, {key, block} (see limits.js). isOver: they sent too many just now. A repeat is still answered.
+  async intake(fields, { visitor = null, isOver = false } = {}) {
+    const key = requestKey(fields);
+    const sentBefore = key && [...this.#leads(), ...[...this.aside.values()].map((a) => a.lead)].find((l) => l.transcript[0]?.key === key);
+    return this.#once(key, sentBefore, async () => {
+      if (isOver) this.#tooManyFromHere();
+      if (!fields.phone && !fields.email) throw new ValidationError("phone or email is required");
+      const isCalm = !this.#urgency(ends(fields.message));
+      return fields.isBot && isCalm ? this.#setAside(fields, key) : this.#newRequest(fields, { visitor, key });
+    });
+  }
+  #tooManyFromHere() { throw new TooManyRequestsError(`Too many requests from this connection. Please wait a while, or call ${this.business.phone}.`); }
+
+  // A form with the hidden field filled in (see TRAP in input.js). It gets the usual answer, but isn't kept, and nobody is
+  // told. Only when they write on in that conversation it was a person after all, and it becomes a request (#takeBack).
+  async #setAside(fields, key) {
+    const lead = this.#draft(fields);
+    const events = [];
+    const store = { ...this.store, updateLead: (_, patch) => Object.assign(lead, patch) };
+    const ctx = { ...this.ctx(lead, events), store, aiSpent: () => true };
+    const turn = { lead, key };
+    const reply = await this.#reply(ctx, formSubmissionText(lead), lead.message, true, this.#isStop(lead, lead.message));
+    turn.offer = ctx.offer;
+    this.#write(turn, reply);
+    if (lead.status === "new") lead.status = "contacted";
+    this.aside.set(lead.id, { lead, events });
+    if (this.aside.size > ASIDE) this.aside.delete(this.aside.keys().next().value);
+    console.log("[form] one that a bot filled in was not kept");
+    return { lead, reply, choices: turn.choices };
+  }
+  #takeBack(id, visitor) {
+    const { lead, events } = this.aside.get(id);
+    const { extra } = this.#overLimit(lead.phoneE164, { visitor });
+    if (extra) lead.extra = extra;
+    this.aside.delete(id);
+    const turn = this.#begin(this.#add(lead));
+    turn.before.clear();
+    for (const e of [this.#created(lead), ...events]) this.#emit(e, turn);
+    this.#endTurn(turn);
+  }
+  #created(lead) { return { type: "lead.created", lead: { id: lead.id, name: lead.name, phone: lead.phone, service: lead.service } }; }
+
+  async #newRequest(fields, { visitor, key }) {
     const said = ends(fields.message);
     const advice = this.#urgency(said) === "sure" ? urgentAdvice(normalize(said), this.business) : "";
     const { extra, isFull } = this.#overLimit(normalizePhone(fields.phone), { visitor, advice });
@@ -643,7 +717,7 @@ export class LeadService {
     try {
       return await this.store.saveTogether(async () => {
         lead = this.#newLead({ ...fields, extra });
-        const turn = this.#begin(lead);
+        const turn = this.#begin(lead, key);
         turn.before.clear(); // all of it is new
         try { return await this.#answerForm(turn, visitor); } finally { this.#endTurn(turn); }
       });
@@ -658,7 +732,7 @@ export class LeadService {
     const { lead } = turn;
     const started = Date.now();
     if (visitor) this.senders.set(lead, visitor);
-    this.#emit({ type: "lead.created", lead: { id: lead.id, name: lead.name, phone: lead.phone, service: lead.service } }, turn);
+    this.#emit(this.#created(lead), turn);
     const reply = await this.#turn(turn, formSubmissionText(lead), { ownWords: lead.message, isForm: true, visitor });
     const patch = { firstResponseMs: Date.now() - started };
     if (lead.status === "new") patch.status = "contacted";
@@ -668,18 +742,25 @@ export class LeadService {
     if (this.smsEnabled && !lead.texted && !this.canText(lead) && !["booked", "needs_human", "opted_out"].includes(lead.status)) {
       this.#needsYou(turn, "undelivered", this.#whyNoText(lead));
     }
-    return { lead, reply };
+    return { lead, reply, choices: turn.choices };
   }
 
   // A message typed on the web. A conversation held by text can't be continued, or read, from here.
-  async message(leadId, text, { visitor = null } = {}) {
-    const lead = this.store.getLead(leadId);
-    if (!lead || lead.phoneProven || !countsHere(this.business, lead)) throw new NotFoundError("lead not found");
-    if (visitor) this.senders.set(lead, visitor);
-    if (lead.demo === true) this.store.trimTrials(lead);
-    return this.store.saveTogether(async () => {
-      const turn = this.#begin(lead);
-      try { return await this.#keep(turn, text, { visitor }).answer(); } finally { this.#endTurn(turn); }
+  // choice: what they tapped, when it was a button (see choices.js).
+  async message(leadId, text, { visitor = null, isOver = false, choice = null, requestId = null } = {}) {
+    const isTheirs = (l) => l && !l.phoneProven && countsHere(this.business, l);
+    const key = requestKey({ requestId, leadId, text, choice });
+    return this.#once(key, [this.store.getLead(leadId)].find(isTheirs), async () => {
+      if (isOver) this.#tooManyFromHere();
+      return this.store.saveTogether(async () => {
+        if (this.aside.has(leadId)) this.#takeBack(leadId, visitor);
+        const lead = this.store.getLead(leadId);
+        if (!isTheirs(lead)) throw new NotFoundError("lead not found");
+        if (visitor) this.senders.set(lead, visitor);
+        if (lead.demo === true) this.store.trimTrials(lead);
+        const turn = this.#begin(lead, key);
+        try { return await this.#keep(turn, text, { visitor, choice }).answer(); } finally { this.#endTurn(turn); }
+      });
     });
   }
 
@@ -696,7 +777,7 @@ export class LeadService {
   // The message goes into the conversation at once. Answers {entry, answer}: what was added, and what writes
   // the reply. A stop doesn't wait for its turn, and is marked as soon as answer() is called.
   // A text stays open until its own answer has gone out, or the owner has it on his list.
-  #keep(turn, text, { byText = false, visitor = null }) {
+  #keep(turn, text, { byText = false, visitor = null, choice = null }) {
     const { lead } = turn;
     const full = ends(text);
     const clean = full.slice(0, this.limits.textChars).toWellFormed();
@@ -712,7 +793,10 @@ export class LeadService {
     const old = late && lead.transcript.filter((t) => t.late).at(-LATE_KEPT - 1);
     if (old) lead.transcript.splice(lead.transcript.indexOf(old), 1);
     this.store.save();
-    const answer = () => this.#answer(turn, { full, clean, tooMany, late, visitor }).finally(() => {
+    const answer = () => this.#answer(turn, { full, clean, tooMany, late, visitor, choice }).then((result) => {
+      if (turn.key && result.reply === null) entry.key = turn.key; // no answer is the answer
+      return { ...result, choices: turn.choices };
+    }).finally(() => {
       if (!byText) return;
       entry.open = false;
       this.store.save();
@@ -721,7 +805,7 @@ export class LeadService {
     return { entry, answer: () => (stop ? answer() : this.#inTurn(lead, answer)) };
   }
 
-  async #answer(turn, { full, clean, tooMany, late, visitor }) {
+  async #answer(turn, { full, clean, tooMany, late, visitor, choice }) {
     const { lead } = turn;
     const byText = Boolean(turn.entry);
     turn.before = new Set(this.#notAlerted(lead).map(newsKey)); // others may have been answered while this one waited
@@ -747,7 +831,7 @@ export class LeadService {
       if (!this.#alreadyTold(lead, "long")) this.#needsYou(turn, "long", "long conversation; please take over");
       return { lead, reply: null };
     }
-    const reply = await this.#turn(turn, clean, { ownWords: full, visitor });
+    const reply = await this.#turn(turn, clean, { ownWords: full, visitor, choice });
     return { lead, reply };
   }
 
@@ -1050,6 +1134,10 @@ function unanswered({ transcript }) {
   const answered = transcript.findLastIndex((t) => t.role !== "lead");
   return transcript.filter((t, i) => t.role === "lead" && (t.open ?? (i > answered && !t.late)));
 }
+
+// What a page sent, by the id it made for it and all the rest of it. The same id with anything else in it is
+// something new, so an id alone shows and changes nothing. The id itself isn't saved.
+const requestKey = ({ requestId, ...sent }) => (requestId ? crypto.createHash("sha256").update(JSON.stringify([requestId, sent])).digest("hex").slice(0, 32) : null);
 
 // A long message without its middle. The checks for stops and emergencies compare words far apart, so
 // their cost grows much faster than the text; a stop stands at one end, as a sentence of its own.
