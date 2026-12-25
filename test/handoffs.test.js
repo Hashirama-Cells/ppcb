@@ -5,7 +5,7 @@ import path from "node:path";
 import { Store } from "../src/store.js";
 import { ClaudeAgent, ScriptedAgent } from "../src/agent.js";
 import { LeadService } from "../src/leads.js";
-import { flagNeedsYou, openHandoffs, runTool } from "../src/tools.js";
+import { flagNeedsYou, leadName, openHandoffs, runTool } from "../src/tools.js";
 import { loadBusiness, ROOT } from "../src/config.js";
 
 const business = loadBusiness(path.join(ROOT, "config", "businesses", "sample-roofing.json"));
@@ -122,7 +122,7 @@ test("a cancellation after an earlier change is on the owner's list too", async 
   await say("1");
   await say("running late");
   await say("actually cancel it, we found someone");
-  const waiting = service.leadList().find((l) => l.id === lead.id).waitingFor;
+  const waiting = service.leadList().find((l) => l.id === leadName(lead.id)).waitingFor;
   assert.equal(waiting.length, 2);
   assert.match(waiting[1], /cancel it/);
 });
@@ -156,7 +156,7 @@ test("small follow-ups never push the request that opened a hand-off off the lis
     await say("415 Oak Dr");
     await say(request);
     for (const letter of "abcdefghijkl") await say(`the gate code is ${letter}`);
-    const waiting = service.leadList().find((l) => l.id === lead.id).waitingFor;
+    const waiting = service.leadList().find((l) => l.id === leadName(lead.id)).waitingFor;
     assert.equal(waiting.length, 10);
     assert.ok(waiting.some((w) => w.includes(request)), request);
   }

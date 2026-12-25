@@ -23,7 +23,7 @@ export function leadFields(body) {
   const fields = {};
   for (const [key, cap] of Object.entries(FIELD_CAPS)) {
     const value = text(body, key);
-    if (value !== undefined) fields[key] = value.trim().slice(0, cap);
+    if (value !== undefined) fields[key] = value.trim().slice(0, cap).toWellFormed(); // the cut may go through an emoji
   }
   const consent = given(body, "smsConsent");
   if (consent !== undefined && !["string", "boolean"].includes(typeof consent)) throw new ValidationError('"smsConsent" must be true or false.');
@@ -42,10 +42,11 @@ export function handledFields(body) {
   const handoffs = given(body, "handoffs");
   const undo = given(body, "undo") ?? false;
   const leadId = text(body, "leadId");
+  const seen = text(body, "seen");
   if (!leadId) throw new ValidationError('"leadId" is missing.');
   if (!Array.isArray(handoffs) || !handoffs.length || handoffs.length > 50 || !handoffs.every((h) => typeof h === "string")) throw new ValidationError('"handoffs" must list the names of what was dealt with.');
   if (typeof undo !== "boolean") throw new ValidationError('"undo" must be true or false.');
-  return { leadId, handoffs, undo };
+  return { leadId, handoffs, seen, undo };
 }
 
 export function linkAction(body) {

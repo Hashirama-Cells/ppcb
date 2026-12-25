@@ -145,6 +145,7 @@ While the lead has an open hand-off of kind emergency, person, upset or reschedu
 - A clear request for a visit time ("can someone come tuesday") from someone without a visit gets times, and the owner is told.
 - After two days a new message is read as a new message. "Nobody called" is still passed on. A change to a visit that is still coming up holds until the visit is over. The hand-off stays on the owner's list either way.
 - Each different thing the customer wrote is its own line on the owner's list, so "running late" never hides "cancel it". Only "still waiting" adds no line. A full list drops follow-ups before the request that opened the hand-off.
+- Once the owner has marked everything as handled, new messages are read as new. But "still waiting", "I never got a call" and the like put the customer back on his list with a new hand-off of the same kind (a call, if it was only a question) and get the same reply. After a handled emergency so does "it's still leaking" or "leaking again".
 - Leads that needed a person before hand-offs were kept get one at start-up, from the reason saved with them.
 
 ## R9. A person, a bot

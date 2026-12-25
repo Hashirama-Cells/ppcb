@@ -11,7 +11,7 @@ import { ScriptedAgent, FallbackAgent } from "../src/agent.js";
 import { LeadService } from "../src/leads.js";
 import { leadFields, messageText } from "../src/input.js";
 import { errorTrail } from "../src/log.js";
-import { flagNeedsYou, openSlots, runTool, statusWords, upcomingBookingFor } from "../src/tools.js";
+import { flagNeedsYou, leadName, openSlots, runTool, statusWords, upcomingBookingFor } from "../src/tools.js";
 import { legacyOwnerId, loadBusiness, loadBusinesses, ROOT } from "../src/config.js";
 import { buildServices, createServer, webhookNotify } from "../src/server.js";
 import { sendSms } from "../src/sms.js";
@@ -323,7 +323,7 @@ test("live: a second form from someone who holds a visit is passed on, without s
     assert.equal((await svc.message(again.lead.id, text)).reply, passedOn, text);
   }
   assert.equal(svc.store.listBookings().length, 1);
-  assert.equal(svc.leadList().find((l) => l.id === again.lead.id).waitingFor.length, 7, "the owner sees every one of them");
+  assert.equal(svc.leadList().find((l) => l.id === leadName(again.lead.id)).waitingFor.length, 7, "the owner sees every one of them");
   // What must always work still does.
   assert.match((await svc.message(again.lead.id, "water is pouring through the ceiling")).reply, /^That sounds urgent/);
   assert.match((await svc.message(again.lead.id, "STOP")).reply, /unsubscribed/);
@@ -484,7 +484,7 @@ test("someone already waiting when the update starts keeps waiting", async () =>
   assert.doesNotMatch((await svc.message("water", "still waiting")).reply, /We have openings/);
   await svc.message("call", "1");
   await svc.message("odd", "not interested");
-  const shown = Object.fromEntries(svc.leadList().map((l) => [l.id, l]));
+  const shown = Object.fromEntries(["call", "water", "odd"].map((id) => [id, svc.leadList().find((l) => l.id === leadName(id))]));
   assert.deepEqual(shown.call.statusWords, ["Booked", "Needs you"]);
   assert.deepEqual(shown.call.waitingFor, ["asked to talk to a person"]);
   assert.match(shown.water.waitingFor[0], /ceiling collapsed/);

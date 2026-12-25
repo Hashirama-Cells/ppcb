@@ -20,6 +20,13 @@ export const openHandoffs = (lead, kind) =>
 export const handoffName = ({ at, again, kind, reason }) =>
   crypto.createHash("sha256").update(JSON.stringify([at, again || null, kind, reason])).digest("hex").slice(0, 16);
 
+// The name the lists use for a request. The id itself lets its holder into the customer's own chat, and
+// would keep doing so after an owner's link was replaced.
+export const leadName = (id) => crypto.createHash("sha256").update(`request ${id}`).digest("hex").slice(0, 32);
+
+// How many messages the customer has sent since the form.
+export const messageCount = (lead) => lead.messageCount ?? lead.transcript.filter((t) => t.role === "lead").length;
+
 // The customer wrote again about something already on the list.
 export const raisedAgain = (handoffs, handoff, at) => handoffs.map((h) => (h === handoff ? { ...h, again: at.toISOString() } : h));
 
@@ -99,11 +106,14 @@ export function flagNeedsYou(ctx, kind, reason, { note = false } = {}) {
   }
   // Someone who unsubscribed stays unsubscribed, even when the owner has to hear about it.
   const patch = lead.status === "opted_out" ? {} : { status: "needs_human", statusReason: reason };
-  // Kept, because a closed request goes back to closed once the owner has dealt with this.
-  if (lead.status === "not_a_fit") patch.closed = { at: new Date().toISOString(), reason: lead.statusReason };
+  if (lead.status === "not_a_fit" && !lead.closed) patch.closed = closedNow(lead, lead.statusReason); // closed by an older version
   store.updateLead(lead.id, { ...patch, handoffs });
   events.push({ type: "lead.needs_human", kind, lead: { id: lead.id, name: lead.name, phone: lead.phone }, reason });
 }
+
+// Kept, because a closed request goes back to closed once the owner has dealt with a hand-off,
+// unless the customer has written since.
+const closedNow = (lead, reason) => ({ messages: messageCount(lead), reason });
 
 // Runs one action against the store. Returns a string on success,
 // or {error: true, text} when the action isn't allowed.
@@ -136,7 +146,7 @@ export function runTool(name, input, ctx) {
       flagNeedsYou(ctx, "other", input.reason);
       return "Status set to needs_human.";
     }
-    store.updateLead(lead.id, { status: input.status, statusReason: input.reason });
+    store.updateLead(lead.id, { status: input.status, statusReason: input.reason, ...(input.status === "not_a_fit" && { closed: closedNow(lead, input.reason) }) });
     events.push({ type: `lead.${input.status}`, lead: { id: lead.id, name: lead.name, phone: lead.phone }, reason: input.reason });
     return `Status set to ${input.status}.`;
   }

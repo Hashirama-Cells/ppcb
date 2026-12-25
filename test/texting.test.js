@@ -8,7 +8,7 @@ import { ScriptedAgent } from "../src/agent.js";
 import { LeadService, NotFoundError } from "../src/leads.js";
 import { loadBusiness, ROOT } from "../src/config.js";
 import { buildServices, createServer, visitorKey } from "../src/server.js";
-import { flagNeedsYou } from "../src/tools.js";
+import { flagNeedsYou, leadName } from "../src/tools.js";
 import { twilioSignature } from "../src/sms.js";
 
 const demo = loadBusiness(path.join(ROOT, "config", "businesses", "sample-roofing.json"));
@@ -74,7 +74,7 @@ test("someone who was texted after the form just answers the text", async () => 
   assert.equal(svc.store.listBookings()[0].address, "12 Oak St");
   // One customer, not two.
   assert.deepEqual([svc.stats().leads, svc.stats().booked, svc.stats().bookingRate], [1, 1, 1]);
-  assert.deepEqual(svc.leadList().filter((l) => l.continuedByText).map((l) => l.id), [web.id]);
+  assert.deepEqual(svc.leadList().filter((l) => l.continuedByText).map((l) => l.id), [leadName(web.id)]);
 });
 
 test("a later form that was texted gives the numbers their new meaning", async () => {

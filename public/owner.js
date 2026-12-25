@@ -8,7 +8,8 @@ const HOLD_MS = 30_000; // but news is never held back longer than this
 const PAGE = 25; // requests shown before "Show more"
 
 const slug = new URLSearchParams(location.search).get("b") || "";
-const keyName = `leadbot-owner-${slug}`;
+const keyName = `leadbot-owner-${slug}`; // the key that works
+const triedName = `${keyName}-new`; // one from a link, until the server has accepted it
 const phone = saved("localStorage");
 const api = (route) => `/api/b/${encodeURIComponent(slug)}/admin/${route}`;
 
@@ -27,21 +28,35 @@ const sending = new Set(); // requests whose "Handled" is on its way
 
 // ---- the key
 
+// An old link, or one on somebody else's website, must not cost him the key that works.
 function takeKey() {
   const fromLink = new URLSearchParams(location.hash.slice(1)).get("k");
   if (fromLink) {
-    phone.set(keyName, fromLink);
+    phone.set(triedName, fromLink);
     history.replaceState(null, "", location.pathname + location.search);
   }
-  key = fromLink || phone.get(keyName) || "";
+  key = fromLink || phone.get(triedName) || phone.get(keyName) || key;
+}
+function accepted(used) {
+  if (phone.get(triedName) !== used) return; // nothing new, or this phone was just forgotten
+  phone.set(keyName, used);
+  phone.remove(triedName);
+}
+function refused(used) {
+  for (const name of [triedName, keyName]) if (phone.get(name) === used) phone.remove(name);
+  if (phone.get(triedName) || phone.get(keyName)) return start();
+  close("This link doesn't work any more. If you were sent a newer link, open that one. If not, please ask for a new link.");
 }
 
-// Takes everything off the screen and says why.
 function close(message) {
   newest++;
   clearInterval(timer);
-  clearTimeout(waiting);
   key = "";
+  clear(message);
+}
+// Takes everything off the screen and says why.
+function clear(message) {
+  clearTimeout(waiting);
   data = null;
   drawn = "";
   openRows.clear();
@@ -62,39 +77,57 @@ function start() {
   refresh();
 }
 
+const FORGOTTEN = "This phone is forgotten. Your link may still be in its messages and browser history, so if someone else gets this phone, ask for a new link: that turns the old one off.";
 $("forget").addEventListener("click", () => {
   if (!confirm("Forget this phone? You need your link again to open this page.")) return;
+  phone.remove(triedName);
   phone.remove(keyName);
-  close("This phone is forgotten. To open this page again, use your link or ask for a new link.");
+  close(FORGOTTEN);
+});
+// Forgotten in another tab.
+addEventListener("storage", (e) => {
+  if (key && (e.key === keyName || e.key === null) && !e.newValue && !phone.get(triedName) && !phone.get(keyName)) close(FORGOTTEN);
 });
 
 // ---- loading
 
-async function refresh() {
+// now: he tapped something and is waiting for the result, so it is drawn at once.
+async function refresh({ now = false } = {}) {
   if (!key) return;
   const mine = ++newest;
   const used = key;
   try {
-    const [about, leads, bookings] = await Promise.all(["about", "leads", "bookings"].map((r) => call(api(r), { key: used })));
+    const get = (route) => call(api(route), { key: used });
+    const about = await get("about"); // alone, so that a key that is refused counts as one wrong try, not three
+    const [leads, bookings] = await Promise.all([get("leads"), get("bookings")]);
     if (mine !== newest) return;
+    accepted(used);
     data = { about, leads, bookings };
     loadedAt = new Date();
     $("gate").hidden = true;
     $("content").hidden = false;
     showOffline("");
-    draw();
   } catch (err) {
     if (mine === newest) failed(err, used);
+    return;
+  }
+  try { draw({ now }); } catch (err) {
+    console.error(err);
+    showOffline("This page can't show everything right now. Please tell whoever sent you this link.");
   }
 }
 
-// The server refused the key, or can't be reached. Only a refusal clears the screen.
+// Only LeadBot's own "unauthorized" is about the key. Everything else (a mistake in the business's file,
+// something between here and the server) passes, so the key is kept and tried again.
+const isRefusal = (err) => err.status === 401 && err.message === "unauthorized";
 function failed(err, used) {
-  if ([401, 403, 404, 429].includes(err.status)) {
-    const now = phone.get(keyName);
-    if (now && now !== used) return start(); // a newer link was opened in another tab
-    phone.remove(keyName);
-    return close("This link doesn't work any more. Please ask for a new link.");
+  if (isRefusal(err)) return refused(used);
+  // Too many wrong tries from here: a new link can't be checked now, but the saved key still works.
+  if (err.status === 429 && /^Too many wrong tries/.test(err.message)) {
+    const known = phone.get(keyName);
+    if (!known || known === used) return clear(err.message);
+    key = known;
+    return void refresh();
   }
   const why = err.status ? "LeadBot has a problem right now." : "No connection.";
   if (!data) {
@@ -141,7 +174,6 @@ function draw({ now = false } = {}) {
     return;
   }
   heldSince = 0;
-  drawn = looks;
   keepPlace(() => {
     const { about, leads, bookings } = data;
     document.title = $("biz").textContent = about.name;
@@ -153,7 +185,17 @@ function draw({ now = false } = {}) {
     drawVisits(leads, bookings);
     drawRequests(leads);
   });
+  if (data.leads.some((l) => l.id === undoFor && l.needs.length)) $("toast").hidden = true; // "handled" isn't true any more
+  drawn = looks; // last, so that a drawing that failed is tried again
 }
+
+// One request that can't be drawn must not take the others with it.
+const each = (list, card) => list.map((item) => {
+  try { return card(item); } catch (err) {
+    console.error(err);
+    return el("p", { class: "card" }, "One entry can't be shown here. Please tell whoever sent you this link.");
+  }
+});
 
 // What the owner is looking at stays where it is, and so does the keyboard focus.
 function keepPlace(change) {
@@ -171,8 +213,10 @@ const nameOf = (lead) => lead?.name || "No name given";
 
 // The number to dial, from its digits only. Nothing else a customer types gets into the link.
 function callButton(lead) {
-  const typed = String(lead.phone || "").split(/[a-z,;#]/i)[0].replace(/\D/g, ""); // "555-0100 ext 4"
-  const digits = lead.phoneE164 ? lead.phoneE164.replace(/\D/g, "") : typed;
+  const typed = String(lead.phone || "").replace(/^[^\d+]+/, "").split(/[a-z,;#]/i)[0].replace(/\D/g, ""); // "555-0100 ext 4"
+  const full = String(lead.phoneE164 || "").replace(/\D/g, "");
+  // Numbers saved earlier may have the extension joined on: what was typed before it is the number.
+  const digits = full && !(typed.length >= 8 && full.length > typed.length && full.startsWith(typed)) ? full : typed;
   if (digits.length < 7 || digits.length > 15) return null;
   const us = /^1(\d{3})(\d{3})(\d{4})$/.exec(lead.phoneE164 ? digits : "");
   return el("a", { class: "btn call", href: `tel:${lead.phoneE164 ? "+" : ""}${digits}`, "data-focus": `call-${lead.id}` }, us ? `Call (${us[1]}) ${us[2]}-${us[3]}` : `Call ${digits}`);
@@ -192,22 +236,31 @@ function readReason({ kind, reason }) {
 
 const quote = (text) => el("blockquote", {}, text);
 
-// The newest thing they wrote, unless a reason already quotes it.
-function lastWords(lead, quoted) {
-  const last = lead.transcript.findLast((t) => t.role === "lead")?.text || lead.message;
-  return last && !quoted.some((q) => last.includes(q) || q.includes(last)) ? last : "";
+// What was on the form, and what the assistant added to it from the chat.
+const formParts = (lead) => (lead.message || "").split(" | ").filter(Boolean);
+const wrote = (lead) => [...formParts(lead), ...lead.transcript.filter((t) => t.role === "lead").map((t) => t.text)];
+
+// A reason quotes 140 characters at most. Shows the whole message, or for a very long one that there is more.
+const LONG = 500;
+function wholeQuote(lead, words) {
+  const all = wrote(lead);
+  const from = all.findLast((m) => m === words) || all.findLast((m) => m.startsWith(words)) || all.findLast((m) => m.includes(words));
+  if (from && from.length <= LONG) return { from, text: from };
+  const isPart = from ? from !== words : words.length >= 140;
+  return { from, text: isPart ? `${words.replace(/[\ud800-\udbff]$/, "")}… (read the rest in the conversation)` : words };
 }
 
 function needCard(lead) {
-  const reasons = lead.needs.map(readReason);
-  const last = lastWords(lead, reasons.map((r) => r.words).filter(Boolean));
+  const reasons = lead.needs.map(readReason).map((r) => ({ ...r, quoted: r.words && wholeQuote(lead, r.words) }));
+  const last = wrote(lead).at(-1); // the newest thing they wrote, unless a reason already shows it
+  const isNew = last && !reasons.some((r) => r.quoted && [r.quoted.from, r.words].includes(last));
   const urgent = isUrgent(lead);
   const isSending = sending.has(lead.id);
   return el("article", { class: `card${urgent ? " urgent" : ""}`, "data-spot": `need-${lead.id}` },
     el("h3", {}, nameOf(lead)),
     el("p", { class: "muted" }, [lead.service, `waiting since ${when(waitingSince(lead)).replace(/^(?:Today|Yesterday)/, (w) => w.toLowerCase())}`].filter(Boolean).join(" · ")),
-    reasons.map((r) => [el("p", {}, el("strong", {}, r.plain)), r.words && quote(r.words)]),
-    last && [el("p", { class: "muted" }, "Their last message:"), quote(last)],
+    reasons.map((r) => [el("p", {}, el("strong", {}, r.plain)), r.quoted && quote(r.quoted.text)]),
+    isNew && [el("p", { class: "muted" }, "Their last message:"), quote(last)],
     lead.status === "opted_out" && el("p", {}, "They asked for no more messages."),
     el("p", { class: "actions" },
       callButton(lead) || el("span", { class: "muted" }, lead.email ? `No phone number. Email: ${lead.email}` : "No phone number we can dial."),
@@ -223,15 +276,18 @@ function drawNeeds(leads) {
     .sort((a, b) => isUrgent(b) - isUrgent(a) || waitingSince(a).localeCompare(waitingSince(b)));
   $("needs").replaceChildren(
     el("h2", {}, list.length ? `Needs you (${list.length})` : "Needs you"),
-    ...list.map(needCard),
+    ...each(list, needCard),
     ...(list.length ? [] : [el("p", { class: "card muted" }, "Nobody is waiting for you right now.")]));
 }
+
+// Half an emoji, where a long text was cut, can't be put in a link.
+const whole = (text) => text.replace(/[\ud800-\udfff]/gu, "");
 
 function drawVisits(leads, bookings) {
   const byId = new Map(leads.map((l) => [l.id, l]));
   const today = ymd(new Date());
   const list = bookings.filter((b) => !b.cancelledAt && b.status !== "cancelled" && b.slot.slice(0, 10) >= today);
-  $("visits").replaceChildren(el("h2", {}, "Upcoming visits"), ...list.map((b) => {
+  $("visits").replaceChildren(el("h2", {}, "Upcoming visits"), ...each(list, (b) => {
     const lead = byId.get(b.leadId);
     const address = b.address || lead?.address;
     return el("article", { class: "card", "data-spot": `visit-${b.id}` },
@@ -240,23 +296,25 @@ function drawVisits(leads, bookings) {
       el("p", { class: address ? "" : "muted" }, address || "No address yet. Ask for it when you call."),
       el("p", { class: "actions" },
         lead && callButton(lead),
-        address && el("a", { class: "btn secondary", target: "_blank", rel: "noopener noreferrer", "data-focus": `map-${b.id}`, href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}` }, "Map")));
+        address && el("a", { class: "btn secondary", target: "_blank", rel: "noopener noreferrer", "data-focus": `map-${b.id}`, href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(whole(address))}` }, "Map")));
   }), ...(list.length ? [] : [el("p", { class: "card muted" }, "No visits booked yet.")]));
 }
 
 function conversation(lead, id, title = "Read the conversation") {
+  const talk = wrote(lead).slice(formParts(lead).length);
+  const told = formParts(lead).filter((part) => !talk.some((text) => text.includes(part))); // the rest is shown below
   return el("details", { open: openRows.has(id), ontoggle: (e) => { if (e.target.isConnected) openRows[e.target.open ? "add" : "delete"](id); } },
     el("summary", { "data-focus": `talk-${id}` }, title),
     lead.address && el("p", {}, `Address: ${lead.address}`),
     lead.email && el("p", {}, `Email: ${lead.email}`),
-    lead.message && [el("p", { class: "muted" }, "On the form:"), quote(lead.message)],
+    told.length > 0 && [el("p", { class: "muted" }, "What they told us:"), told.map(quote)],
     lead.continuedByText && el("p", { class: "muted" }, "This went on by text. That conversation has its own line."),
     el("div", { class: "talk" }, lead.transcript.map((t) => el("div", { class: `bubble ${t.role === "lead" ? "lead" : "agent"}` }, t.text))));
 }
 
 function drawRequests(leads) {
   const more = leads.length - shown;
-  $("requests").replaceChildren(el("h2", {}, "All requests"), ...leads.slice(0, shown).map((lead) => {
+  $("requests").replaceChildren(el("h2", {}, "All requests"), ...each(leads.slice(0, shown), (lead) => {
     const id = `all-${lead.id}`;
     const row = conversation(lead, id, el("span", {}, el("strong", {}, nameOf(lead)), " ", lead.statusWords.flatMap((w) => [pill(w), " "]), el("br"),
       el("span", { class: "muted" }, [lead.service, when(lead.createdAt)].filter(Boolean).join(" · "))));
@@ -271,7 +329,9 @@ function drawRequests(leads) {
 
 // Undo stays until the next tap on Handled; a message alone goes away by itself.
 let toastTimer = null;
-function toast(text, undo) {
+let undoFor = ""; // the request that Undo is about
+function toast(text, undo, id = "") {
+  undoFor = id;
   clearTimeout(toastTimer);
   if (!undo) toastTimer = setTimeout(() => { $("toast").hidden = true; }, 8000);
   $("toast-text").textContent = text;
@@ -281,28 +341,38 @@ function toast(text, undo) {
 }
 
 // Sends exactly what this card showed. Anything newer stays on the list.
+// The list changes first and the message comes after it, so the two never disagree.
 async function sendHandled(lead, handoffs, undo) {
   if (sending.has(lead.id)) return;
   sending.add(lead.id);
+  $("toast").hidden = true; // that was about the tap before
   newest++; // an answer already on its way is from before this
-  draw({ now: true });
   const used = key;
+  const name = nameOf(lead).length > 40 ? `${[...nameOf(lead)].slice(0, 39).join("")}…` : nameOf(lead);
+  const seen = lead.transcript.findLast((t) => t.role === "lead")?.at || "";
+  let say = () => {};
   try {
-    const result = await call(api("handled"), { key: used, body: { leadId: lead.id, handoffs, undo } });
+    draw({ now: true });
+    const { changed, stillOpen } = await call(api("handled"), { key: used, body: { leadId: lead.id, handoffs, seen, undo } });
     if (key !== used) return;
-    if (undo) toast(result.changed.length ? `${nameOf(lead)} is back on the list.` : "That couldn't be undone. The request is still under All requests.");
-    else if (result.stillOpen) toast(`${nameOf(lead)} wrote something new, so they are still on the list.`);
-    else toast(`${nameOf(lead)}: handled.`, result.changed.length ? () => sendHandled(lead, result.changed, true) : null);
-    if (!undo) data = { ...data, leads: data.leads.map((l) => (l.id === lead.id ? { ...l, needs: l.needs.filter((n) => !handoffs.includes(n.name)) } : l)) };
+    if (undo) say = () => toast(changed.length ? `${name} is back on the list.` : "That couldn't be undone. The request is still under All requests.");
+    else if (stillOpen) say = () => toast(`${name} wrote something new, so they are still on the list.`);
+    else say = () => toast(`${name}: handled.`, changed.length ? () => sendHandled(lead, changed, true) : null, lead.id);
+    const back = undo ? lead.needs.filter((n) => changed.includes(n.name)) : [];
+    if (undo || !stillOpen) data = { ...data, leads: data.leads.map((l) => (l.id === lead.id ? { ...l, needs: [...l.needs.filter((n) => !handoffs.includes(n.name)), ...back] } : l)) };
+    else await refresh({ now: true }); // what they wrote has to come from the server first
   } catch (err) {
     if (key !== used) return;
-    if ([401, 429].includes(err.status)) return failed(err, used);
-    toast(`Not saved: ${err.status ? "LeadBot has a problem right now" : "no connection"}. Please try again.`, undo ? () => sendHandled(lead, handoffs, true) : null);
+    if (isRefusal(err)) return failed(err, used);
+    say = () => toast(`Not saved: ${err.status ? "LeadBot has a problem right now" : "no connection"}. Please try again.`, undo ? () => sendHandled(lead, handoffs, true) : null);
   } finally {
     sending.delete(lead.id);
-    if (key === used && data) draw({ now: true });
+    if (key === used && data) {
+      draw({ now: true });
+      say();
+    }
   }
-  await refresh();
+  await refresh({ now: true });
 }
 const markHandled = (lead) => sendHandled(lead, lead.needs.map((n) => n.name), false);
 

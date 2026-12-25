@@ -81,7 +81,7 @@ export class Store {
       },
 
       createLead({ name, phone, email, address, service, message, source, smsConsent, demo = false }) {
-        const clip = (v, n) => String(v || "").trim().slice(0, n);
+        const clip = (v, n) => String(v || "").trim().slice(0, n).toWellFormed();
         const lead = {
           id: crypto.randomUUID(),
           businessId,

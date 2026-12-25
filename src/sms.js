@@ -5,7 +5,8 @@ import crypto from "node:crypto";
 
 // US-centric E.164: "(555) 010-2200" -> "+15550102200". Returns null if it can't tell.
 export function normalizePhone(raw) {
-  const s = String(raw || "").trim();
+  // What stands before the number ("cell:") is skipped, and it ends at an extension ("ext 4", ";ext=4", "#4").
+  const s = String(raw || "").replace(/^[^\d+]+/, "").split(/[a-z,;#]/i)[0];
   if (!s) return null;
   const digits = s.replace(/\D/g, "");
   if (s.startsWith("+")) return digits.length >= 8 && digits.length <= 15 ? `+${digits}` : null;

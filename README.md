@@ -50,7 +50,7 @@ New businesses start with `"demo": true`. Their demo page says clearly that it's
 - `"smsNumber"`: the Twilio number that texts their leads (see section 4).
 - `"ownerPhone"`: the owner's mobile. They get a text for every booking and every lead that needs them. Without texting set up there are no alerts: the owner has to check his page.
 
-**Give the owner his page.** On the dashboard, pick the business and press **Create a link** under "Owner link". Copy it right away, because it is shown only once, and send it to the owner. It opens a page made for a phone: who needs him, with a Call button and **Handled**; upcoming visits with the address and a map; and every request with its conversation. The link opens that one business and nothing else, and his phone remembers it. If he loses his phone or the link gets around, press **Replace the link**: the old one stops working at once.
+**Give the owner his page.** On the dashboard, pick the business and press **Create a link** under "Owner link". Copy it right away, because it is shown only once, and send it to the owner. It opens a page made for a phone: who needs him, with a Call button and **Handled**; upcoming visits with the address and a map; and every request with its conversation. The link opens that one business and nothing else, and his phone remembers it. If he loses his phone or the link gets around, press **Replace the link**: the old one stops working at once. "Forget this phone" signs the phone out, but the link may still be in its messages and browser history, so replace the link whenever the phone changes hands. A wrong or old link never makes his phone forget the one that works.
 
 ## 3. Put it online (Render)
 
@@ -63,7 +63,7 @@ You need this to send prospects a demo link, and for real clients.
    - `ANTHROPIC_API_KEY`: for real AI replies.
    - `TWILIO_*`: for real texts.
 4. Click **Apply**. A few minutes later you get a web address like `https://leadbot-xxxx.onrender.com`.
-5. Open your service's **Environment** tab and copy the `ADMIN_TOKEN` that Render generated. Your dashboard is `https://leadbot-xxxx.onrender.com/dashboard.html`, and that token is its password. The page forgets it when you close the tab. An old bookmark with `?token=` in it still opens the page, which then takes the password out of the address; make a new bookmark without it.
+5. Open your service's **Environment** tab and copy the `ADMIN_TOKEN` that Render generated. Your dashboard is `https://leadbot-xxxx.onrender.com/dashboard.html`, and that token is its password. The page forgets it when you close the tab. An old bookmark with `?token=` in it still opens the page, which then takes the password out of the address; make a new bookmark without it. If you ever used such a bookmark, change `ADMIN_TOKEN` once: the old one is still in the browser's history.
 6. Look at the **Setup checklist** at the top of the dashboard. It tests your live settings (password, saving, AI key, Twilio) and says in plain words what to fix. Click **Check again** after changing anything.
 
 **Cost:** the blueprint uses Render's Starter plan (about $7/month) because saving leads needs a disk. The free plan works for demos, but it forgets leads whenever it restarts and is slow to wake up.
@@ -158,7 +158,7 @@ The reply comes back in the response, and the form's first answer also goes out 
 
 Private endpoints read `Authorization: Bearer <password or key>` and nothing else; `?token=` in the address no longer works.
 
-- With `ADMIN_TOKEN`, or the owner's key for his own business: `GET /api/b/<business>/admin/about`, `…/leads` and `…/bookings`, and `POST …/handled` with `{leadId, handoffs, undo}`. `handoffs` lists the `name` of each entry under `needs` that was dealt with, so anything newer stays open.
+- With `ADMIN_TOKEN`, or the owner's key for his own business: `GET /api/b/<business>/admin/about`, `…/leads` and `…/bookings`, and `POST …/handled` with `{leadId, handoffs, seen, undo}`. `leadId` is the `id` from the list; it opens no customer chat and is not the `id` the public endpoints give. `handoffs` lists the `name` of each entry under `needs` that was dealt with, so anything newer stays open. `seen` is the time (`at`) of the newest customer message on the screen, or `""`: if they wrote after that, nothing is cleared.
 - With `ADMIN_TOKEN` only: `GET /api/admin/businesses`, `GET /api/admin/setup`, `GET /api/b/<business>/admin/stats` and `…/slots`, and `GET` or `POST …/owner-link` with `{action: "create" | "replace" | "remove"}`.
 
 `POST` bodies there must be JSON. Other websites can call only the public endpoints above and `/api/health`.

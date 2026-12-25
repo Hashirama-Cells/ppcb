@@ -10,6 +10,8 @@ test("normalizePhone", () => {
   assert.equal(normalizePhone("555"), null);
   assert.equal(normalizePhone(""), null);
   assert.equal(normalizePhone(undefined), null);
+  for (const typed of ["+1 (910) 555-0177;ext=1", "+1 910 555 0177 ext 4", "910-555-0177 x4", "(910) 555-0177 #12", "cell: 910 555 0177, after 5"]) assert.equal(normalizePhone(typed), "+19105550177", typed);
+  assert.equal(normalizePhone("no phone"), null);
 });
 
 test("sendSms posts to Twilio with basic auth", async () => {

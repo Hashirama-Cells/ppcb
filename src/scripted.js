@@ -19,6 +19,9 @@ const ASKS_VISIT = /\b(?:come|coming|stop by|swing by|send (?:someone|somebody)|
 const GREETING = /^(?:(?:hey|hi|hello|good|morning|afternoon|evening|there|you|all|hola|buenos dias|buenas tardes) ?)+$/;
 const HAS_QUESTION = /^(?:(?:hey|hi|hello|ok|well|yes|so) )*(?:(?:i |we )?(?:have|got) (?:a |some |another |one more )?(?:quick |few )?questions?|(?:can|could|may) i ask (?:you )?(?:a (?:quick )?question|something)|quick question)(?: (?:please|for you|first|real quick))*$/;
 const WAITING = /\b(?:waiting|nobody|no one|no answer|not (?:called|heard)|has not|hello|it is been|did not (?:call|answer))\b/;
+// Said after the owner marked the request as handled. More words count then: he may only have reached
+// their voicemail, and nothing else on his list stands for this customer any more.
+const NO_CALL = /\b(?:still (?:waiting|no|nothing|not|have|has|did|leaking)|never (?:got|get|received|heard|called|came|showed|had)|no (?:call|response|reply|word)|(?:have|has|did|do) not (?:\w+ )?(?:get|got|gotten|receive|received|hear|heard|call|called|come|came|show|showed)|any ?(?:one|body) there|did you (?:get|see) my|where are you|(?:when|is|are|will)(?: \w+){1,4} (?:call(?:ing)?|coming|get(?:ting)? back))\b/;
 
 export class ScriptedAgent {
   async respond(ctx, userText) {
@@ -132,9 +135,9 @@ export class ScriptedAgent {
     const promised = openHandoffs(lead).filter((h) => !h.note && FOLLOW_UP_KINDS.includes(h.kind));
     // It stays on the owner's list, but after two days a new message is read as a new message. A change
     // to a visit still coming up waits for as long as the visit does.
-    const waitingOn = promised.find((h) => ctx.now() - Date.parse(h.at) < ON_HOLD_MS || (visit && h.kind === "reschedule")) || (WAITING.test(t) && !GREETING.test(bare(t)) ? promised[0] : undefined);
+    const waitingOn = promised.find((h) => ctx.now() - Date.parse(h.at) < ON_HOLD_MS || (visit && h.kind === "reschedule")) || (WAITING.test(t) && !GREETING.test(bare(t)) ? promised[0] : undefined) || (promised.length ? undefined : this.#stillWaits(ctx, t));
     if (waitingOn && !isForm && this.#asksForTime(ctx, visit, t, lastReply)) {
-      pass(waitingOn.kind, "asked for a visit time");
+      pass(FOLLOW_UP_KINDS.includes(waitingOn.kind) ? waitingOn.kind : "person", "asked for a visit time");
       if (waitingOn.kind === "emergency") leadIn.push(business.emergencyNote);
     } else if (waitingOn && !isForm && !(picking && pick.pure)) return this.#followUp(ctx, visit, waitingOn, t, pass, say);
 
@@ -269,13 +272,23 @@ export class ScriptedAgent {
     return Boolean(chooseSlot(readQuestions(t, business, lead).rest, { offered: lead.offeredSlots, business, open: openSlots(ctx), now: ctx.now() }));
   }
 
+  // The hand-off they are still waiting on although the owner marked it as handled.
+  #stillWaits({ lead, business }, t) {
+    const last = (lead.handoffs || []).findLast((h) => h.handledAt && !h.note);
+    if (!last || GREETING.test(bare(t))) return undefined;
+    const worse = last.kind === "emergency" && (urgency(t, business.niche) || /\b(?:still|again)\b/.test(t));
+    return worse || NO_CALL.test(t) || WAITING.test(t.replace(/\bhello\b/g, "")) ? last : undefined;
+  }
+
   // R8: the owner is told again, and the customer isn't sent back to the menu.
   #followUp(ctx, visit, handoff, t, pass, say) {
     if (isYes(t) || isThanks(t)) return say("You're welcome.");
-    if (isComplaint(t)) pass("upset", "unhappy customer");
-    else if (isQuestion(t) && !WAITING.test(t)) pass("question", "customer asked");
+    const kind = FOLLOW_UP_KINDS.includes(handoff.kind) ? handoff.kind : "person";
+    if (handoff.handledAt && kind === "emergency") pass(kind, urgency(t, ctx.business.niche) ? "possible emergency" : STILL_WAITING);
+    else if (isComplaint(t)) pass("upset", "unhappy customer");
+    else if (isQuestion(t) && !WAITING.test(t) && !handoff.handledAt) pass("question", "customer asked");
     else if (visit && (wantsChange(t) || isClearNo(t))) pass("reschedule", "wants to change or cancel the visit");
-    else pass(handoff.kind, WAITING.test(t) ? STILL_WAITING : "added");
+    else pass(kind, handoff.handledAt || WAITING.test(t) ? STILL_WAITING : "added");
     if (isSpanish(t)) return say(`Gracias, ya les avisé también. Si es urgente, llame al ${ctx.business.phone}. / Thanks, I've passed that on too. If it's urgent, call ${ctx.business.phone}.`);
     return say(`Thanks, I've passed that on too. If it's urgent, call ${ctx.business.phone}.`);
   }

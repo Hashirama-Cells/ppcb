@@ -1,7 +1,7 @@
 // Ties one business's store view, the agent, SMS and notifications together.
 import { formSubmissionText } from "./agent.js";
 import { describeError } from "./log.js";
-import { countsHere, flagNeedsYou, handoffName, isActiveBooking, needsYou, openHandoffs, raisedAgain, runTool, statusWords, upcomingBookingFor, visitElsewhere } from "./tools.js";
+import { countsHere, flagNeedsYou, handoffName, isActiveBooking, leadName, messageCount, needsYou, openHandoffs, raisedAgain, runTool, statusWords, upcomingBookingFor, visitElsewhere } from "./tools.js";
 import { isClearStop, isThanks, normalize, urgency, urgentAdvice, urgentWords } from "./reading.js";
 import { normalizePhone, sendSms, smsAllowed, twilioConfigured, ownerAlertText } from "./sms.js";
 import { formatSlot } from "./scheduling.js";
@@ -18,7 +18,7 @@ const LATE_KEPT = 20; // messages saved after an unsubscribe or past the message
 // One person tries a demo many times, and a demo never texts anyone.
 const DEMO_LIMITS = { leadsPerDay: 500 };
 const READ_CHARS = 2000; // of a very long message, this much of each end is read for stops and emergencies
-const SHOWN = ["id", "name", "phone", "phoneE164", "email", "address", "service", "message", "source", "status", "statusReason", "createdAt"];
+const SHOWN = ["name", "phone", "phoneE164", "email", "address", "service", "message", "source", "status", "statusReason", "createdAt"];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 export class LeadService {
@@ -230,9 +230,9 @@ export class LeadService {
 
   async #receive(lead, text, byText) {
     const full = ends(text);
-    const clean = full.slice(0, this.limits.textChars);
+    const clean = full.slice(0, this.limits.textChars).toWellFormed();
     if (!clean) throw new ValidationError("text is required");
-    const before = lead.messageCount ?? lead.transcript.filter((t) => t.role === "lead").length;
+    const before = messageCount(lead);
     const tooMany = before >= this.limits.messagesPerLead;
     const late = lead.status === "opted_out" || (tooMany && !this.#isStop(lead, full));
     lead.transcript.push({ role: "lead", text: clean, at: new Date().toISOString(), ...(late && { late }) });
@@ -342,20 +342,24 @@ export class LeadService {
 
   // Visits that count: not called off, and not a trial from when the business was a demo.
   #visits() {
-    return this.bookingList().filter(isActiveBooking);
+    return this.store.listBookings().filter((b) => isActiveBooking(b) && countsHere(this.business, b));
   }
 
-  // The visits as the dashboard shows them.
+  // The visits as the dashboard and the owner's page show them.
   bookingList() {
-    return this.store.listBookings().filter((b) => countsHere(this.business, b));
+    return this.store.listBookings().filter((b) => countsHere(this.business, b)).map((b) => ({ ...b, leadId: leadName(b.leadId) }));
   }
 
   // The owner dealt with these hand-offs, or takes that back (undo). Only the ones named, so something
   // that came in after his page was loaded stays open. Doing it twice changes nothing.
-  handled({ leadId, handoffs: names, undo = false }) {
-    const lead = this.store.getLead(leadId);
-    if (!lead || !countsHere(this.business, lead)) throw new NotFoundError("request not found");
+  // leadId: as in the lists. seen: when the newest customer message on his screen was written.
+  handled({ leadId, handoffs: names, seen, undo = false }) {
+    const lead = this.#leads().find((l) => leadName(l.id) === leadId);
+    if (!lead) throw new NotFoundError("request not found");
     const changed = [];
+    // Not every message raises a hand-off. One he hasn't seen keeps the request on his list.
+    const unseen = !undo && seen !== undefined && lead.transcript.some((t) => t.role === "lead" && t.at > seen);
+    if (unseen && openHandoffs(lead).every((h) => names.includes(handoffName(h)))) return { changed, stillOpen: openHandoffs(lead).length };
     const handoffs = (lead.handoffs || []).map((h) => {
       if (Boolean(h.handledAt) !== undo || !names.includes(handoffName(h))) return h;
       changed.push(handoffName(h));
@@ -368,10 +372,10 @@ export class LeadService {
   // "Needs a person" ends with the last open hand-off; what else is true shows again.
   #statusNow(lead) {
     const open = openHandoffs(lead);
-    if (open.length) return lead.status === "contacted" ? { status: "needs_human", statusReason: open.at(-1).reason } : {};
+    if (open.length) return ["contacted", "not_a_fit"].includes(lead.status) ? { status: "needs_human", statusReason: open.at(-1).reason } : {};
     if (lead.status !== "needs_human") return {}; // unsubscribed, booked or closed already
     if (this.#visits().some((b) => b.leadId === lead.id)) return { status: "booked", statusReason: null };
-    const cameBack = lead.closed && lead.transcript.some((t) => t.role === "lead" && t.at > lead.closed.at);
+    const cameBack = lead.closed && messageCount(lead) > lead.closed.messages;
     if (lead.closed && !cameBack) return { status: "not_a_fit", statusReason: lead.closed.reason };
     return { status: "contacted", statusReason: null };
   }
@@ -389,6 +393,7 @@ export class LeadService {
     const visits = new Set(this.#visits().map((b) => b.leadId));
     const byText = new Set(leads.map((l) => l.continues).filter(Boolean));
     return leads.map((l) => ({
+      id: leadName(l.id),
       ...Object.fromEntries(SHOWN.map((key) => [key, l[key]])),
       transcript: l.transcript.map(({ role, text, at }) => ({ role, text, at })),
       needs: openHandoffs(l).map((h) => ({ name: handoffName(h), kind: h.kind, reason: h.reason, at: h.at, again: h.again })),
