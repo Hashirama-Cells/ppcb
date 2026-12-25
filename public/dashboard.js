@@ -37,17 +37,17 @@ $("login").addEventListener("submit", (e) => {
 
 async function start() {
   clearInterval(timer);
+  if (!password) return askPassword();
   let list;
   try {
     const [health, businesses] = await Promise.all([call("/api/health"), get("/api/admin/businesses")]);
     list = businesses;
     slug = slug || health.defaultBusiness;
   } catch (e) {
-    const wasWrong = e.status === 401 && password;
     if (e.status === 401) { password = ""; store.remove(PASSWORD); }
-    return askPassword(wasWrong ? "That password isn't right." : e.status === 401 ? "" : `Could not load. ${e.message}`);
+    return askPassword(e.status === 401 ? "That password isn't right." : `Could not load. ${e.message}`);
   }
-  if (password) store.set(PASSWORD, password);
+  store.set(PASSWORD, password);
   $("login").hidden = true;
   $("content").hidden = false;
   $("picker").replaceChildren(...list.map((b) => el("option", { value: b.id }, b.name)));

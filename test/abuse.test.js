@@ -2,6 +2,8 @@
 // owner or a stranger. And what must still work while somebody tries.
 import test from "node:test";
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -103,6 +105,42 @@ test("on a busy day a request is still kept and answered, and the owner hears of
   assert.equal(toOwner().filter((t) => /^More than 2 requests today/.test(t)).length, 1);
 });
 
+test("however many forms come in, a new visitor's request and every emergency are kept", async () => {
+  const { svc, form, toOwner } = setup({ business: { limits: { leadsPerDay: 5, extraLeadsPerDay: 10 } } });
+  const from = (i) => ({ visitor: { key: `198.51.100.${i}`, block: null } });
+  const flood = async (i) => { for (let k = 0; k < 6; k++) await form({ name: "J" }, from(i)).catch(() => {}); };
+  for (let i = 0; i < 8; i++) await flood(i);
+  assert.equal(toOwner().filter((t) => /^Far more requests than usual today/.test(t)).length, 1);
+  await assert.rejects(form({}, from(1)), /call \(555\) 010-4400/, "somebody who sent many already");
+  const { lead } = await form({ name: "Rita" }, from(100));
+  assert.match((await svc.message(lead.id, "1", from(100))).reply, /You're booked/);
+  assert.match((await form({ name: "Ed", message: "water is pouring through my ceiling" }, from(1))).reply, /That sounds urgent/);
+  assert.match(toOwner().at(-1), /^Needs you: Ed .*possible emergency/);
+  assert.deepEqual(svc.leadList().slice(0, 2).map((l) => l.name).sort(), ["Ed", "Rita"]);
+});
+
+test("junk forms with somebody's number don't shut out that person", async () => {
+  const { svc, form } = setup();
+  const from = (i) => ({ visitor: { key: `198.51.100.${i}`, block: null } });
+  for (let i = 0; i < 14; i++) await form({ phone: PHONE }, from(i % 3)).catch(() => {});
+  await assert.rejects(form({ phone: PHONE }, from(1)), /call \(555\) 010-4400/);
+  await form({ name: "Rita", phone: PHONE }, from(9));
+  assert.ok(svc.leadList().some((l) => l.name === "Rita"));
+});
+
+test("a busy day on one shared address: fifteen customers are answered by text, five book, and nobody is lost", async () => {
+  const { svc, sent, form } = setup();
+  const visitor = { key: "198.51.100.7", block: null };
+  const booked = [];
+  for (let i = 0; i < 15; i++) {
+    const { lead } = await form({}, { visitor });
+    assert.equal(sent.filter((m) => m.to === lead.phoneE164).length, 1);
+    booked.push(/You're booked/.test((await svc.message(lead.id, "1", { visitor })).reply));
+  }
+  assert.equal(booked.filter(Boolean).length, 5);
+  assert.ok(svc.leadList().every((l) => !l.manyFromSender));
+});
+
 test("http: a refused visitor gets the phone number", async () => {
   await withServer({ limits: { leadsPerIp: 1, messagesPerIp: 1 } }, async ({ post }) => {
     const { lead } = await post("203.0.113.5", "/leads", { phone: "9105550123" });
@@ -116,7 +154,7 @@ test("http: a refused visitor gets the phone number", async () => {
 });
 
 test("one visitor can't fill the calendar, and nobody's request is lost", async () => {
-  const { svc, form } = setup({ smsEnabled: false, business: { limits: { leadsPerVisitorPerDay: 100 } } });
+  const { svc, form } = setup({ smsEnabled: false, business: { limits: { leadsPerVisitorPerDay: 100, visitsPerVisitorPerDay: 3 } } });
   const left = () => openSlots({ store: svc.store, business: svc.business, now: () => MONDAY }).length;
   const before = left();
   const book = async (visitor) => {
@@ -170,6 +208,34 @@ test("the owner gets a handful of texts from one conversation, and a real emerge
   await text("water is pouring through my ceiling", "+15550104004");
   assert.equal(toOwner().length, before + 2);
   assert.match(toOwner().at(-2), /^Needs you: Rita .*possible emergency/);
+});
+
+test("one visitor can't use up the texts meant for everybody", async () => {
+  const { svc, form, toOwner, text } = setup();
+  const visitor = { key: "198.51.100.7", block: null };
+  for (let i = 0; i < 20; i++) {
+    const { lead } = await form({ message: "please call me" }, { visitor });
+    for (let k = 0; k < 4; k++) await svc.message(lead.id, `i want to talk to a person about item ${i}${k}`, { visitor });
+  }
+  assert.ok(toOwner().length <= 9, `${toOwner().length} texts`);
+  for (let i = 0; i < 4; i++) {
+    const before = toOwner().length;
+    const from = { visitor: { key: `203.0.113.${i}`, block: null } };
+    const { lead } = await form({ name: "Rita" }, from);
+    await svc.message(lead.id, i % 2 ? "please have someone call me" : "1", from);
+    assert.match(toOwner()[before], i % 2 ? /^Needs you: Rita .*asked for a call/ : /^New booking: Rita /);
+  }
+  // Even with nothing left for today, a visit and what is said about one still get through.
+  while (svc.alerts.hour("")) await text("please have someone call me", `+1555010${5000 + toOwner().length}`);
+  const before = toOwner().length;
+  await form({ name: "Sam", phone: PHONE });
+  await text("1");
+  await text("please cancel my appointment");
+  const { lead } = await form({ name: "Ann", phone: "+15550107007" });
+  await svc.message(lead.id, "1");
+  await text("please cancel my appointment", "+15550107007");
+  const news = toOwner().slice(before).filter((t) => !/^More customers/.test(t));
+  assert.deepEqual(news.map((t) => /^New booking|cancel my appointment/.exec(t)?.[0]), ["New booking", "cancel my appointment", "New booking", "cancel my appointment"]);
 });
 
 test("a cancellation reaches the owner's phone after a long talk", async () => {
@@ -254,6 +320,22 @@ test("what a stranger typed with someone's number is not used once requests disa
   assert.match((await text("1")).reply, /We'll come to 12 Victim St, Raeford/);
 });
 
+test("nor is what only one of the requests says", async () => {
+  const strangers = [{ address: "666 Attacker Rd, Raeford", message: "gate code 1" }, { name: "Victor", address: "666 Attacker Rd, Raeford" }, { message: "gate code 1" }, { service: "gate code 1" }, { email: "gate@code1.example" }];
+  const victims = [{ name: "Victor" }, { address: "12 Victim St, Raeford" }, { name: "Victor", address: "12 Victim St, Raeford", message: "leak" }];
+  for (const eve of strangers) for (const victor of victims) for (const forms of [[eve, victor], [victor, eve]]) {
+    const { svc, form, text } = setup();
+    for (const fields of forms) await form({ name: "", service: "Roof repair", ...fields, phone: PHONE });
+    const { lead, reply } = await text("1");
+    const [visit] = svc.store.listBookings();
+    assert.match(reply, /^You're booked for Mon, Nov 9, 12:00 PM! What's the street address/);
+    assert.doesNotMatch(JSON.stringify([visit, lead.name, lead.email, lead.message, lead.apiMessages]), /Attacker|gate|Victor|Victim/);
+  }
+  const { form, text } = setup();
+  for (let i = 0; i < 2; i++) await form({ name: "Victor", phone: PHONE, address: "12 Victim St, Raeford", message: "leak in the kitchen" });
+  assert.match((await text("1")).reply, /We'll come to 12 Victim St, Raeford/);
+});
+
 test("http: a text that is delivered twice is answered once", async () => {
   const sent = [];
   const env = { TWILIO_AUTH_TOKEN: "tok", PUBLIC_URL: "https://bot.example.com" };
@@ -294,6 +376,34 @@ test("the AI can't text a link of its own, or save what makes no sense", async (
   assert.ok(JSON.stringify(svc.store.listBookings()).length < 6000);
 });
 
+test("the AI's own links are taken out, the rest of its answer stays, and a long one is no trouble", async () => {
+  let answer;
+  const { form } = setup({ agent: slowAI(0, () => says(answer)), business: { faq: ["See www.acme-roofs.example for photos."] } });
+  const cases = [
+    ["We can come Tuesday. Pay at evil.ru now.", "We can come Tuesday."],
+    ...["evil.de", "evil.support", "https://evil.ru/x", "evil.CO.UK", "evil\u3002com", "evil.Ru/x", "10.0.0.1/x", "bob@evil.sh", "(evil.sh)"].map((link) => [`Hi there! Go to ${link} today. Bye.`, "Hi there! Bye."]),
+    ["We can come at 8.Net price is $450.", "We can come at 8. Net price is $450."],
+    ...["It costs $4.50/sq.ft. for shingles.", "Photos are on www.acme-roofs.example.", "Mon, Nov 9 at 2 p.m. works.", "\u60a8\u597d\u3002\u6211\u4eec\u5468\u4e8c\u6765\u3002"].map((same) => [same, same]),
+  ];
+  for ([answer] of cases) assert.equal((await form()).reply, cases.find(([a]) => a === answer)[1], answer);
+  for (answer of ["a-".repeat(32_000), "a.".repeat(32_000), "a@".repeat(32_000)]) {
+    const at = performance.now();
+    assert.ok((await form()).reply.length <= 1000);
+    assert.ok(performance.now() - at < 300, answer.slice(0, 4));
+  }
+});
+
+test("a customer the AI booked always hears the time", async () => {
+  for (const [words, reply] of [
+    ["Booked for Tuesday 8 AM! See www.gaf.com for shingles.", /^Booked for Tuesday 8 AM!$/],
+    ["Done, see www.gaf.com", /^You're booked for Tue, Nov 10, 8:00 AM\.$/],
+    ["You're all set for Tuesday.", /^You're booked for Tue, Nov 10, 8:00 AM\. You're all set for Tuesday\.$/],
+  ]) {
+    const { form } = setup({ agent: slowAI(0, (messages) => (typeof messages.at(-1).content === "string" ? { stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "book_appointment", input: { slot: "2026-11-10 08:00", service: "Roof repair", notes: "" } }] } : says(words))) });
+    assert.match((await form()).reply, reply);
+  }
+});
+
 // ---- outside services
 
 test("http: a webhook that never answers doesn't keep a customer waiting, and nothing is sent on elsewhere", async (t) => {
@@ -320,13 +430,44 @@ test("http: a webhook that never answers doesn't keep a customer waiting, and no
 
 // ---- who may look
 
-test("without a password only this computer opens the dashboard", () => {
-  const ask = (remoteAddress, headers) => authorize({ socket: { remoteAddress }, headers }, null, {}, null);
-  for (const [from, host] of [["127.0.0.1", "localhost:3000"], ["::1", "[::1]:3000"], ["::ffff:127.0.0.1", "127.0.0.1"]]) assert.equal(ask(from, { host }).role, "operator", host);
-  assert.equal(ask("192.168.1.20", { host: "localhost" }).refused[0], 503);
-  assert.equal(ask(undefined, { host: "localhost" }).refused[0], 503);
-  assert.equal(ask("127.0.0.1", { host: "evil.example" }).refused[0], 503);
-  for (const name of ["x-forwarded-for", "forwarded", "x-real-ip", "cf-connecting-ip"]) assert.equal(ask("127.0.0.1", { host: "localhost", [name]: "203.0.113.9" }).refused[0], 503, name);
+test("without a password nobody opens the dashboard, wherever the request seems to come from", () => {
+  // A proxy on the same machine can make a stranger look exactly like the first of these.
+  for (const [remoteAddress, host] of [["127.0.0.1", "localhost:3000"], ["::1", "[::1]:3000"], ["192.168.1.20", "localhost"], [undefined, undefined]]) {
+    assert.equal(authorize({ socket: { remoteAddress }, headers: { host } }, null, {}, null).refused[0], 503, host);
+  }
+});
+
+// Starts the real program on a free port. Answers its address and what it printed.
+async function startProgram(t, settings = {}) {
+  const probe = http.createServer().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const { port } = probe.address();
+  await new Promise((done) => probe.close(done));
+  const child = spawn(process.execPath, ["src/server.js"], { cwd: ROOT, env: { PATH: process.env.PATH, PORT: String(port), DATA_FILE: path.join(tmpDir(), "db.json"), ...settings } });
+  t.after(() => child.kill());
+  let printed = "";
+  for (const out of [child.stdout, child.stderr]) out.on("data", (d) => { printed += d; });
+  while (!/LeadBot on http/.test(printed) && child.exitCode === null) await wait(20);
+  await wait(50);
+  return { base: `http://127.0.0.1:${port}`, printed };
+}
+
+test("http: started without a password, LeadBot makes one up and shows it where it was started", async (t) => {
+  const { base, printed } = await startProgram(t);
+  const password = /Dashboard password until the next start: (\S{16,}) /.exec(printed)[1];
+  const list = (headers) => fetch(`${base}/api/admin/businesses`, { headers }).then((r) => r.status);
+  assert.equal(await list({}), 401);
+  assert.equal(await list({ authorization: `Bearer ${password}` }), 200);
+  const online = await startProgram(t, { NODE_ENV: "production" });
+  assert.doesNotMatch(online.printed, /password until/);
+  assert.match(online.printed, /ADMIN_TOKEN is not set, so the dashboard stays closed/);
+});
+
+test("http: an address of any length that isn't a page is a plain 404", async () => {
+  await withServer({}, async ({ base }) => {
+    for (const p of [`/${"a".repeat(400)}`, `/${"a/".repeat(3000)}`, "/nothing.html", "/owner.html/", "/constructor"]) assert.equal((await fetch(base + p)).status, 404, p.slice(0, 20));
+    for (const p of ["/", "/index.html", "/owner.html?b=x", "/dom.js"]) assert.equal((await fetch(base + p)).status, 200, p);
+  });
 });
 
 test("whose word counts for a visitor's address", () => {
@@ -413,6 +554,46 @@ test("a request that can't be saved isn't on the list, and the health page says 
   });
 });
 
+test("http: requests that come in together are written to the disk together, and all before they are answered", async (t) => {
+  const file = path.join(tmpDir(), "db.json");
+  const store = new Store(file);
+  let writes = 0;
+  const { renameSync } = fs;
+  fs.renameSync = (...args) => { writes++; return renameSync(...args); };
+  t.after(() => { fs.renameSync = renameSync; });
+  await withServer({ store, business: demo }, async ({ post, svc }) => {
+    const { lead } = await post("203.0.113.5", "/leads", { phone: "9105550123", message: "roof leak" });
+    assert.equal(writes, 1, "one request, one write");
+    const texts = Array.from({ length: 25 }, (_, i) => `do you do gutters ${i}`);
+    const answers = await Promise.all(texts.map(async (text) => {
+      const { status } = await post("203.0.113.5", `/leads/${lead.id}/messages`, { text });
+      return status === 200 && fs.readFileSync(file, "utf8").includes(text);
+    }));
+    assert.ok(answers.every(Boolean), "answered only once it is on the disk");
+    assert.ok(writes <= 26, `${writes} writes`);
+    // What the owner changes is on the disk as well when he gets his answer.
+    svc.changeDaysOff({ action: "block", from: "2026-11-13", to: "2026-11-13" });
+    assert.match(fs.readFileSync(file, "utf8"), /2026-11-13/);
+  });
+});
+
+test("trial requests that grow by chat make room too, but not the one in use", async () => {
+  const store = new Store(null);
+  const { svc, form } = setup({ store, business: { demo: true } });
+  const { lead } = await form();
+  await svc.message(lead.id, "1");
+  const newer = [];
+  for (let i = 0; i < 6; i++) newer.push((await form()).lead);
+  for (const l of [lead, ...newer]) l.transcript.push({ role: "lead", text: "x".repeat(100_000), at: MONDAY.toISOString() });
+  await svc.message(lead.id, "hello");
+  assert.ok(store.getLead(lead.id), "somebody is using it");
+  assert.equal(store.data.leads.length, 4);
+  newer.at(-1).transcript.push({ role: "lead", text: "x".repeat(200_000), at: MONDAY.toISOString() });
+  await svc.message(newer.at(-1).id, "hello");
+  assert.equal(store.getLead(lead.id), null);
+  assert.equal(store.data.bookings.length, 0, "no visit without its request");
+});
+
 test("strangers on a demo can't grow the data file without end, and customers are never removed", async () => {
   const store = new Store(null);
   const real = setup({ store, business: { id: demo.id } });
@@ -425,8 +606,7 @@ test("strangers on a demo can't grow the data file without end, and customers ar
     if (i % 2) await trial.svc.message(last.id, "1");
     last.transcript.push({ role: "lead", text: "\u4e2d".repeat(60_000), at: MONDAY.toISOString() });
   }
-  assert.ok(JSON.stringify(store.data).length < 6_000_000);
-  assert.ok(Buffer.byteLength(JSON.stringify(store.data)) < 6_000_000, `${Buffer.byteLength(JSON.stringify(store.data))} bytes`);
+  assert.ok(Buffer.byteLength(JSON.stringify(store.data)) < 1_000_000, `${Buffer.byteLength(JSON.stringify(store.data))} bytes`);
   assert.ok(store.getLead(lead.id), "the customer stays");
   assert.ok(store.data.bookings.some((b) => b.leadId === lead.id));
   assert.ok(store.getLead(last.id), "and so does the newest trial");

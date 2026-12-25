@@ -5,7 +5,7 @@
 //   - "scripted": a deterministic fallback so demos and tests run without an API key.
 import Anthropic from "@anthropic-ai/sdk";
 import { comingDaysOff, runTool, flagNeedsYou } from "./tools.js";
-import { formatStretch } from "./scheduling.js";
+import { formatSlot, formatStretch } from "./scheduling.js";
 import { ScriptedAgent } from "./scripted.js";
 import { describeError, withoutKeys } from "./log.js";
 
@@ -14,8 +14,11 @@ export { ScriptedAgent };
 export const MODEL = process.env.LEADBOT_MODEL || "claude-opus-5-5";
 const MAX_TOOL_ROUNDS = 6;
 const REPLY_CHARS = 1000;
-// A customer's words can steer the model, and its answer goes out as a text from the business.
-const HAS_LINK = /https?:|www\.|\b[a-z0-9-]+\.(?:[a-z]{2,}\/|(?:com|net|org|info|biz|io|co|us|ly|me|app|xyz|top|shop|site|online|link|click|example)\b)/gi;
+// A customer's words can steer the model, and its answer goes out as a text from the business. What a phone
+// may turn into a link: "evil.ru", but not "$4.50/sq.ft." or "at 8.Please pick one".
+const LINK = /:\/\/|^\W*www\.|[\p{L}\p{N}-][.\u3002\uff0e\uff61](?!ft\b)(?:\p{Ll}{2,}|\p{Lu}{2,})|\p{L}[.\u3002\uff0e\uff61]\p{L}{2,}\/|\d+(?:\.\d+){3}/u;
+// "We can come at 8.Net price is $450": a new sentence, but also the ending of a web address.
+const MISSING_SPACE = /(?<=[\p{L}\p{N}-])\.(?=(?:Com|Net|Org|Info|Biz|Io|Co|Us|Ly|Me|App|Xyz|Top|Shop|Site|Online|Link|Click|Example|De|Ru|Uk|Ca|Eu|In|Is|It|To|At|My|So|No|Be)\b(?!\/))/gu;
 
 export function detectMode() {
   if (process.env.LEADBOT_MODE) return process.env.LEADBOT_MODE;
@@ -103,6 +106,24 @@ Message: ${lead.message || "(none)"}
 Write the first text message to this customer now.`;
 }
 
+// The reply without the sentences that hold a link of the model's own. Links from the business's file stay.
+function withoutLinks(reply, business) {
+  const known = JSON.stringify(business).toLowerCase();
+  const isLink = (word) => LINK.test(word) && !known.includes(word.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""));
+  const text = reply.replace(MISSING_SPACE, ". ");
+  const hasLink = (part) => part.split(/\s+/).some(isLink);
+  return hasLink(text) ? text.split(/(?<=[.!?])\s+|\n+/).filter((part) => !hasLink(part)).join(" ") : text;
+}
+
+// Whoever got a visit in this turn hears the time, whatever the model wrote.
+function withTime(reply, { events = [] }) {
+  const slot = events.find((e) => e.type === "booking.created")?.booking.slot;
+  if (!slot) return reply;
+  const hour = Number(slot.slice(11, 13)) % 12 || 12;
+  if (new RegExp(`\\b${hour}\\b${hour === 12 ? "|\\bnoon\\b" : ""}`, "i").test(reply)) return reply;
+  return `You're booked for ${formatSlot(slot)}. ${reply}`.trim();
+}
+
 export class ClaudeAgent {
   constructor({ client } = {}) {
     this.client = client || new Anthropic({ timeout: 30_000, maxRetries: 1 }); // a customer is waiting; the backup answers
@@ -152,9 +173,8 @@ export class ClaudeAgent {
     }
 
     store.updateLead(lead.id, { apiMessages: messages });
-    const known = JSON.stringify(business).toLowerCase();
-    if ((reply.match(HAS_LINK) || []).some((link) => !known.includes(link.toLowerCase()))) reply = "";
-    return reply.slice(0, REPLY_CHARS).toWellFormed() || `Thanks for reaching out! A team member will follow up shortly, or call ${business.phone}.`;
+    reply = withTime(withoutLinks(reply.slice(0, REPLY_CHARS).toWellFormed(), business), ctx);
+    return reply || `Thanks for reaching out! A team member will follow up shortly, or call ${business.phone}.`;
   }
 }
 

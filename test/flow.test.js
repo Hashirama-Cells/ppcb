@@ -112,7 +112,8 @@ test("claude agent: refusal hands off to a human and keeps history valid", async
 test("http: lead intake and reply endpoints", async () => {
   const store = new Store(null);
   const services = buildServices({ businesses: new Map([[business.id, business]]), store, agent: new ScriptedAgent(), notify: async () => {}, smsEnabled: false, now });
-  const server = createServer({ services, defaultId: business.id, env: {} }).listen(0);
+  const server = createServer({ services, defaultId: business.id, env: { ADMIN_TOKEN: "x" } }).listen(0);
+  const headers = { authorization: "Bearer x" };
   const base = `http://127.0.0.1:${server.address().port}`;
   const api = `${base}/api/b/${business.id}`;
   try {
@@ -128,9 +129,9 @@ test("http: lead intake and reply endpoints", async () => {
     assert.match((await r.json()).reply, /booked/);
     r = await fetch(`${api}/leads`, { method: "POST", body: "{bad" });
     assert.equal(r.status, 400);
-    r = await fetch(`${api}/admin/stats`);
+    r = await fetch(`${api}/admin/stats`, { headers });
     assert.equal((await r.json()).booked, 1);
-    r = await fetch(`${base}/api/admin/businesses`);
+    r = await fetch(`${base}/api/admin/businesses`, { headers });
     assert.deepEqual((await r.json()).map((b) => b.id), ["summit-plumbing"]);
     r = await fetch(`${base}/api/b/nope/business`);
     assert.equal(r.status, 404);

@@ -25,17 +25,9 @@ export function authorize(req, businessId, env, store, guesses = null) {
     if (guesses?.spent()) return { refused: [429, "Too many wrong tries. Please wait 10 minutes."] };
     if (env.ADMIN_TOKEN && crypto.timingSafeEqual(sha256(given), sha256(env.ADMIN_TOKEN))) return { role: "operator" };
     guesses?.add();
-    return { refused: !env.ADMIN_TOKEN && !businessId && isProduction(env) ? notSetUp : wrong };
+    return { refused: !env.ADMIN_TOKEN && !businessId ? notSetUp : wrong };
   }
-  if (env.ADMIN_TOKEN) return { refused: wrong };
-  // Without a password the dashboard is only open on your own computer.
-  return isProduction(env) || !fromThisComputer(req) ? { refused: notSetUp } : { role: "operator" };
-}
-// Asked for on this computer itself, under its own name, and not passed on by a proxy.
-function fromThisComputer({ socket, headers }) {
-  if (socket && !/^(?:::ffff:)?127\.|^::1$/.test(socket.remoteAddress || "")) return false;
-  if (!/^(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i.test(headers.host ?? "localhost")) return false;
-  return !["x-forwarded-for", "forwarded", "x-real-ip", "cf-connecting-ip"].some((name) => headers[name]);
+  return { refused: env.ADMIN_TOKEN ? wrong : notSetUp }; // on your own computer start() in server.js makes one up
 }
 const notSetUp = [503, "Set ADMIN_TOKEN to use the dashboard"];
 

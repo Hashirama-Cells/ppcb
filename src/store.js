@@ -30,8 +30,9 @@ const OLD_REASONS = [
   [/^(?:none of the open times work|no open slots)/, "no_times"], [/^long conversation/, "long"], [/^model declined/, "ai_declined"],
 ];
 
-const TRIAL_BYTES = 5_000_000; // of trial requests kept for one demo
-const TRIALS_ALWAYS_KEPT = 20;
+const TRIAL_BYTES = 500_000; // of trial requests kept for one demo
+
+const MOST_REST_MS = 1000;
 
 export class DataFileError extends Error {}
 
@@ -41,20 +42,54 @@ export class Store {
     this.defaultBusinessId = defaultBusinessId; // owner of records saved before multi-business support
     this.data = { leads: [], bookings: [], settings: {} };
     this.saveFailed = null; // why the last save didn't work
+    this.together = 0; // requests from customers being worked on right now
+    this.writing = null; // the write they are waiting for
+    this.saves = 0; // how many worked
+    this.restUntil = 0; // after a long write others get their turn first
     if (file && fs.existsSync(file)) this.data = readData(file);
+  }
+
+  // At once, except inside saveTogether.
+  save() {
+    if (!this.file) return;
+    if (!this.together) return this.#write();
+    this.writing ??= new Promise((done, failed) => setTimeout(() => {
+      this.writing = null;
+      try { done(this.#write()); } catch (err) { failed(err); }
+    }, Math.max(0, this.restUntil - performance.now())));
+    this.writing.catch(() => {}); // saved() is where it is dealt with
+  }
+
+  // Once everything changed so far is on the disk. After a save that failed it tries again.
+  async saved() {
+    if (!this.writing && this.saveFailed) this.save();
+    await this.writing;
+  }
+
+  // Every write is the whole file, and nobody else is served meanwhile. One request changes several things,
+  // and many can come in at the same moment: all of that is written once, before any of them is answered.
+  async saveTogether(work) {
+    this.together++;
+    try {
+      const result = await work();
+      await this.saved();
+      return result;
+    } finally { this.together--; }
   }
 
   // Customer data: only this program's own user may read it. On the disk before the old file is replaced,
   // so a power cut leaves one or the other.
-  save() {
-    if (!this.file) return;
+  #write() {
     const tmp = `${this.file}.tmp`;
+    const started = performance.now();
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true, mode: 0o700 });
       fs.rmSync(tmp, { force: true }); // one left behind may be open to others
       fs.writeFileSync(tmp, JSON.stringify(this.data), { mode: 0o600, flush: true });
       fs.renameSync(tmp, this.file);
       this.saveFailed = null;
+      this.saves++;
+      this.restUntil = performance.now() + Math.min(MOST_REST_MS, 2 * (performance.now() - started));
     } catch (err) {
       this.saveFailed = err.code || "error";
       try { fs.rmSync(tmp, { force: true }); } catch { /* the folder is gone too */ }
@@ -85,7 +120,10 @@ export class Store {
     return {
       businessId,
       save: () => store.save(),
+      saved: () => store.saved(),
+      saveTogether: (work) => store.saveTogether(work),
       saveFailed: () => store.saveFailed,
+      saves: () => store.saves,
       updateLead: (id, patch) => (this.getLeadFor(businessId, id) ? store.updateLead(id, patch) : null),
       getLead: (id) => this.getLeadFor(businessId, id),
 
@@ -119,23 +157,26 @@ export class Store {
           apiMessages: [], // raw Claude conversation, kept append-only
           ...(extra && { extra }), // over a daily limit: "visitor", "busy" or "phone" (see leads.js)
         };
-        if (demo) this.trimTrials(lead);
         store.data.leads.push(lead);
-        try { store.save(); } catch (err) {
-          store.data.leads.splice(store.data.leads.indexOf(lead), 1); // the customer is told it failed, so nobody may count on it
-          throw err;
-        }
+        if (demo) this.trimTrials(lead);
+        store.save();
         return lead;
       },
 
-      // Strangers can fill a demo all day, and the paying clients share this file with it. Past a size no
-      // real use reaches, the oldest trial requests go, with their visits. Customers are never touched.
-      trimTrials(...coming) {
-        const trials = store.data.leads.filter((l) => mine(l) && l.demo === true);
-        if (trials.length < TRIALS_ALWAYS_KEPT) return;
-        const gone = new Set();
-        let left = 0;
-        for (const l of [...trials, ...coming].reverse()) if ((left += Buffer.byteLength(JSON.stringify(l))) > TRIAL_BYTES) gone.add(l.id);
+      // Takes back a request that could not be saved, with a visit booked in it.
+      removeLead(id) {
+        store.data.leads = store.data.leads.filter((l) => !(mine(l) && l.id === id));
+        store.data.bookings = store.data.bookings.filter((b) => !(mine(b) && b.leadId === id));
+      },
+
+      // Strangers can fill a demo all day, and the paying clients share this file with it. So past a size of
+      // some hundred conversations the oldest trial requests go, with their visits. Customers are never touched.
+      // current: the one being answered now, which stays.
+      trimTrials(current = null) {
+        const size = (l) => Buffer.byteLength(JSON.stringify(l));
+        let room = TRIAL_BYTES - (current ? size(current) : 0);
+        const trials = store.data.leads.filter((l) => mine(l) && l.demo === true && l !== current).reverse(); // newest first
+        const gone = new Set(trials.filter((l) => (room -= size(l)) < 0).map((l) => l.id));
         if (!gone.size) return;
         store.data.leads = store.data.leads.filter((l) => !gone.has(l.id));
         store.data.bookings = store.data.bookings.filter((b) => !(b.demo === true && gone.has(b.leadId)));

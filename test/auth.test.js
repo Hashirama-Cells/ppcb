@@ -60,19 +60,17 @@ test("a business without a link lets no key in, and one business's view never op
   assert.ok(authorize(bearer(store.data.settings[roofer.id].ownerKey.hash), roofer.id, { ADMIN_TOKEN: ADMIN }, mine).refused, "the saved hash is not a key");
 });
 
-test("without ADMIN_TOKEN: closed online, open on your own computer, owner keys work either way", () => {
+test("without ADMIN_TOKEN the dashboard is closed, and owner keys work", () => {
   const view = new Store(null).forBusiness(roofer.id);
   const { key } = changeOwnerLink(view, "create");
   const none = { headers: {} };
-  for (const env of [{ NODE_ENV: "production" }, { RENDER: "true" }]) {
+  for (const env of [{ NODE_ENV: "production" }, { RENDER: "true" }, {}]) {
     assert.equal(authorize(none, roofer.id, env, view).refused[0], 503);
     assert.equal(authorize(none, null, env, null).refused[0], 503);
     assert.equal(authorize(bearer("guess"), null, env, null).refused[0], 503);
     assert.equal(authorize(bearer("guess"), roofer.id, env, view).refused[0], 401);
     assert.equal(authorize(bearer(key), roofer.id, env, view).role, "owner");
   }
-  assert.equal(authorize(none, null, {}, null).role, "operator");
-  assert.equal(authorize(bearer(key), roofer.id, {}, view).role, "owner");
   assert.equal(authorize(bearer("replaced"), roofer.id, {}, view).refused[0], 401, "a key that no longer works is refused here too");
 });
 
@@ -127,12 +125,12 @@ test("http: the operator makes, replaces and removes a link, and sees the key on
 });
 
 test("http: changes need a JSON body, so a form on another website can't make them", async () => {
-  await withServer({ env: {} }, async ({ ask, base, view }) => {
-    const form = (type) => fetch(base + admin(roofer, "owner-link"), { method: "POST", headers: { "content-type": type }, body: '{"action":"create"}' });
+  await withServer({}, async ({ ask, base, view }) => {
+    const form = (type) => fetch(base + admin(roofer, "owner-link"), { method: "POST", headers: { "content-type": type, authorization: `Bearer ${ADMIN}` }, body: '{"action":"create"}' });
     for (const type of ["text/plain", "application/x-www-form-urlencoded"]) assert.equal((await form(type)).status, 415, type);
     assert.deepEqual(view(roofer).settings(), {});
-    assert.equal((await ask(admin(roofer, "owner-link"), { body: [] })).status, 400);
-    assert.equal((await ask(admin(roofer, "handled"))).status, 404, "GET changes nothing");
+    assert.equal((await ask(admin(roofer, "owner-link"), { key: ADMIN, body: [] })).status, 400);
+    assert.equal((await ask(admin(roofer, "handled"), { key: ADMIN })).status, 404, "GET changes nothing");
   });
 });
 

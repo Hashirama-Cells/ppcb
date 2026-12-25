@@ -3,6 +3,7 @@ import http from "node:http";
 import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
+import crypto from "node:crypto";
 import { ConfigError, ROOT, loadBusinesses, defaultBusinessId, legacyOwnerId, publicUrl } from "./config.js";
 import { DataFileError, Store } from "./store.js";
 import { createAgent, detectMode } from "./agent.js";
@@ -124,13 +125,8 @@ function readUrl(req) {
   }
 }
 
-// The pages, kept in memory once: they change only with a new version. A name that isn't there isn't kept.
-const pages = new Map();
-function readPage(file) {
-  let page = pages.get(file);
-  if (!page && fs.statSync(file, { throwIfNoEntry: false })?.isFile()) pages.set(file, page = fs.readFileSync(file));
-  return page;
-}
+// The pages, read once: they change only with a new version. The disk is never asked for a name a visitor sent.
+const pages = new Map(fs.readdirSync(PUBLIC).map((name) => [`/${name}`, fs.readFileSync(path.join(PUBLIC, name))]));
 
 function send(res, status, data) {
   res.writeHead(status, { ...SECURITY_HEADERS, "content-type": "application/json", "cache-control": "no-store" });
@@ -243,17 +239,22 @@ export function createServer({ services, defaultId, env = process.env, limits = 
           const { role, refused } = who(req, service);
           if (refused) return refuse(res, refused);
           const route = `${req.method} ${rest.slice("/admin/".length)}`;
-          if (Object.hasOwn(OWNER_ROUTES, route)) return send(res, 200, await OWNER_ROUTES[route](service, req));
-          if (Object.hasOwn(OPERATOR_ROUTES, route)) return role === "operator" ? send(res, 200, await OPERATOR_ROUTES[route](service, req)) : refuse(res, [403, "not allowed"]);
+          const forOperator = Object.hasOwn(OPERATOR_ROUTES, route);
+          if (forOperator && role !== "operator") return refuse(res, [403, "not allowed"]);
+          if (forOperator || Object.hasOwn(OWNER_ROUTES, route)) {
+            const answer = await (forOperator ? OPERATOR_ROUTES : OWNER_ROUTES)[route](service, req);
+            if (req.method === "POST") await service.store.saved();
+            return send(res, 200, answer);
+          }
         }
         return send(res, 404, { error: "not found" });
       }
 
       if (req.method === "GET" && !p.startsWith("/api/")) {
-        const file = path.normalize(path.join(PUBLIC, p === "/" ? "index.html" : p));
-        const page = file.startsWith(PUBLIC + path.sep) && readPage(file);
+        const name = p === "/" ? "/index.html" : p;
+        const page = pages.get(name);
         if (page) {
-          res.writeHead(200, { ...SECURITY_HEADERS, "content-type": TYPES[path.extname(file)] || "application/octet-stream" });
+          res.writeHead(200, { ...SECURITY_HEADERS, "content-type": TYPES[path.extname(name)] || "application/octet-stream" });
           return res.end(page);
         }
       }
@@ -322,7 +323,7 @@ export function buildServices({ businesses, store, agent, notify = webhookNotify
 function settingsToCheck(env) {
   const said = String(env.TRUST_PROXY ?? "").trim();
   return [
-    !env.ADMIN_TOKEN && (isProduction(env) ? "ADMIN_TOKEN is not set, so the dashboard stays closed." : "ADMIN_TOKEN is not set, so the dashboard opens on this computer only."),
+    !env.ADMIN_TOKEN && "ADMIN_TOKEN is not set, so the dashboard stays closed.",
     env.ADMIN_TOKEN && isShortPassword(env) && "ADMIN_TOKEN is short enough to guess. Use at least 20 random characters.",
     said && !proxiesInFront(env) && !/^(?:false|0|no|off)$/i.test(said) && "TRUST_PROXY makes no sense, so it is off. Use true, cloudflare or a number.",
   ].filter(Boolean);
@@ -337,10 +338,14 @@ function start() {
   const services = buildServices({ businesses, store, agent: createAgent() });
   const setup = createSetupChecker({ services, skipped: businesses.skipped, warnings: businesses.warnings, dataFile, defaults: { wanted: legacyId, used: defaultId } });
   const port = Number(process.env.PORT || 3000);
-  createServer({ services, defaultId, setup }).listen(port, () => {
+  // Never open without a password: a request can look as if it came from this computer when a proxy passed it on.
+  const madeUp = !process.env.ADMIN_TOKEN && !isProduction(process.env) && crypto.randomBytes(18).toString("base64url");
+  const env = madeUp ? { ...process.env, ADMIN_TOKEN: madeUp } : process.env;
+  createServer({ services, defaultId, setup, env }).listen(port, () => {
     console.log(`LeadBot on http://localhost:${port}  (agent: ${detectMode()}, SMS: ${twilioConfigured() ? "on" : "off"})`);
     for (const b of businesses.values()) console.log(`  ${b.name}: /demo.html?b=${b.id}`);
-    for (const problem of settingsToCheck(process.env)) console.error(`  CHECK ${problem}`);
+    if (madeUp) console.log(`  Dashboard password until the next start: ${madeUp}  (set ADMIN_TOKEN to choose your own)`);
+    for (const problem of settingsToCheck(env)) console.error(`  CHECK ${problem}`);
     for (const { file, problem } of businesses.warnings) console.error(`  CHECK ${file}: ${problem}`);
     for (const { file, problems } of businesses.skipped) console.error(`  SKIPPED ${file}: ${problems.join(" ")}`);
   });

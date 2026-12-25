@@ -17,7 +17,7 @@ const off = (label, detail) => ({ label, status: "off", detail });
 export const isShortPassword = (env) => String(env.ADMIN_TOKEN || "").length < 20;
 function checkPassword(env) {
   const label = "Dashboard password";
-  if (!env.ADMIN_TOKEN) return warn(label, "Not set. Fine on your own computer, required online.");
+  if (!env.ADMIN_TOKEN) return warn(label, "Not set. On your own computer LeadBot makes up a new one at every start and shows it there. Online, set ADMIN_TOKEN.");
   if (isProduction(env) && isShortPassword(env)) return bad(label, "Too short: it opens every business, and short ones can be guessed. Set ADMIN_TOKEN to at least 20 random characters.");
   return ok(label, "Set.");
 }

@@ -301,7 +301,7 @@ const waitingSince = (lead) => lead.needs.map((n) => n.at).sort()[0];
 
 function drawNeeds(leads) {
   const list = leads.filter((l) => l.needs.length)
-    .sort((a, b) => Boolean(a.manyFromSender) - Boolean(b.manyFromSender) || isUrgent(b) - isUrgent(a) || waitingSince(a).localeCompare(waitingSince(b)));
+    .sort((a, b) => isUrgent(b) - isUrgent(a) || Boolean(a.manyFromSender) - Boolean(b.manyFromSender) || waitingSince(a).localeCompare(waitingSince(b)));
   $("needs").replaceChildren(
     el("h2", {}, list.length ? `Needs you (${list.length})` : "Needs you"),
     ...each(list, needCard),

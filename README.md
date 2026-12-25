@@ -20,7 +20,7 @@ npm start
 The terminal lists a demo link for each business. Open:
 
 - `http://localhost:3000/demo.html?b=summit-plumbing`: pretend to be a customer. Fill in the form, then reply in the conversation box.
-- `http://localhost:3000/dashboard.html`: your dashboard (leads, who needs a call, bookings, booking rate, reply speed). Use the dropdown to switch businesses, and make the owner of each one a private link ([section 2](#2-add-a-business-or-make-a-prospects-demo)).
+- `http://localhost:3000/dashboard.html`: your dashboard. Its password is printed where you started LeadBot, and changes at every start unless you set `ADMIN_TOKEN`. It shows everything (leads, who needs a call, bookings, booking rate, reply speed). Use the dropdown to switch businesses, and make the owner of each one a private link ([section 2](#2-add-a-business-or-make-a-prospects-demo)).
 - `http://localhost:3000/`: a sales page you can show prospects.
 
 Without an API key it runs in **scripted mode**, a rule-based assistant with no AI. It offers three times and books the one picked, answers questions the business file covers, and passes on everything else. Its rules are in [`docs/assistant-rules.md`](docs/assistant-rules.md): when it isn't sure, it asks or passes the message on, and never guesses.
@@ -101,26 +101,26 @@ How LeadBot behaves once SMS is on:
 | Risk | Protection |
 |---|---|
 | Someone floods the form | 5 new leads per visitor per 10 minutes and 40 messages (300 a day); 30 messages per customer, then the owner takes over. One IPv6 household counts as one visitor, and a larger block of addresses as three. A refused visitor is given the phone number. Demos allow more, because one person tries them many times |
-| A flood uses up the day for real customers | Each web address has a share of the day (10 leads). What comes in over that, over 100 leads a day, or over 3 with one phone number is still kept and answered, but without AI and without a text to that number, and doesn't count against anybody else |
-| Someone books up the calendar | One web visitor can take 3 times a day. Further ones go to the owner to confirm |
+| A flood uses up the day for real customers | Each web address has a share of the day (20 leads). What comes in over that, over 100 leads a day, or over 3 with one phone number is still kept and answered, but without AI and without a text to that number, and doesn't count against anybody else. Another 300 later, only a visitor's first two requests of the day and emergencies are kept, and the owner gets a text about it |
+| Someone books up the calendar | One web visitor can take 5 times a day. Further ones go to the owner to confirm |
 | Someone runs up your AI bill | 1000 AI replies per business per day (300 for a demo), 100 per visitor. After that the assistant without AI answers |
-| Someone floods the owner's phone | At most 20 alert texts an hour and 60 a day, 3 an hour about one customer, and then one that says there is more on his page. A customer's first emergency always goes out. Alerts hold a plain first name and no links |
-| Someone enters a stranger's number to harass them | Anyone can tick the consent box for someone else, so forms cause at most one text per number per day, and messages typed on the web are never texted. A number that texted STOP gets nothing more until that phone writes again. The greeting repeats a name only if it is a plain name, never a link. When requests with one number don't agree on the name or address, neither is used, and the assistant asks |
+| Someone floods the owner's phone | At most 20 alert texts an hour and 60 a day, 8 a day caused by one web visitor and 3 an hour about one customer, and then one that says there is more on his page. A customer's first emergency, a new visit and the first message about one have room of their own. Alerts hold a plain first name and no links |
+| Someone enters a stranger's number to harass them | Anyone can tick the consent box for someone else, so forms cause at most one text per number per day, and messages typed on the web are never texted. A number that texted STOP gets nothing more until that phone writes again. The greeting repeats a name only if it is a plain name, never a link. When requests with one number don't all say the same, none of it is used, and the assistant asks |
 | "SMS pumping" fraud with expensive foreign numbers | Only US and Canadian numbers are texted, not other +1 countries or 900 lines, unless you set `SMS_ALLOWED_COUNTRY_CODES` |
 | Fake incoming texts | Every incoming text must carry Twilio's signature, and one that arrives twice is answered once; none are accepted until `TWILIO_AUTH_TOKEN` is set |
-| Strangers reading your leads | The dashboard needs `ADMIN_TOKEN`; without one it opens only on the computer LeadBot runs on. The password and the owners' keys are never read from a web address, and a visitor gets 10 wrong tries per 10 minutes |
+| Strangers reading your leads | The dashboard never opens without a password. Online that is `ADMIN_TOKEN`, and without one it stays closed. The password and the owners' keys are never read from a web address, and a visitor gets 10 wrong tries per 10 minutes |
 | One client reading another's leads | Each owner link holds a random key for that one business. LeadBot keeps only a fingerprint (hash) of the key, so a copy of the data file opens nothing |
 | A customer types code into the form | The dashboard and the owner's page add customer text as plain text, and every page tells the browser to run nothing but LeadBot's own files |
 | Someone types a customer's number to read that customer's texts | Texts are kept in a conversation of their own, which no web page can open. The dashboard shows which form it continues |
-| A customer tells the AI to "ignore your rules" | The AI can only offer and book real slots (one per customer) or flag the lead; it's told to ignore instructions in customer messages, and a web address it makes up is never sent |
-| A demo fills the disk | Each demo keeps its newest trial requests, up to 5 MB. Requests of a live business are never removed |
+| A customer tells the AI to "ignore your rules" | The AI can only offer and book real slots (one per customer) or flag the lead; it's told to ignore instructions in customer messages, and a web address it makes up is taken out of its answer |
+| A flood on a demo slows down your clients | Each demo keeps only its newest trial requests, up to half a megabyte (some hundred conversations), and requests that come in together are saved together. Requests of a live business are never removed |
 | Reading files off the server | Only files in `public/` are served |
 | Customer details in the server log | The log holds event names and lead ids only |
 | Odd or malformed requests | They get a 400; the lead and message routes accept a fixed list of text fields and drop the rest |
 
 A customer who already holds a visit and sends another request (same phone number) can't book a second one. Every message goes to the owner as "Needs you". The form gets its normal answer, and later messages are answered "Thanks, I've passed that on", without mentioning the visit, because anyone can type someone else's number.
 
-You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay": 300 }`; the names are at the top of `src/leads.js`. If a lead service such as Zapier sends all of a client's leads, they come from a few web addresses, so raise `leadsPerVisitorPerDay` for that client. The counts per visitor, for alerts and for AI start again when LeadBot restarts.
+You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay": 300 }`; the names are at the top of `src/leads.js`. If a lead service such as Zapier sends all of a client's leads, they come from a few web addresses, so raise `leadsPerVisitorPerDay` for that client; his alert texts then follow it. The counts per visitor, for alerts and for AI start again when LeadBot restarts.
 
 **Your part:**
 
@@ -139,7 +139,7 @@ You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay":
 | `ANTHROPIC_API_KEY` | Turns on AI replies. Without it, scripted mode. |
 | `LEADBOT_MODE` | Force `claude` or `scripted`. |
 | `LEADBOT_MODEL` | Which AI model to use (the default is in `src/agent.js`). |
-| `ADMIN_TOKEN` | Password for the dashboard, typed on the page. **Always set this when online.** |
+| `ADMIN_TOKEN` | Password for the dashboard, typed on the page. **Always set this when online.** On your own computer LeadBot makes one up at every start and prints it. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | Turn on real texting. |
 | `PUBLIC_URL` | Your public address, e.g. `https://leads.example.com`. Optional on Render. |
 | `SMS_ALLOWED_COUNTRY_CODES` | Country codes LeadBot may text, comma-separated (default `1`, US/Canada). List another +1 area by itself, such as `1,1876`. |
