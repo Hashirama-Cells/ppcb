@@ -4,7 +4,7 @@ import net from "node:net";
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
-import { alertServer } from "./alerts.js";
+import { alertRoom, alertServer } from "./alerts.js";
 import { ConfigError, ROOT, loadBusinesses, defaultBusinessId, legacyOwnerId, publicUrl } from "./config.js";
 import { DataFileError, Store } from "./store.js";
 import { createAgent, detectMode } from "./agent.js";
@@ -349,13 +349,14 @@ export function createServer({ services, defaultId, env = process.env, limits = 
 
 export function buildServices({ businesses, store, agent, notify = webhookNotify, sms, smsEnabled, now, env }) {
   const services = new Map();
+  const room = alertRoom(); // one for all of them
   for (const business of businesses.values()) {
     if (business.demo === true) {
       store.forBusiness(business.id).markTrials();
       store.forBusiness(business.id).trimTrials();
     }
     store.forBusiness(business.id).markHandoffs();
-    services.set(business.id, new LeadService({ store: store.forBusiness(business.id), business, agent, notify, sms, smsEnabled, now, env }));
+    services.set(business.id, new LeadService({ store: store.forBusiness(business.id), business, agent, notify, sms, smsEnabled, now, env, alertRoom: room }));
   }
   return services;
 }

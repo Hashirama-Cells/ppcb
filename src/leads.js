@@ -1,6 +1,6 @@
 // Ties one business's store view, the agent, SMS and notifications together.
 import { formSubmissionText } from "./agent.js";
-import { PhoneAlerts, importance, isOverdue, isQuiet, lookAtPage, moreFrom, quietAlert, reminderAlert, requestsAlert, turnAlert, untoldRequests } from "./alerts.js";
+import { PhoneAlerts, importance, isOverdue, isQuiet, isRecent, lookAtPage, manyAlert, moreFrom, newRequestAlert, newsKey, quietAlert, reminderAlert, requestsAlert, turnAlert, untold, untoldRequests } from "./alerts.js";
 import { describeError } from "./log.js";
 import { comingDaysOff, countsHere, flagNeedsYou, handoffName, isActiveBooking, leadName, messageCount, needsYou, openHandoffs, raisedAgain, runTool, statusWords, upcomingBookingFor, visitElsewhere } from "./tools.js";
 import { isClearStop, isThanks, normalize, sameWholeAddress, urgency, urgentAdvice, urgentWords } from "./reading.js";
@@ -42,8 +42,8 @@ const VISIT_ALERTS = 30; // a new visit, or a first message about one
 const EMERGENCY_ALERTS = { text: 100, first: 200, web: 100 }; // first: a visitor's first ones, so that a few senders of many can't use it up
 const FIRST_EMERGENCIES = 2;
 // New requests and reminders go to his alert app only. They never use up what the others need.
-const REQUEST_ALERTS = 40;
-const REMINDERS = { emergency: 40, other: 40 };
+const REQUEST_ALERTS = 40; // told one by one
+const REMINDERS = { emergency: 5, other: 20 }; // of each kind; emergencies past that go together
 const FEW_REQUESTS = 5; // new requests in ten minutes that are told one by one
 const LISTED = 100; // the newest requests, and as many that wait for the owner, are shown at first
 const HOUR_MS = 60 * 60 * 1000;
@@ -52,15 +52,16 @@ const SHOWN = ["name", "phone", "phoneE164", "email", "address", "service", "mes
 const OFF_AHEAD = 365; // how far ahead a day can be blocked, in days
 const OFF_STRETCH = 92; // days in one go; longer is more likely a slip in the date
 const OFF_ENTRIES = 50;
+const OFF_KEPT = 14; // days a day off is kept after it is over, for the reminders
 const NEWS_DAYS = 7; // how long after its day a called-off visit is still news to a customer nobody told
 
 export class LeadService {
   // store: a business-scoped view from Store.forBusiness(business.id)
   // sms:   async ({to, from, body}) => {sent, reason}; defaults to Twilio
   // notify: async (event) => {}; e.g. the NOTIFY_WEBHOOK_URL poster
-  constructor({ store, business, agent, notify = async () => {}, sms = sendSms, smsEnabled, now, env }) {
+  constructor({ store, business, agent, notify = async () => {}, sms = sendSms, smsEnabled, now, env, alertRoom }) {
     Object.assign(this, { store, business, agent, notify, sms, now: now || (() => new Date()) });
-    this.phoneAlerts = new PhoneAlerts({ store, business, now: this.now, env });
+    this.phoneAlerts = new PhoneAlerts({ store, business, now: this.now, env, room: alertRoom });
     // A demo business (the default) never texts anyone, whatever else is configured.
     this.smsEnabled = business.demo === true
       ? false
@@ -69,9 +70,10 @@ export class LeadService {
     this.limits = { ...DEFAULT_LIMITS, ...(business.demo === true && DEMO_LIMITS), ...(business.limits || {}) };
     this.turns = new Map(); // the answer being written for each lead, so that they are written one after the other
     this.background = new Set(); // messages to the owner on their way; no customer waits for them
-    this.happened = new Map(); // in the turn each lead is in: [{event, told}], for one alert at its end
-    this.unsaved = []; // news for the owner that waits until saving works again
-    this.reading = new Set(); // texts being answered right now, as {lead}
+    this.answering = new Set(); // the messages being answered right now (see #begin)
+    this.ringing = new Set(); // news in alerts that are on their way right now
+    this.unsaved = []; // texts to the owner that wait until saving works again
+    this.unsavedSince = new WeakMap(); // for a new lead, how many saves had worked before it
     this.senders = new WeakMap(); // the web visitor behind a lead, until the next restart
     this.limits.leadsPerVisitorPerDay ??= Math.max(10, Math.round(this.limits.leadsPerDay / 5));
     const { leadsPerVisitorPerDay, visitsPerVisitorPerDay, aiRepliesPerDay, aiRepliesPerVisitorPerDay, alertsPerHour, alertsPerDay, alertsPerLeadPerHour } = this.limits;
@@ -168,10 +170,10 @@ export class LeadService {
   }
 
   // A hand-off raised here rather than by the assistant.
-  async #needsYou(lead, kind, reason) {
+  #needsYou(turn, kind, reason) {
     const events = [];
-    flagNeedsYou(this.ctx(lead, events), kind, reason);
-    for (const e of events) this.#emit(e);
+    flagNeedsYou(this.ctx(turn.lead, events), kind, reason);
+    for (const e of events) this.#emit(e, turn);
   }
 
   // The owner isn't told a second time, but a page that hasn't shown this message can't clear it.
@@ -181,59 +183,107 @@ export class LeadService {
     return Boolean(open);
   }
 
-  #emit(event) {
+  // One message being answered. entry: its text in the conversation, if it came by text message. Its owner news is gathered in
+  // happened, as {event, told}, for one alert. before: the news that was already there. told: an alert went out.
+  #begin(lead) {
+    const turn = { lead, entry: null, happened: [], before: new Set(this.#notAlerted(lead).map(newsKey)), told: false };
+    this.answering.add(turn);
+    return turn;
+  }
+  #notAlerted(lead, visits = this.#visits()) { return untold(lead, visits); }
+
+  #emit(event, turn) {
     this.#inBackground("notify", () => this.notify(event));
     const told = this.#alertFor(event);
-    if (told) this.#textOwner(told.text, event.lead.id);
-    const { id } = event.lead;
-    this.happened.set(id, [...(this.happened.get(id) || []), { event, told }]);
+    const atOnce = event.kind === "emergency";
+    if (told) this.#textOwner(told.text, event.lead.id, atOnce);
+    turn.happened.push({ event, told });
+    if (atOnce) this.#tell(turn); // before the customer's answer is sent, which can take a while
   }
 
-  // A slow service must not keep a customer from his answer. Nobody hears of what could not be saved, unless it
-  // may wait (urgent): that is told once saving works again, if the request it is about (leadId) is still there.
-  #inBackground(what, work, { urgent = false, leadId = null } = {}) {
-    const later = () => { this.unsaved.push({ what, work, leadId }); };
-    const job = this.store.saved().then(() => { this.#tellUnsaved(); return work(); }, (err) => { if (!urgent) throw err; later(); })
-      .catch((err) => console.error(`${what} failed:`, describeError(err))).finally(() => this.background.delete(job));
+  // A slow service must not keep a customer from his answer. Nobody hears of what could not be saved, or of a request
+  // that isn't there any more (leadId). waits: told once saving works again. atOnce: an emergency, told anyway when
+  // the request itself is on the disk.
+  #inBackground(what, work, { waits = false, leadId = null, atOnce = false } = {}) {
+    const isThere = () => !leadId || Boolean(this.store.getLead(leadId));
+    const job = this.store.saved().then(() => { this.#tellUnsaved(); return isThere() && work(); }, (err) => {
+      if (atOnce && isThere() && this.unsavedSince.get(this.store.getLead(leadId)) !== this.store.saves()) return work();
+      if (!waits) throw err;
+      this.unsaved.push({ what, work, leadId });
+    }).catch((err) => console.error(`${what} failed:`, describeError(err))).finally(() => this.background.delete(job));
     this.background.add(job);
+    return job;
   }
-
   #tellUnsaved() {
-    for (const { what, work, leadId } of this.unsaved.splice(0)) if (!leadId || this.store.getLead(leadId)) this.#inBackground(what, work, { urgent: true, leadId });
+    for (const { what, work, leadId } of this.unsaved.splice(0)) this.#inBackground(what, work, { waits: true, leadId });
   }
 
-  #textOwner(body, leadId = null) {
+  #textOwner(body, leadId = null, atOnce = false) {
     if (!this.smsEnabled || !normalizePhone(this.business.ownerPhone)) return;
-    this.#inBackground("owner alert", () => this.sms({ to: this.business.ownerPhone, from: this.business.smsNumber, body }), { urgent: true, leadId });
+    this.#inBackground("owner alert", () => this.sms({ to: this.business.ownerPhone, from: this.business.smsNumber, body }), { waits: true, leadId, atOnce });
   }
 
-  #alertPhone(alert, leadId = null) {
-    if (this.phoneAlerts.since) this.#inBackground("phone alert", () => this.phoneAlerts.send(alert), { urgent: true, leadId });
+  // news: what this alert tells (see untold in alerts.js). It is marked once the alert went out. Until then check()
+  // finds it again, also after a restart.
+  #alertPhone(alert, { news = [], share = "other" } = {}) {
+    if (!this.phoneAlerts.since || !this.phoneAlerts.hasRoom(share)) return;
+    const keys = news.map(newsKey);
+    for (const key of keys) this.ringing.add(key);
+    const ring = async () => {
+      if (!await this.phoneAlerts.send(alert)) return;
+      await this.store.saveTogether(async () => {
+        this.#mark(news);
+        if (!this.#owed().length) this.phoneAlerts.works();
+      });
+    };
+    this.#inBackground("phone alert", ring, { waits: !news.length, leadId: news[0]?.lead.id, atOnce: share === "emergency" })
+      .finally(() => { for (const key of keys) this.ringing.delete(key); });
+  }
+
+  #mark(news) {
+    const at = this.now().toISOString();
+    for (const { lead, what, handoff, booking } of news) {
+      const isIt = (h) => newsKey({ lead, what, handoff: h }) === newsKey({ lead, what, handoff });
+      if (booking) this.store.updateBooking(booking.id, { [what]: at });
+      else if (handoff) this.store.updateLead(lead.id, { handoffs: lead.handoffs.map((h) => (isIt(h) ? { ...h, [what]: at } : h)) });
+      else this.store.updateLead(lead.id, { alerted: { ...lead.alerted, [what]: at } });
+    }
   }
 
   // About no customer in particular.
   #tellOwner(title, body, priority) {
     this.#textOwner(body);
-    this.#alertPhone(lookAtPage(title, body, priority));
+    this.#alertPhone(lookAtPage(title, body, priority), { share: priority === 5 ? "emergency" : "other" });
   }
 
-  // The end of a customer's turn: one alert on the owner's phone, about the most important thing in it that #alertFor
-  // let through. A new request with nothing else to it is told by itself while there are few of them.
-  #endTurn(lead) {
-    const happened = this.happened.get(lead.id) || [];
-    this.happened.delete(lead.id);
-    if (!happened.length || !this.phoneAlerts.since) return;
-    const byWorth = (list) => list.filter(({ event }) => importance(event) >= 0).sort((a, b) => importance(a.event) - importance(b.event));
-    const [best] = byWorth(happened.filter(({ told }) => told));
+  #endTurn(turn) {
+    this.#tell(turn);
+    this.answering.delete(turn);
+  }
+
+  // One alert for a customer's turn, about the most important thing in it that #alertFor let through. A new request with
+  // nothing else to it is told by itself while there are few of them. What #alertFor held back counts as told.
+  #tell(turn) {
+    const { lead } = turn;
+    const happened = turn.happened.splice(0).filter(({ event }) => importance(event) >= 0);
+    if (!happened.length || !this.phoneAlerts.since || !this.store.getLead(lead.id)) return;
+    const news = this.#notAlerted(lead);
     const isNew = happened.some(({ event }) => event.type === "lead.created");
+    const held = happened.filter(({ event, told }) => !told && event.type !== "lead.created").map(({ event }) => importance(event));
+    const best = turn.told ? null : happened.filter(({ told }) => told).sort((a, b) => importance(a.event) - importance(b.event))[0];
+    const covered = best ? news.filter((n) => n.rank >= importance(best.event)) : [];
+    this.#mark(news.filter((n) => !covered.includes(n) && !turn.before.has(newsKey(n)) && (turn.told || held.includes(n.rank) || (held.length && n.what === "request"))));
     if (best) {
+      turn.told = true;
+      const missed = news.find((n) => n.event.kind === "emergency" && turn.before.has(newsKey(n)) && !this.ringing.has(newsKey(n)) && isRecent(n, this.now(), this.phoneAlerts.since)); // its own alert failed
+      if (missed) return this.#alertPhone(turnAlert(missed.event, lead, this.business), { news, share: "emergency" });
       const { event, told } = best;
       const visit = event.booking || upcomingBookingFor(this.ctx(lead, []), { leadId: lead.id, phoneE164: lead.phoneProven ? lead.phoneE164 : null });
       const more = () => (told.about === "them" ? moreFrom(lead) : event.kind === "emergency" ? lookAtPage("More emergencies came in", undefined, 5) : lookAtPage("More customers wrote"));
-      this.#alertPhone(told.about === "this" ? turnAlert(event, lead, this.business, visit) : more(), lead.id);
-    } else if (!isNew || lead.status === "opted_out" || !this.#isAlone(lead)) return; // the others: see #remind
-    else this.#alertPhone(requestsAlert([lead], this.business), lead.id);
-    if (!lead.alerted?.request) this.#mark(lead, "request");
+      this.#alertPhone(told.about === "this" ? turnAlert(event, lead, this.business, visit) : more(), { news: covered, share: event.kind === "emergency" ? "emergency" : "other" });
+    } else if (isNew && !held.length && !turn.told && lead.status !== "opted_out" && this.#isAlone(lead)) {
+      this.#alertPhone(newRequestAlert(lead, this.business), { news, share: "later" }); // the others: see #tellDue
+    }
   }
 
   #isAlone(lead) {
@@ -243,63 +293,98 @@ export class LeadService {
       && (!sender || this.alerts.visitor(sender, "requests")) && this.alerts.requests("");
   }
 
-  // what: "request" (the owner heard of it) or "quiet" (he heard that they don't answer).
-  #mark(lead, what) {
-    this.store.updateLead(lead.id, { alerted: { ...lead.alerted, [what]: this.now().toISOString() } });
-  }
-
-  // Texts that got no answer, and what is due later. Runs at the start and every half minute. What is due is read from the saved records, so a restart neither loses
-  // nor repeats anything. While nothing can be saved it waits.
+  // Texts that got no answer, and what is due later. Runs at the start and every half minute. What is due is read from
+  // the saved records, so a restart neither loses nor repeats anything. While nothing can be saved it waits.
   async check() {
     await this.store.saveTogether(async () => {
       await this.store.saved();
       this.#tellUnsaved();
       const lately = new Date(this.now() - DAY_MS).toISOString();
       for (const lead of this.smsEnabled ? this.#leads() : []) {
-        if (!lead.phoneProven || lead.status === "opted_out" || !(lead.transcript.at(-1)?.at >= lately)) continue;
-        if ([...this.reading].some((r) => r.lead === lead) || !this.#unanswered(lead).isOpen) continue;
-        this.#noAnswer(lead);
-        this.#endTurn(lead);
+        if (!lead.phoneProven || lead.status === "opted_out" || this.#isAnswering(lead)) continue;
+        const texts = unanswered(lead).filter((t) => t.at >= lately);
+        if (!texts.length) continue;
+        const turn = this.#begin(lead);
+        this.#noAnswer(turn, undefined, texts);
+        this.#endTurn(turn);
       }
-      if (this.phoneAlerts.since) this.#remind();
+      if (this.phoneAlerts.since && !this.phoneAlerts.isResting) this.#tellDue();
     });
   }
+  #isAnswering(lead) { return [...this.answering].some((turn) => turn.lead === lead); }
 
-  #remind() {
-    const { alerts, business, phoneAlerts: { since } } = this;
+  // What the owner should have been told at once and wasn't, one list for each customer.
+  #owed() {
     const now = this.now();
-    const leads = this.#leads();
-    const requests = untoldRequests(leads, now, since);
-    if (requests.length && (alerts.requests("") || alerts.more("requests"))) {
-      this.#alertPhone(requestsAlert(requests, business));
-      for (const lead of requests) this.#mark(lead, "request");
-    }
+    const visits = this.#visits().filter((b) => !b.alerted);
+    return this.#leads().filter((l) => !this.#isAnswering(l))
+      .map((l) => this.#notAlerted(l, visits).filter((n) => isRecent(n, now, this.phoneAlerts.since)))
+      .filter((news) => news.some((n) => n.what !== "request"));
+  }
 
-    // The form of someone who went on by text, or who holds a visit by now, isn't waiting for an answer.
-    const byText = new Set(leads.map((l) => l.continues).filter(Boolean));
-    const visits = new Set(this.store.listBookings().map((b) => b.leadId));
-    const quiet = leads.filter((l) => isQuiet(l, now, since) && !byText.has(l.id) && !visits.has(l.id) && !visitElsewhere(this.ctx(l, [])));
-    if (quiet.length && (alerts.reminders.other("") || alerts.more("quiet"))) {
-      this.#alertPhone(quietAlert(quiet, business));
-      for (const lead of quiet) this.#mark(lead, "quiet");
-    }
+  // lists: news, one list for each customer. Emergencies one by one while there is room, the rest in one alert.
+  #tellTogether(kind, lists, { alert, isUrgent = () => false, share = "later" }) {
+    const { reminders, more } = this.alerts;
+    const others = lists.filter((news) => {
+      const alone = isUrgent(news) && this.phoneAlerts.hasRoom(share) && reminders.emergency(kind);
+      if (alone) this.#alertPhone(alert([news]), { news, share });
+      return !alone;
+    });
+    const rest = share === "emergency" && !others.some(isUrgent) ? "other" : share;
+    if (others.length && this.phoneAlerts.hasRoom(rest) && (reminders.other(kind) || more(kind))) this.#alertPhone(alert(others), { news: others.flat(), share: rest });
+  }
+
+  #tellDue() {
+    const { business, phoneAlerts: { since } } = this;
+    const now = this.now();
+    const leads = this.#leads().filter((l) => !this.#isAnswering(l));
+    const isRinging = (news) => news.some((n) => this.ringing.has(newsKey(n)));
+    const names = (lists) => lists.map(([{ lead }]) => lead);
+
+    const visitOf = (lead) => upcomingBookingFor(this.ctx(lead, []), { leadId: lead.id });
+
+    // An alert that failed, or that LeadBot had no time to send before it stopped.
+    const all = this.#owed();
+    const owed = all.filter((news) => !isRinging(news));
+    this.#tellTogether("owed", owed, {
+      share: "emergency", isUrgent: ([first]) => first.event.kind === "emergency",
+      alert(lists) {
+        if (lists.length > 1) return manyAlert(names(lists));
+        const [{ event, lead, booking }] = lists[0];
+        return turnAlert(event, lead, business, booking || visitOf(lead));
+      },
+    });
 
     const daysOff = this.store.settings().daysOff || []; // also the ones that are over by now
     const isOff = (day) => daysOff.some((d) => d.from <= day && day <= d.to);
-    const waiting = leads.filter((l) => l.handoffs?.some((h) => isOverdue(h, business, now, isOff)));
-    const reminded = (list) => {
-      this.#alertPhone(reminderAlert(list, business));
-      // What came in since is part of this reminder, apart from a new emergency.
-      const isPart = (h) => !h.handledAt && !h.remindedAt && (h.kind !== "emergency" || isOverdue(h, business, now, isOff));
-      for (const lead of list) this.store.updateLead(lead.id, { handoffs: lead.handoffs.map((h) => (isPart(h) ? { ...h, remindedAt: now.toISOString() } : h)) });
-    };
-    // Emergencies one by one, as long as there is room.
-    const others = waiting.filter((lead) => {
-      const alone = openHandoffs(lead, "emergency").length && alerts.reminders.emergency("");
-      if (alone) reminded([lead]);
-      return !alone;
-    });
-    if (others.length && (alerts.reminders.other("") || alerts.more("reminders"))) reminded(others);
+    const isLate = (h) => isOverdue(h, business, now, isOff);
+    const isOwed = new Set(names(all));
+    const reminders = (list, isPart) => list.filter((l) => !isOwed.has(l))
+      .map((lead) => openHandoffs(lead).filter((h) => !h.remindedAt && isPart(h)).map((handoff) => ({ lead, what: "remindedAt", handoff })))
+      .filter((news) => news.length && !isRinging(news));
+    const alert = (lists) => reminderAlert(names(lists), business);
+    // What waits from before alerts were on is told once, all together.
+    const old = reminders(leads, (h) => h.at < since);
+    if (old.flat().some((n) => isLate(n.handoff))) this.#tellTogether("old", old, { alert });
+    // What came in since is part of a reminder too, apart from a new emergency.
+    const late = reminders(leads.filter((l) => openHandoffs(l).some((h) => h.at >= since && !h.remindedAt && isLate(h))), (h) => h.kind !== "emergency" || isLate(h));
+    this.#tellTogether("reminders", late, { alert, isUrgent: ([{ lead }]) => openHandoffs(lead, "emergency").length > 0 });
+
+    // Someone who went on in another request, or who holds a visit, isn't waiting for an answer.
+    // After a visit was called off they are, once they wrote again.
+    const goneOn = new Set(leads.map((l) => l.continues).filter(Boolean));
+    const visits = this.store.listBookings();
+    const lastWord = (l) => l.transcript.at(-1)?.at || "";
+    const holds = (l) => visits.some((b) => b.leadId === l.id && (isActiveBooking(b) || b.cancelledAt > lastWord(l))) || Boolean(visitElsewhere(this.ctx(l, [])));
+    const lastOf = new Map(); // phone number -> the last word in any of its requests
+    for (const l of this.#leads()) if (l.phoneE164 && !(lastOf.get(l.phoneE164) > lastWord(l))) lastOf.set(l.phoneE164, lastWord(l));
+    const isElsewhere = (l) => goneOn.has(l.id) || lastOf.get(l.phoneE164) > lastWord(l);
+    const oneEach = (what, list) => list.map((lead) => [{ lead, what }]).filter((news) => !isRinging(news));
+    const quiet = leads.filter((l) => isQuiet(l, now, since) && !isElsewhere(l) && !holds(l));
+    this.#tellTogether("quiet", oneEach("quiet", quiet), { alert: (lists) => quietAlert(names(lists), business) });
+
+    const requests = oneEach("request", untoldRequests(leads, now, since).filter((l) => !isOwed.has(l)));
+    this.#tellTogether("requests", requests, { alert: (lists) => requestsAlert(names(lists), business) });
   }
 
   // What the owner is told, by text and in his alert app: {text, about}, or null. about: "this", "them" (one customer
@@ -332,10 +417,11 @@ export class LeadService {
   }
 
   // Answers whether the text went out.
-  async #deliver(lead, reply) {
+  async #deliver(turn, reply) {
+    const { lead } = turn;
     if (!reply) return false;
     if (!this.canText(lead)) {
-      if (this.smsEnabled && lead.phoneProven && lead.status !== "opted_out") this.#noAnswer(lead, this.#whyNoText(lead));
+      if (this.smsEnabled && lead.phoneProven && lead.status !== "opted_out") this.#noAnswer(turn, this.#whyNoText(lead));
       return false;
     }
     // What the phone was shown, for when it texts back (see #startTextLead).
@@ -350,34 +436,24 @@ export class LeadService {
     console.error(`reply to lead ${lead.id} not texted: ${result.reason}`);
     if (isForm) this.store.updateLead(lead.id, { texted: null }); // so the next form may be texted
     // They heard nothing, so a person has to reach out. Someone who said stop needs no more from us.
-    if (lead.status !== "opted_out") this.#noAnswer(lead, `our text to them could not be sent (${result.reason})`);
+    if (lead.status !== "opted_out") this.#noAnswer(turn, `our text to them could not be sent (${result.reason})`);
     return false;
-  }
-
-  // The texts since our last answer, and whether they still need one: from this phone, not read past the message cap
-  // (see #answer) and not on the owner's list. An answer that was on its way when LeadBot stopped may not have gone out.
-  #unanswered(lead) {
-    const all = lead.transcript;
-    const lost = Boolean(all.at(-1)?.sending);
-    const end = all.length - (lost ? 1 : 0);
-    const start = all.slice(0, end).findLastIndex((t) => t.role !== "lead") + 1;
-    const texts = all.slice(start, end);
-    return { texts, isOpen: lost || texts.some((t) => !t.late && !t.passedOn) };
   }
 
   // Someone got no answer from us, so a person has to reach out. Urgent words in a text count as an emergency,
   // whatever the assistant made of them, unless they are on the list as one already.
-  #noAnswer(lead, why = "something went wrong on our side") {
+  // left: texts that were found without an answer. Then "on the list" is not enough: the owner may not have heard of it.
+  #noAnswer(turn, why = "something went wrong on our side", left = null) {
+    const { lead } = turn;
     const events = [];
     const ctx = this.ctx(lead, events);
-    const { texts } = lead.phoneProven ? this.#unanswered(lead) : { texts: [] };
-    for (const t of texts) t.passedOn = true;
-    delete lead.transcript.at(-1)?.sending;
+    const texts = left || (turn.entry ? [turn.entry] : []);
+    for (const t of texts) t.open = false;
     const words = texts.map((t) => t.text).join("\n");
-    const isListed = openHandoffs(lead, "emergency").some((h) => (h.again || h.at) >= texts[0]?.at);
+    const isListed = openHandoffs(lead, "emergency").some((h) => (h.again || h.at) >= texts[0]?.at && (!left || h.alerted));
     if (this.#urgency(words) === "sure" && !isListed) flagNeedsYou(ctx, "emergency", `possible emergency: "${this.#urgentWords(words)}"`);
     flagNeedsYou(ctx, "undelivered", why);
-    for (const e of events) this.#emit(e);
+    for (const e of events) this.#emit(e, turn);
   }
 
   #holdsVisit(lead) {
@@ -441,21 +517,18 @@ export class LeadService {
   // Writes a reply and sends it. News of a called-off visit goes in front, and counts as told only once
   // the reply went out: until then the next reply has it again, and the owner is still asked to call.
   // write: makes the reply, given the called-off visits in words.
-  async #respond(lead, { byText = false, isForm = false, stop = false }, write) {
+  async #respond(turn, { isForm = false, stop = false }, write) {
+    const { lead } = turn;
+    const byText = Boolean(turn.entry);
     const news = this.#news(lead);
     try {
       const words = await write(news?.when || "");
       if (words === null) return null;
       const reply = [news?.words, words].filter(Boolean).join(" ");
-      const entry = { role: "agent", text: reply, at: new Date().toISOString(), ...(byText && this.smsEnabled && { sending: true }) };
-      lead.transcript.push(entry);
+      lead.transcript.push({ role: "agent", text: reply, at: new Date().toISOString() });
       this.store.save();
-      const sent = byText || isForm ? await this.#deliver(lead, reply) : true;
-      if (entry.sending) {
-        delete entry.sending;
-        if (stop) lead.stopUnsaid = !sent || undefined;
-        this.store.save();
-      }
+      const sent = byText || isForm ? await this.#deliver(turn, reply) : true;
+      if (byText && stop && this.smsEnabled) this.store.updateLead(lead.id, { stopUnsaid: !sent || undefined });
       // After a STOP the phone company may hold back even a text it took from us, so he should still call.
       const mark = byText && stop ? "maybeToldAt" : "toldAt";
       if (sent) for (const b of news?.visits || []) this.store.updateBooking(b.id, { [mark]: this.now().toISOString() });
@@ -479,15 +552,16 @@ export class LeadService {
 
   // They unsubscribed earlier and wrote again: nothing is sent, but nothing important is lost.
   // Past the message cap the owner is told once of each kind, so nobody can flood him.
-  async #afterStop(lead, text, tooMany) {
+  #afterStop(turn, text, tooMany) {
+    const { lead } = turn;
     const about = (words = text.slice(0, 140)) => `wrote after unsubscribing: "${words}"`;
-    const tell = (kind, reason) => (tooMany && this.#alreadyTold(lead, kind) ? null : this.#needsYou(lead, kind, reason));
-    if (this.#urgency(text) === "sure") await tell("emergency", about(this.#urgentWords(text)));
+    const tell = (kind, reason) => { if (!tooMany || !this.#alreadyTold(lead, kind)) this.#needsYou(turn, kind, reason); };
+    if (this.#urgency(text) === "sure") tell("emergency", about(this.#urgentWords(text)));
     else if (isThanks(normalize(text)) || this.#isStop(lead, text)) return;
     // By text the visit may belong to the form this phone filled in, or to an earlier request.
-    else if (this.#holdsVisit(lead) || visitElsewhere(this.ctx(lead, []))) await tell("reschedule", `has a visit booked and ${about()}`);
+    else if (this.#holdsVisit(lead) || visitElsewhere(this.ctx(lead, []))) tell("reschedule", `has a visit booked and ${about()}`);
     // Nothing is sent to them any more, so only a call can tell them.
-    else if (this.#untold(lead).some((b) => !b.calledAt)) await tell("reschedule", `doesn't know their visit was cancelled, and ${about()}`);
+    else if (this.#untold(lead).some((b) => !b.calledAt)) tell("reschedule", `doesn't know their visit was cancelled, and ${about()}`);
   }
 
   // They already hold a visit from an earlier request, so this one goes to the owner instead of booking
@@ -518,31 +592,39 @@ export class LeadService {
 
   // Stops are honoured here, before any assistant sees the message.
   // What is typed on the web is answered on the web; only a form's first answer is also texted.
-  async #turn(lead, userText, { ownWords = userText, isForm = false, byText = false, visitor = null } = {}) {
+  async #turn(turn, userText, { ownWords = userText, isForm = false, visitor = null } = {}) {
+    const { lead } = turn;
+    const byText = Boolean(turn.entry);
     const events = [];
+    const pass = () => { for (const e of events.splice(0)) this.#emit(e, turn); };
     const ctx = this.ctx(lead, events);
     ctx.aiSpent = () => Boolean(lead.extra) || Boolean(visitor && !this.visitorAi(visitor)) || !this.ai("");
     if (visitor && this.business.demo !== true) ctx.visits = { spent: () => this.visits.spent(visitor), add: () => this.visits(visitor) };
     const stop = this.#isStop(lead, ownWords); // read first: "cancel" may be about the visit that was called off
-    const reply = await this.#respond(lead, { byText, isForm, stop }, async (calledOff) => {
+    const reply = await this.#respond(turn, { isForm, stop }, async (calledOff) => {
       ctx.calledOff = calledOff;
       const words = await this.#reply(ctx, userText, ownWords, isForm, stop);
+      const stoppedNow = events.some((e) => e.type === "lead.opted_out");
+      if (events.some((e) => e.kind === "emergency")) pass(); // the owner doesn't wait for the text to the customer
       if (this.smsEnabled && byText) await this.store.saved(); // before a text tells them about it; for a form see #deliver
       // They said STOP while this was being written, so it stays here.
-      const stoppedMeanwhile = lead.status === "opted_out" && !events.some((e) => e.type === "lead.opted_out");
+      const stoppedMeanwhile = lead.status === "opted_out" && !stoppedNow;
       return stoppedMeanwhile ? null : words;
     }).catch((err) => {
       // A stop sent again gets its confirmation then. Anybody else heard nothing from us and won't.
       if (byText && stop) this.store.updateLead(lead.id, { stopUnsaid: true });
-      else if (byText && lead.status !== "opted_out") this.#noAnswer(lead);
+      else if (byText && lead.status !== "opted_out") this.#noAnswer(turn);
       throw err;
-    }).finally(() => { for (const e of events) this.#emit(e); });
+    }).finally(pass);
     return reply;
   }
 
   #newLead(given) {
     const fields = Object.fromEntries(Object.entries(given).map(([key, v]) => [key, typeof v === "string" ? customersOwn(v) : v]));
-    return this.store.createLead({ ...fields, phoneE164: normalizePhone(fields.phone), demo: this.business.demo === true });
+    const saves = this.store.saves();
+    const lead = this.store.createLead({ ...fields, phoneE164: normalizePhone(fields.phone), demo: this.business.demo === true });
+    this.unsavedSince.set(lead, saves);
+    return lead;
   }
 
   // New lead from a web form, ad form or webhook. Replies immediately.
@@ -561,7 +643,9 @@ export class LeadService {
     try {
       return await this.store.saveTogether(async () => {
         lead = this.#newLead({ ...fields, extra });
-        try { return await this.#answerForm(lead, visitor); } finally { this.#endTurn(lead); }
+        const turn = this.#begin(lead);
+        turn.before.clear(); // all of it is new
+        try { return await this.#answerForm(turn, visitor); } finally { this.#endTurn(turn); }
       });
     } catch (err) {
       // They are told that it failed, so nobody may count on it.
@@ -570,18 +654,19 @@ export class LeadService {
     }
   }
 
-  async #answerForm(lead, visitor) {
+  async #answerForm(turn, visitor) {
+    const { lead } = turn;
     const started = Date.now();
     if (visitor) this.senders.set(lead, visitor);
-    this.#emit({ type: "lead.created", lead: { id: lead.id, name: lead.name, phone: lead.phone, service: lead.service } });
-    const reply = await this.#turn(lead, formSubmissionText(lead), { ownWords: lead.message, isForm: true, visitor });
+    this.#emit({ type: "lead.created", lead: { id: lead.id, name: lead.name, phone: lead.phone, service: lead.service } }, turn);
+    const reply = await this.#turn(turn, formSubmissionText(lead), { ownWords: lead.message, isForm: true, visitor });
     const patch = { firstResponseMs: Date.now() - started };
     if (lead.status === "new") patch.status = "contacted";
     this.store.updateLead(lead.id, patch);
 
     // SMS is live but we may not text this person: a human has to reach out instead.
     if (this.smsEnabled && !lead.texted && !this.canText(lead) && !["booked", "needs_human", "opted_out"].includes(lead.status)) {
-      await this.#needsYou(lead, "undelivered", this.#whyNoText(lead));
+      this.#needsYou(turn, "undelivered", this.#whyNoText(lead));
     }
     return { lead, reply };
   }
@@ -593,7 +678,8 @@ export class LeadService {
     if (visitor) this.senders.set(lead, visitor);
     if (lead.demo === true) this.store.trimTrials(lead);
     return this.store.saveTogether(async () => {
-      try { return await this.#keep(lead, text, { visitor }).answer(); } finally { this.#endTurn(lead); }
+      const turn = this.#begin(lead);
+      try { return await this.#keep(turn, text, { visitor }).answer(); } finally { this.#endTurn(turn); }
     });
   }
 
@@ -609,49 +695,59 @@ export class LeadService {
 
   // The message goes into the conversation at once. Answers {entry, answer}: what was added, and what writes
   // the reply. A stop doesn't wait for its turn, and is marked as soon as answer() is called.
-  #keep(lead, text, { byText = false, visitor = null }) {
+  // A text stays open until its own answer has gone out, or the owner has it on his list.
+  #keep(turn, text, { byText = false, visitor = null }) {
+    const { lead } = turn;
     const full = ends(text);
     const clean = full.slice(0, this.limits.textChars).toWellFormed();
     if (!clean) throw new ValidationError("text is required");
     const before = messageCount(lead);
     const tooMany = before >= this.limits.messagesPerLead;
     const late = lead.status === "opted_out" || (tooMany && !this.#isStop(lead, full));
-    const entry = { role: "lead", text: clean, at: new Date().toISOString(), ...(late && { late }) };
+    const entry = { role: "lead", text: clean, at: new Date().toISOString(), ...(late && { late }), ...(byText && { open: true }) };
+    if (byText) turn.entry = entry;
     lead.transcript.push(entry);
     lead.messageCount = before + 1;
     // Nobody answers these any more, so only the newest are kept. A hand-off quotes the message that raised it.
     const old = late && lead.transcript.filter((t) => t.late).at(-LATE_KEPT - 1);
     if (old) lead.transcript.splice(lead.transcript.indexOf(old), 1);
     this.store.save();
-    const answer = () => this.#answer(lead, { full, clean, tooMany, late, byText, visitor });
+    const answer = () => this.#answer(turn, { full, clean, tooMany, late, visitor }).finally(() => {
+      if (!byText) return;
+      entry.open = false;
+      this.store.save();
+    });
     const stop = this.#isStop(lead, full);
     return { entry, answer: () => (stop ? answer() : this.#inTurn(lead, answer)) };
   }
 
-  async #answer(lead, { full, clean, tooMany, late, byText, visitor }) {
+  async #answer(turn, { full, clean, tooMany, late, visitor }) {
+    const { lead } = turn;
+    const byText = Boolean(turn.entry);
+    turn.before = new Set(this.#notAlerted(lead).map(newsKey)); // others may have been answered while this one waited
     if (lead.status === "opted_out") {
       // The first time it could not be saved or confirmed, so it was sent again.
       if (byText && lead.stopUnsaid && this.#isStop(lead, full)) {
         lead.stopUnsaid = undefined;
-        const reply = await this.#respond(lead, { byText, stop: true }, () => this.store.saved().then(() => this.#goodbye(full)))
+        const reply = await this.#respond(turn, { stop: true }, () => this.store.saved().then(() => this.#goodbye(full)))
           .catch((err) => { lead.stopUnsaid = true; throw err; });
         return { lead, reply };
       }
-      await this.#afterStop(lead, full, tooMany);
+      this.#afterStop(turn, full, tooMany);
       return { lead, reply: null };
     }
     if (late) {
       // A new emergency still gets through, once.
       if (this.#urgency(full) === "sure" && !openHandoffs(lead, "emergency").length) {
-        await this.#needsYou(lead, "emergency", `possible emergency: "${this.#urgentWords(full)}"`);
-        const reply = await this.#respond(lead, { byText }, () => `That sounds urgent. ${urgentAdvice(normalize(full), this.business)}`);
+        this.#needsYou(turn, "emergency", `possible emergency: "${this.#urgentWords(full)}"`);
+        const reply = await this.#respond(turn, {}, () => `That sounds urgent. ${urgentAdvice(normalize(full), this.business)}`);
         return { lead, reply };
       }
       // Told once, even if something else already needs the owner: from here on the assistant is silent.
-      if (!this.#alreadyTold(lead, "long")) await this.#needsYou(lead, "long", "long conversation; please take over");
+      if (!this.#alreadyTold(lead, "long")) this.#needsYou(turn, "long", "long conversation; please take over");
       return { lead, reply: null };
     }
-    const reply = await this.#turn(lead, clean, { ownWords: full, byText, visitor });
+    const reply = await this.#turn(turn, clean, { ownWords: full, visitor });
     return { lead, reply };
   }
 
@@ -736,22 +832,19 @@ export class LeadService {
       const mustRead = form || this.#isStop({ id: null, phoneE164 }, text) || this.#urgency(text) === "sure";
       const extra = mustRead ? null : this.#overLimit(phoneE164, { byText: true }).extra;
       lead = this.#startTextLead(from, body, form, extra);
-      if (!lead.continues) this.#emit({ type: "lead.created", lead: { id: lead.id, name: lead.name, phone: lead.phone, service: "" } });
     }
-    const read = { lead };
-    this.reading.add(read);
-    try { return await this.#answerKept(lead, body, { text, phoneE164, isNew, started, onSaved }); } finally {
-      this.reading.delete(read);
-      this.#endTurn(lead);
-    }
+    const turn = this.#begin(lead);
+    if (isNew && !lead.continues) this.#emit({ type: "lead.created", lead: { id: lead.id, name: lead.name, phone: lead.phone, service: "" } }, turn);
+    try { return await this.#answerKept(turn, body, { text, phoneE164, isNew, started, onSaved }); } finally { this.#endTurn(turn); }
   }
 
-  async #answerKept(lead, body, { text, phoneE164, isNew, started, onSaved }) {
+  async #answerKept(turn, body, { text, phoneE164, isNew, started, onSaved }) {
+    const { lead } = turn;
     // Read before the reply, which may close the prompt or book the visit that "cancel" was about.
     const stop = this.#isStop(lead, text);
     // A text proves whose number it is, so STOP covers every request made with it: also one that is being answered.
     if (stop) this.#stopAll(phoneE164, lead.id);
-    const { entry, answer } = this.#keep(lead, body, { byText: true });
+    const { entry, answer } = this.#keep(turn, body, { byText: true });
     const stopping = stop && answer();
     try { await this.store.saved(); } catch (err) {
       // It will be sent again, so it is taken back. A stop is not: it counts from the first time we saw it.
@@ -807,15 +900,17 @@ export class LeadService {
   }
 
   // Blocks a day or a stretch, or opens days again, also in the middle of a stretch. Visits already on
-  // those days stay.
+  // those days stay. Days that are over stay in the file for a while, because reminders count without them.
   changeDaysOff({ action, from, to }) {
     const today = this.#today();
-    let list = comingDaysOff(this.ctx(null, []));
+    const kept = (d) => d.to >= addDays(today, -OFF_KEPT);
+    const isComing = (d) => d.to >= today;
+    let list = (this.store.settings().daysOff || []).filter(kept);
     if (action === "remove") {
-      if (!list.some((d) => d.from <= to && from <= d.to)) throw new ConflictError(from === to ? "That day isn't blocked." : "Those days aren't blocked.");
+      if (!list.some((d) => isComing(d) && d.from <= to && from <= d.to)) throw new ConflictError(from === to ? "That day isn't blocked." : "Those days aren't blocked.");
       const left = list.flatMap((d) => (d.to < from || to < d.from ? [d] : [{ from: d.from, to: addDays(from, -1) }, { from: addDays(to, 1), to: d.to }]));
       const works = ({ from: first, to: last }) => Array.from({ length: 7 }, (_, i) => addDays(first, i)).some((d) => d <= last && worksOn(this.business, d));
-      list = left.filter((d) => d.to >= today && works(d)); // a weekend that is left over needs no block
+      list = left.filter((d) => kept(d) && works(d)); // a weekend that is left over needs no block
     } else {
       if (from < today) throw new ValidationError("That day is already over.");
       if (to > addDays(today, OFF_AHEAD)) throw new ValidationError("You can block days up to one year ahead.");
@@ -827,7 +922,7 @@ export class LeadService {
       const joined = [...list.filter(overlaps), { from, to }];
       const whole = { from: joined.map((d) => d.from).sort()[0], to: joined.map((d) => d.to).sort().at(-1) };
       list = [...list.filter((d) => !overlaps(d)), whole].sort((a, b) => a.from.localeCompare(b.from));
-      if (list.length > OFF_ENTRIES) throw new ValidationError("Your list of days off is full. Remove one first.");
+      if (list.filter(isComing).length > OFF_ENTRIES) throw new ValidationError("Your list of days off is full. Remove one first.");
     }
     this.store.updateSettings({ daysOff: list });
     return this.calendar();
@@ -947,6 +1042,13 @@ export class LeadService {
       avgFirstResponseMs: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null,
     };
   }
+}
+
+// The texts that still need an answer or the owner. In a conversation from before texts carried the mark, those are
+// the ones after our last answer.
+function unanswered({ transcript }) {
+  const answered = transcript.findLastIndex((t) => t.role !== "lead");
+  return transcript.filter((t, i) => t.role === "lead" && (t.open ?? (i > answered && !t.late)));
 }
 
 // A long message without its middle. The checks for stops and emergencies compare words far apart, so

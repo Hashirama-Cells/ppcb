@@ -151,16 +151,19 @@ While the lead has an open hand-off of kind emergency, person, upset or reschedu
 
 ### A text that got no answer
 
-- A customer's text that was saved, but whose answer could not be written, saved or sent, goes on the owner's list: hand-off kind `undelivered`, and also `emergency` when the words are a sure emergency (R6), whatever the assistant made of them. The owner is alerted.
-- If nothing could be saved at that moment, he is told once saving works again.
+- A customer's text that was saved, but whose answer could not be written, saved or sent, goes on the owner's list: hand-off kind `undelivered`, and also `emergency` when the words are a sure emergency (R6), whatever the assistant made of them. The owner is alerted. Each text counts by itself: an answer to an earlier text of the same person doesn't answer it.
+- If nothing could be saved at that moment, he is told once saving works again. He is told of an emergency at once, if the text or request itself was saved.
 - At the start and every half minute, LeadBot looks for texts of the last day that nobody answered and that are not on his list. Not for people who unsubscribed, and never twice for the same text.
 
 ### Alerts on the owner's phone
 
-- One alert per customer turn, about the most important thing in it: emergency, change to a visit, needs the owner, visit booked, new request, new address for a visit. The limits are the ones for alert texts.
+- One alert per customer turn, about the most important thing in it: emergency, change to a visit, needs the owner, visit booked, new request, new address for a visit. The limits are the ones for alert texts. An emergency is told before the answer goes out to the customer.
 - An alert holds a cleaned first name, the service if it is on the business's own list, the kind of news, and the day and time of a visit. Never a phone number, an address, the customer's words or an id.
-- Later, once each: a customer without a visit and without a hand-off who hasn't answered for ten minutes; a hand-off that still waits after two hours of opening hours (days off don't count). More than five new requests in ten minutes become one alert. Emergencies are never held back for that.
-- Requests from before the alerts were switched on are no news. What still waits on the owner's list from before does get its reminder.
+- Later, once each: a customer without a visit and without a hand-off who hasn't answered for ten minutes; a hand-off that still waits after two hours of opening hours (days off don't count, also when they are over). "Hasn't answered" isn't said about someone who writes in another request with the same number, or who holds a visit; a visit that was called off doesn't count once they wrote again. More than five new requests in ten minutes become one alert. Emergencies are never held back for that.
+- Requests from before the alerts were switched on are no news. What still waits on the owner's list from before is told in one alert for all of them.
+- Each piece of news is marked in the data file once an alert about it was taken by the alert service. What has no mark is told later, for a day: emergencies first, the rest in one alert. A new request with an open hand-off is never told as a plain new request.
+- "It didn't arrive" doesn't stop alerts that are on. Only a new channel or "Turn off" does.
+- When the day's alerts run short, demos stop first, then new requests and reminders, then the rest. Emergencies of live businesses are always sent.
 - These later alerts go to the app only, never by text message.
 
 ## R9. A person, a bot

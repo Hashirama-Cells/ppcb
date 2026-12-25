@@ -28,7 +28,7 @@ export const leadName = (id) => crypto.createHash("sha256").update(`request ${id
 export const messageCount = (lead) => lead.messageCount ?? lead.transcript.filter((t) => t.role === "lead").length;
 
 // The customer wrote again about something already on the list.
-export const raisedAgain = (handoffs, handoff, at) => handoffs.map((h) => (h === handoff ? { ...h, again: at.toISOString() } : h));
+export const raisedAgain = (handoffs, handoff, at, patch = {}) => handoffs.map((h) => (h === handoff ? { ...h, again: at.toISOString(), ...patch } : h));
 
 // A visit that hasn't been called off.
 export const isActiveBooking = (b) => !b.cancelledAt && b.status !== "cancelled";
@@ -105,7 +105,7 @@ export function flagNeedsYou(ctx, kind, reason, { note = false } = {}) {
   if (!HANDOFF_KINDS.includes(kind)) throw new Error(`unknown hand-off kind "${kind}"`);
   let handoffs = [...(lead.handoffs || [])];
   const repeat = openHandoffs(lead, kind).find((h) => ((!KEPT_APART.includes(kind) || reason.startsWith(STILL_WAITING)) && !note && !h.note) || h.reason === reason);
-  if (repeat) handoffs = raisedAgain(handoffs, repeat, ctx.now());
+  if (repeat) handoffs = raisedAgain(handoffs, repeat, ctx.now(), { alerted: undefined }); // his phone should ring again
   else handoffs.push({ at: ctx.now().toISOString(), kind, reason, ...(note && { note }) });
   while (handoffs.length > MAX_HANDOFFS) {
     // Make room with something handled, then a note, then an old question or message, and changes

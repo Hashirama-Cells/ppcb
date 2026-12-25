@@ -115,7 +115,8 @@ test("today is the business's own today, and days that are over leave the list",
   c.clock.t = Date.parse("2026-11-11T05:30:00Z"); // Wednesday
   assert.deepEqual(c.service.calendar().daysOff, []);
   c.block(FRI);
-  assert.deepEqual(c.service.store.settings().daysOff, [{ from: FRI, to: FRI }]);
+  assert.deepEqual(c.service.calendar().daysOff, [{ from: FRI, to: FRI }]);
+  assert.deepEqual(c.service.store.settings().daysOff.map((d) => d.from), ["2026-11-09", FRI], "kept for the reminders");
 });
 
 test("days off are kept over a restart, next to the owner's link, and belong to one business", () => {

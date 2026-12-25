@@ -107,13 +107,17 @@ async function changeLink(action, question) {
   if (question && !confirm(question)) return;
   const buttons = $("link-box").querySelectorAll("button");
   buttons.forEach((b) => { b.disabled = true; });
+  let isDone = false;
   try {
     showLink(await call(api("owner-link"), { key: password, body: { action } }));
+    isDone = true;
   } catch (e) {
     if (e.status === 409) await loadLink(); // made in another tab meanwhile
     $("link-state").textContent = `That didn't work: ${e.message}`;
   }
   buttons.forEach((b) => { b.disabled = false; });
+  // A lost phone, or one that changed hands, still gets the alerts.
+  if (isDone && action === "replace" && hasChannel) await changeAlerts("alert-channel", "replace", "The new link is made. Did the owner lose his phone, or does somebody else have it now? Then press OK for a new alert channel too: the old phone gets no more alerts, and the owner does the steps again.");
 }
 $("link-create").addEventListener("click", () => changeLink("create"));
 $("link-replace").addEventListener("click", () => changeLink("replace", "Make a new link? The old one stops working at once, and the owner needs the new one."));
@@ -127,15 +131,19 @@ $("link-copy").addEventListener("click", async () => {
 
 // ---- alerts on the owner's phone
 
-function showAlerts({ state, confirmedAt, testedAt, failed }) {
+let hasChannel = false;
+function showAlerts({ state, confirmedAt, testedAt, missingAt, failed, heldBack }) {
+  hasChannel = state !== "off";
   const steps = "The owner does the steps on his own page, under \"Phone alerts\"";
   $("alert-state").textContent = [
     { off: `Not set up. Press the button and a private channel is made for this business. ${steps}.`,
       unconfirmed: `Not on yet. ${steps}, and says there that a test alert arrived.${testedAt ? ` Last test sent ${new Date(testedAt).toLocaleString()}.` : ""}`,
       on: `On since ${confirmedAt && new Date(confirmedAt).toLocaleString()}.` }[state],
-    failed && `The last alert (${new Date(failed.at).toLocaleString()}) could not be sent: ${failed.why}.`,
+    failed && `The last alert (${new Date(failed.at).toLocaleString()}) could not be sent: ${failed.why}.${failed.isFull ? " They should work again tomorrow." : ""}`,
+    missingAt && `The owner says that a test (${new Date(missingAt).toLocaleString()}) didn't arrive.${state === "on" ? " Alerts are still being sent." : ""} Go through the steps with him and test again.`,
+    state === "on" && heldBack && `Today's alerts are nearly used up: until tomorrow ${{ later: "new requests and reminders don't ring", other: "at most emergencies of live businesses ring" }[heldBack]}.`,
   ].filter(Boolean).join(" ");
-  $("alert-state").classList.toggle("bad", Boolean(failed));
+  $("alert-state").classList.toggle("bad", Boolean(failed || missingAt));
   $("alert-create").hidden = state !== "off";
   $("alert-test").hidden = $("alert-replace").hidden = $("alert-remove").hidden = state === "off";
 }

@@ -87,16 +87,20 @@ function defaultLine({ wanted, used }, skipped) {
   return [bad("Default business", `"${wanted}" is not running. ${fix} Until then, links that name no business show "${used}", and older records are kept aside for "${wanted}".`)];
 }
 
+const heldBackWords = (isDemo, share) => (isDemo ? "This demo gets none until tomorrow." : share === "later" ? "New requests and reminders don't ring until tomorrow." : "Only emergencies ring until tomorrow.");
+
 // Red whenever a customer could write to a live business without the owner's phone ringing.
 function alertLine({ business, phoneAlerts }) {
   if (!phoneAlerts) return [];
   const label = `${business.name}: phone alerts`;
   const isDemo = business.demo === true;
-  const { state, confirmedAt, failed } = phoneAlerts.state();
+  const { state, confirmedAt, failed, missingAt, heldBack } = phoneAlerts.state();
   const day = (iso) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: business.timezone });
   if (state === "off") return isDemo ? [] : [bad(label, "Not set up, so nothing rings when a customer writes. Pick this business below and press \"Set up phone alerts\".")];
-  if (failed) return [bad(label, `The last alert (${day(failed.at)}) could not be sent: ${failed.why}. Send a test alert to see if it works again.`)];
+  if (failed) return [bad(label, `The last alert (${day(failed.at)}) could not be sent: ${failed.why}. ${failed.isFull ? "They should work again tomorrow." : "Send a test alert to see if it works again."}`)];
   if (state === "unconfirmed") return [(isDemo ? warn : bad)(label, "Not on yet. The owner has to do the steps on his page, up to \"It arrived and made a sound\".")];
+  if (missingAt) return [(isDemo ? warn : bad)(label, `The owner says that a test alert (${day(missingAt)}) didn't arrive. Alerts are still being sent. Go through the steps on his page together, up to "It arrived and made a sound".`)];
+  if (heldBack) return [warn(label, `On, but today's alerts are nearly used up. ${heldBackWords(isDemo, heldBack)}`)];
   return [ok(label, `On since ${day(confirmedAt)}. They can still be late or fail.`)];
 }
 

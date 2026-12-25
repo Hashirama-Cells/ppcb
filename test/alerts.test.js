@@ -9,8 +9,9 @@ import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { ScriptedAgent } from "../src/agent.js";
-import { PhoneAlerts, alertServer } from "../src/alerts.js";
+import { PhoneAlerts, alertRoom, alertServer } from "../src/alerts.js";
 import { ROOT, loadBusiness } from "../src/config.js";
+import { firstName } from "../src/reading.js";
 import { openMinutes } from "../src/scheduling.js";
 import { buildServices, createServer } from "../src/server.js";
 import { createSetupChecker } from "../src/setup.js";
@@ -158,9 +159,6 @@ test("the channel: random, kept over a restart, never logged, and on only once h
   assert.deepEqual([b.svc.phoneAlerts.state().state, b.svc.phoneAlerts.state().topic], ["on", topic]);
   await b.form();
   assert.equal(b.phone.got.length, 2);
-  // It stopped arriving.
-  assert.equal((await b.svc.phoneAlerts.setUp("missing")).state, "unconfirmed");
-  await b.svc.phoneAlerts.setUp("confirm");
   const next = b.svc.phoneAlerts.changeChannel("replace");
   assert.notEqual(next.topic, topic);
   assert.deepEqual([next.state, next.testedAt], ["unconfirmed", null]);
@@ -238,7 +236,8 @@ test("a slow or failing alert service never delays a customer, is tried twice an
   await svc.intake({ name: "Bea", phone: "9105550124", message: URGENT });
   while (!svc.phoneAlerts.state().failed) await wait(50);
   assert.equal(phone.titles().filter((x) => /Bea/.test(x)).length, 2);
-  assert.match(svc.phoneAlerts.state().failed.why, /answered 500/);
+  assert.equal(svc.phoneAlerts.state().failed.why, "the alert service has a problem");
+  assert.match(lines.join("\n"), /answered 500/);
   assert.deepEqual([(await line()).status, svc.phoneAlerts.state().state], ["error", "on"]);
   phone.answer = () => 200;
   const { failed } = await svc.phoneAlerts.setUp("test");
@@ -368,7 +367,7 @@ test("a text whose answer failed is on the owner's list, as an emergency when it
   assert.deepEqual(phone.titles(), ["Emergency: Someone"]);
 });
 
-test("when the answer can't be saved the owner hears of it once saving works, and once only", async (t) => {
+test("when the answer can't be saved the owner hears of an emergency at once, of the rest once saving works, and once only", async (t) => {
   quiet(t);
   const { svc, store, phone, text, toOwner, later, restart } = await setup(t, { smsEnabled: true, store: new Store(tmpFile()) });
   await text("hello");
@@ -376,18 +375,23 @@ test("when the answer can't be saved the owner hears of it once saving works, an
   const { renameSync } = fs;
   t.after(() => { fs.renameSync = renameSync; });
   const broken = () => { fs.renameSync = () => { throw Object.assign(new Error("full"), { code: "ENOSPC" }); }; };
+  await text("hello", "+15550104004");
+  phone.got.length = 0;
   await assert.rejects(svc.inboundSms({ from: PHONE, body: URGENT, onSaved: broken }));
-  await wait(20);
-  await assert.rejects(svc.check());
-  assert.equal(phone.got.length, 0);
   fs.renameSync = renameSync;
-  await later(MINUTE);
+  await assert.rejects(svc.inboundSms({ from: "+15550104004", body: "do you do gutters", onSaved: broken }));
+  await wait(50);
+  await assert.rejects(svc.check());
   assert.deepEqual(phone.titles(), ["Emergency: Someone"]);
   assert.equal(toOwner().filter((m) => /possible emergency/.test(m)).length, 1);
-  const saved = new Store(store.file).data.leads[0];
+  fs.renameSync = renameSync;
+  await later(MINUTE);
+  assert.deepEqual(phone.titles(), ["Emergency: Someone", "Someone needs you"]);
+  assert.equal(toOwner().filter((m) => /possible emergency/.test(m)).length, 1);
+  const saved = new Store(store.file).data.leads.find((l) => l.phoneE164 === PHONE);
   assert.deepEqual(openHandoffs(saved).map((h) => h.kind), ["emergency", "undelivered"]);
   await (await restart()).later(MINUTE);
-  assert.equal(phone.got.length, 1);
+  assert.equal(phone.got.length, 2);
 });
 
 test("texts of the last day that LeadBot never got to answer are found at the next start", async (t) => {
@@ -402,8 +406,8 @@ test("texts of the last day that LeadBot never got to answer are found at the ne
   add(people.plain, "do you do gutters");
   add(people.stopped, URGENT);
   people.stopped.status = "opted_out";
-  add(people.lost, "do you do gutters");
-  people.lost.transcript.push({ role: "agent", text: "Yes.", at: new Date().toISOString(), sending: true }); // was on its way
+  add(people.lost, "do you do gutters", { open: true });
+  people.lost.transcript.push({ role: "agent", text: "Yes.", at: new Date().toISOString() }); // was on its way
   a.svc.store.save();
   a.phone.got.length = 0;
   const b = await a.restart();
@@ -434,6 +438,308 @@ test("a STOP that had to be sent twice is confirmed once", async (t) => {
   assert.deepEqual(sent.filter((m) => m.to === PHONE).map((m) => m.body), ["You're unsubscribed and won't get more messages from us."]);
 });
 
+const slowly = (gates) => ({ respond: async (ctx, said) => { await gates[said]; return "We can help with that."; } });
+const gate = () => { let open; const shut = new Promise((done) => { open = done; }); return [shut, open]; };
+
+test("a text that came in while an earlier one was being answered is never taken for answered", async (t) => {
+  quiet(t);
+  const first = "can you help with my roof";
+  // Killed after the first answer, while the second one is being written.
+  const [shutA, openA] = gate();
+  const [shutB, openB] = gate();
+  const a = await setup(t, { smsEnabled: true, store: new Store(tmpFile()), agent: slowly({ [first]: shutA, [URGENT]: shutB }) });
+  const one = a.svc.inboundSms({ from: PHONE, body: first });
+  const two = a.svc.inboundSms({ from: PHONE, body: URGENT });
+  await wait(20);
+  openA();
+  await one;
+  while (a.svc.background.size) await Promise.all(a.svc.background);
+  assert.deepEqual(a.phone.titles(), ["New request: Someone"]);
+  a.phone.got.length = 0;
+  const b = await setup(t, { on: false, smsEnabled: true, store: new Store(a.store.file), fake: a.phone });
+  await b.later(0);
+  assert.deepEqual(a.phone.titles(), ["Emergency: Someone"]);
+  assert.deepEqual(openHandoffs(b.svc.store.listLeads()[0]).map((h) => h.kind), ["emergency", "undelivered"]);
+  assert.match(b.toOwner()[0], /possible emergency/);
+  await (await b.restart()).later(MINUTE);
+  assert.equal(a.phone.got.length, 1, "once");
+  openB();
+  await two;
+  // Its own answer is refused, or can't be saved.
+  for (const how of ["refused", "disk full"]) {
+    const [shut, open] = gate();
+    const c = await setup(t, { smsEnabled: true, store: new Store(tmpFile()), agent: slowly({ [first]: shut }), fake: a.phone });
+    const answers = [c.svc.inboundSms({ from: PHONE, body: first }), c.svc.inboundSms({ from: PHONE, body: URGENT })];
+    await wait(20);
+    const { renameSync } = fs;
+    c.svc.sms = async (m) => {
+      if (m.to !== PHONE) return { sent: true };
+      if (/^We can help/.test(m.body) && c.sent.push(m) === 1) return { sent: true };
+      return { sent: false, reason: "twilio 500: error" };
+    };
+    if (how === "disk full") c.svc.agent = { respond: async (ctx, said) => { if (said === URGENT) fs.renameSync = () => { throw Object.assign(new Error("full"), { code: "ENOSPC" }); }; else await shut; return "We can help with that."; } };
+    a.phone.got.length = 0;
+    open();
+    await Promise.allSettled(answers);
+    await c.settled();
+    fs.renameSync = renameSync;
+    assert.ok(a.phone.titles().includes("Emergency: Someone"), how);
+    assert.ok(!a.phone.titles().includes("Someone needs you"), how);
+  }
+});
+
+// ---- nothing is lost, and nothing told twice
+
+test("an alert counts as sent once the service took it: cut off by a stop, it goes out at the next start", async (t) => {
+  quiet(t);
+  const a = await setup(t, { store: new Store(tmpFile()) });
+  a.phone.answer = () => null; // takes its time
+  await a.svc.intake({ name: "Rita", phone: "9105550123", message: URGENT });
+  await a.svc.intake({ name: "Uma", phone: "9105550124", message: "please call me" });
+  const { lead } = await a.svc.intake({ name: "Bob", phone: "9105550125", service: "Leak repair" });
+  await a.svc.message(lead.id, "1");
+  await a.svc.intake({ name: "Ned", phone: "9105550126" });
+  await wait(50);
+  await a.svc.check(); // they are still on their way
+  await wait(50);
+  assert.equal(a.phone.got.length, 5);
+  const left = tmpFile();
+  fs.copyFileSync(a.store.file, left);
+  a.phone.answer = () => 200;
+  a.phone.got.length = 0;
+  const b = await setup(t, { on: false, store: new Store(left), fake: a.phone });
+  await b.later(0);
+  assert.deepEqual(a.phone.got.map((x) => [x.title, x.priority]), [["Emergency: Rita", 5], ["News from 2 customers", 4]]);
+  await (await b.restart()).later(11 * MINUTE);
+  assert.deepEqual(a.phone.titles().slice(2), ["Ned hasn't answered", "New request: Ned"]);
+  const c = await b.restart();
+  await c.later(MINUTE);
+  assert.equal(a.phone.got.length, 4);
+  await c.later(3 * HOUR);
+  assert.deepEqual(a.phone.titles().slice(4).sort(), ["Emergency, still waiting: Rita", "Still waiting for you: Uma"]);
+});
+
+test("the owner's phone rings before the customer's answer has gone out, once, and never calmly about an emergency", async (t) => {
+  quiet(t);
+  const a = await setup(t, { smsEnabled: true, store: new Store(tmpFile()) });
+  const [shut, open] = gate();
+  a.svc.sms = async (m) => { if (m.to !== live.ownerPhone) await shut; return { sent: false, reason: "twilio 500: error" }; };
+  const jobs = [a.svc.inboundSms({ from: PHONE, body: URGENT }), a.svc.intake({ name: "Rita", phone: "9105550123", message: URGENT, smsConsent: true })];
+  await wait(100);
+  assert.deepEqual(a.phone.titles().sort(), ["Emergency: Rita", "Emergency: Someone"]);
+  // Killed right now, the owner has heard of both already.
+  await (await setup(t, { on: false, store: new Store(a.store.file), fake: a.phone })).later(11 * MINUTE);
+  assert.equal(a.phone.got.length, 2);
+  open();
+  await Promise.all(jobs);
+  await a.settled();
+  assert.equal(a.phone.got.length, 2, "one alert a turn");
+  // On the list, but killed before any alert: told as what it is.
+  const c = await setup(t, { store: new Store(tmpFile()), smsEnabled: true, fake: a.phone });
+  const lead = c.svc.store.createLead({ name: "Vera", phone: PHONE, phoneE164: PHONE, message: URGENT });
+  const at = new Date().toISOString();
+  c.svc.store.updateLead(lead.id, { phoneProven: true, status: "needs_human", transcript: [{ role: "lead", text: URGENT, at, open: true }], handoffs: [{ at, kind: "emergency", reason: `possible emergency: "${URGENT}"` }] });
+  await c.later(0);
+  assert.deepEqual(a.phone.titles(), ["Emergency: Vera"]);
+  assert.match(c.toOwner()[0], /possible emergency/);
+  await c.later(11 * MINUTE);
+  assert.equal(a.phone.got.length, 1);
+});
+
+test("what failed is tried again later, less and less often, and shows red until it went out", async (t) => {
+  quiet(t);
+  const a = await setup(t);
+  await a.form({ name: "Uma", message: "please call me" });
+  await a.form({ name: "Quinn" });
+  a.phone.got.length = 0;
+  a.phone.answer = () => 500;
+  await a.later(2 * HOUR + MINUTE);
+  const tries = () => a.phone.titles().filter((x) => /Uma/.test(x)).length;
+  assert.equal(tries(), 2);
+  await a.later(MINUTE / 2);
+  assert.equal(tries(), 2);
+  for (let i = 0; i < 20; i++) await a.later(MINUTE);
+  assert.ok(tries() > 4 && tries() <= 12, String(tries()));
+  a.phone.answer = () => 200;
+  a.phone.got.length = 0;
+  for (let i = 0; i < 5; i++) await a.later(HOUR);
+  assert.deepEqual(a.phone.titles().sort(), ["Quinn hasn't answered", "Still waiting for you: Uma"]);
+  assert.equal(a.svc.phoneAlerts.state().failed, null);
+  // A newer one that works doesn't hide an emergency that didn't get through.
+  a.phone.answer = () => 500;
+  await a.form({ name: "Ann", message: URGENT });
+  a.phone.answer = () => 200;
+  await a.form({ name: "Bea" });
+  assert.ok(a.svc.phoneAlerts.state().failed);
+  await a.later(MINUTE);
+  assert.equal(a.phone.titles().at(-1), "Emergency: Ann");
+  assert.equal(a.svc.phoneAlerts.state().failed, null);
+});
+
+test("what waited before alerts were on is told in one alert", async (t) => {
+  const store = new Store(tmpFile());
+  const early = await setup(t, { on: false, store });
+  for (let i = 0; i < 12; i++) await early.form({ name: `E${"abcdefghijkl"[i]}`, message: i % 2 ? URGENT : "please call me" });
+  t.mock.timers.setTime(Date.now() + 30 * HOUR);
+  const a = await setup(t, { store, fake: early.phone });
+  await a.later(MINUTE / 2);
+  assert.deepEqual(a.phone.got.map((x) => [x.title, x.priority]), [["12 customers still wait for you", 5]]);
+  await a.later(5 * HOUR);
+  assert.equal(a.phone.got.length, 1);
+});
+
+test("a new request is told once, also while it is still being answered, and never when it was taken back", async (t) => {
+  quiet(t);
+  const [shut, open] = gate();
+  const scripted = new ScriptedAgent();
+  const agent = { respond: async (ctx, said) => { if (ctx.lead.name === "Slow") await shut; return scripted.respond(ctx, said); } };
+  const a = await setup(t, { store: new Store(tmpFile()), agent, smsEnabled: true });
+  for (let i = 0; i < 7; i++) await a.form({ name: `C${"abcdefg"[i]}`, message: "" });
+  a.phone.got.length = 0;
+  t.mock.timers.setTime(Date.now() + 10 * MINUTE + 1000);
+  const slow = a.form({ name: "Slow" });
+  await wait(20);
+  await a.svc.check();
+  open();
+  await slow;
+  assert.equal(a.phone.titles().filter((x) => /Slow/.test(x)).length, 1);
+  assert.equal(a.phone.titles().filter((x) => /3 more/.test(x)).length, 0);
+  // The first save fails, so the text is sent again.
+  const b = await setup(t, { store: new Store(tmpFile()), smsEnabled: true, fake: a.phone });
+  const { renameSync } = fs;
+  t.after(() => { fs.renameSync = renameSync; });
+  fs.renameSync = () => { fs.renameSync = renameSync; throw Object.assign(new Error("full"), { code: "ENOSPC" }); };
+  await assert.rejects(b.text("can you look at my roof"));
+  await b.settled();
+  await b.text("can you look at my roof");
+  assert.deepEqual(a.phone.titles(), ["New request: Someone"]);
+});
+
+test("\"hasn't answered\" isn't about someone who writes elsewhere, and comes when a called-off visit was the only one", async (t) => {
+  const { svc, form, say, later, phone } = await setup(t);
+  const twice = { name: "Pat", phone: "9105550123" };
+  await form(twice);
+  t.mock.timers.setTime(Date.now() + 5 * MINUTE);
+  const { lead } = await form(twice);
+  phone.got.length = 0;
+  await later(4 * MINUTE);
+  await say(lead, "do you work on sundays?");
+  phone.got.length = 0;
+  await later(2 * MINUTE);
+  assert.deepEqual(phone.titles(), []);
+  const booked = (await form({ name: "Kim" })).lead;
+  await say(booked, "1");
+  t.mock.timers.setTime(Date.now() + 20 * MINUTE);
+  svc.changeVisit({ id: svc.store.listBookings()[0].id, action: "cancel" });
+  phone.got.length = 0;
+  await later(MINUTE);
+  assert.ok(!phone.titles().includes("Kim hasn't answered"), "he has only just cancelled it himself");
+  await say(booked, "ok what other days do you have");
+  await later(11 * MINUTE);
+  assert.equal(phone.titles().filter((x) => x === "Kim hasn't answered").length, 1);
+});
+
+test("a day off that is over still counts as one after the list was changed", async (t) => {
+  const { svc, form, phone, later } = await setup(t, { at: Date.parse("2026-11-09T21:00:00Z") }); // Monday 4 PM
+  await form({ name: "Uma", message: "please call me" });
+  svc.changeDaysOff({ action: "block", from: "2026-11-10", to: "2026-11-10" });
+  phone.got.length = 0;
+  await later(39 * HOUR + 5 * MINUTE); // Wednesday 7:05
+  assert.equal(svc.changeDaysOff({ action: "block", from: "2026-11-20", to: "2026-11-20" }).daysOff.length, 1);
+  assert.equal(svc.changeDaysOff({ action: "remove", from: "2026-11-20", to: "2026-11-20" }).daysOff.length, 0);
+  assert.throws(() => svc.changeDaysOff({ action: "remove", from: "2026-11-10", to: "2026-11-10" }), /isn't blocked/);
+  await later(MINUTE);
+  assert.equal(phone.got.length, 0);
+  await later(2 * HOUR);
+  assert.deepEqual(phone.titles(), ["Still waiting for you: Uma"]);
+  t.mock.timers.setTime(Date.now() + 20 * 24 * HOUR);
+  svc.changeDaysOff({ action: "block", from: "2026-12-10", to: "2026-12-10" });
+  assert.deepEqual(svc.store.settings().daysOff.map((d) => d.from), ["2026-12-10"]);
+});
+
+test("\"It didn't arrive\" on one phone doesn't silence another, and only a fresh test can be confirmed", async (t) => {
+  quiet(t);
+  const a = await setup(t);
+  const { phoneAlerts } = a.svc;
+  for (let i = 0; i < 7; i++) await a.form({ name: `C${"abcdefg"[i]}` });
+  t.mock.timers.setTime(Date.now() + MINUTE);
+  await phoneAlerts.setUp("test");
+  const now = await phoneAlerts.setUp("missing");
+  assert.deepEqual([now.state, now.testedAt, Boolean(now.missingAt)], ["on", null, true]);
+  const line = async () => (await createSetupChecker({ env: {}, services: a.services, dataFile: tmpFile() })()).businesses.find((b) => /phone alerts/.test(b.label));
+  assert.equal((await line()).status, "error");
+  a.phone.got.length = 0;
+  await a.form({ name: "Rita", message: URGENT });
+  assert.deepEqual(a.phone.titles(), ["Emergency: Rita"]);
+  await assert.rejects(phoneAlerts.setUp("confirm"), /new test alert first/);
+  await phoneAlerts.setUp("test");
+  t.mock.timers.setTime(Date.now() + 31 * MINUTE);
+  assert.equal(phoneAlerts.state().testedAt, null, "too old to ask about");
+  await assert.rejects(phoneAlerts.setUp("confirm"), /new test alert first/);
+  await phoneAlerts.setUp("test");
+  assert.equal((await phoneAlerts.setUp("confirm")).missingAt, null);
+  assert.equal((await line()).status, "ok");
+  a.phone.got.length = 0;
+  await a.later(MINUTE);
+  assert.ok(a.phone.titles().includes("2 more new requests"), "those from before the doubt are still told");
+  // A test from when the business was a demo says nothing about the owner's phone.
+  const store = new Store(null);
+  const trial = await setup(t, { business: demo, on: false, store, fake: a.phone });
+  trial.svc.phoneAlerts.changeChannel("create");
+  await trial.svc.phoneAlerts.setUp("test");
+  const nowLive = await setup(t, { on: false, store, fake: a.phone });
+  assert.equal(nowLive.svc.phoneAlerts.state().testedAt, null);
+  await assert.rejects(nowLive.svc.phoneAlerts.setUp("confirm"), /new test alert first/);
+});
+
+test("demos, news and reminders can't use up what a live business's emergencies need", async (t) => {
+  quiet(t);
+  const room = alertRoom();
+  const real = { id: "real", demo: false };
+  const at = Date.now();
+  for (let i = 0; i < 40; i++) if (room.has({ id: "d1", demo: true }, "emergency", at)) room.add("d1", at);
+  for (let i = 0; i < 300; i++) for (const id of ["d2", "d3", "d4"]) if (room.has({ id, demo: true }, "other", at)) room.add(id, at);
+  let sent = 0;
+  while (room.has({ id: "d5", demo: true }, "other", at)) room.add("d5", at);
+  while (room.has(real, "later", at)) { room.add("real", at); sent++; }
+  assert.equal(sent, 110 - 75);
+  while (room.has(real, "other", at)) { room.add("real", at); sent++; }
+  assert.equal(sent, 150 - 75);
+  assert.ok(room.has(real, "emergency", at));
+  assert.ok(room.has(real, "later", at + 25 * HOUR));
+  room.refused(at + 25 * HOUR);
+  assert.deepEqual([room.has(real, "other", at + 25 * HOUR), room.has(real, "emergency", at + 25 * HOUR), room.has(real, "other", at + 26 * HOUR)], [false, true, true]);
+  // "Too many" isn't tried a second time, and is said in plain words. All businesses on the server are in it together.
+  const a = await setup(t);
+  a.phone.answer = () => 429;
+  await a.form({ name: "Rita", message: URGENT });
+  assert.equal(a.phone.got.length, 1);
+  const { failed, heldBack } = a.svc.phoneAlerts.state();
+  assert.deepEqual([failed.why, failed.isFull, heldBack], ["too many alerts were sent today", true, "other"]);
+  await a.form({ name: "Uma", message: "please call me" });
+  assert.equal(a.phone.got.length, 1, "only emergencies are tried");
+  await assert.rejects(a.svc.phoneAlerts.setUp("test"), /tomorrow/);
+  a.phone.answer = () => 200;
+  a.phone.got.length = 0;
+  await a.form({ name: "Vera", message: URGENT });
+  await a.later(31 * MINUTE);
+  assert.deepEqual(a.phone.titles().filter((x) => !/hasn't/.test(x)), ["Emergency: Vera", "Emergency: Rita", "Uma needs you"]);
+});
+
+test("reminders for many emergencies come together after the first few", async (t) => {
+  const a = await setup(t);
+  for (let i = 0; i < 9; i++) await a.form({ name: `E${"abcdefghi"[i]}`, message: URGENT });
+  a.phone.got.length = 0;
+  await a.later(2 * HOUR);
+  assert.equal(a.phone.got.length, 6);
+  assert.deepEqual([a.phone.titles().at(-1), a.phone.got.at(-1).priority], ["4 customers still wait for you", 5]);
+});
+
+test("a name nobody can see is no name", () => {
+  for (const code of [0x3164, 0x115f, 0x1160, 0xffa0]) for (const name of [String.fromCodePoint(code), `${String.fromCodePoint(code)}Pat`, `Pat${String.fromCodePoint(code)}`]) assert.equal(firstName({ name }), "");
+  assert.equal(firstName({ name: "José Díaz" }), "José");
+});
+
 // ---- the real program
 
 test("http: stopping doesn't wait for silent connections, finishes answers, and the next start finds the unanswered", async (t) => {
@@ -445,7 +751,7 @@ test("http: stopping doesn't wait for silent connections, finishes answers, and 
   fs.writeFileSync(path.join(dir, "phone.mjs"), `import fs from "node:fs"; const real = globalThis.fetch;
 globalThis.fetch = async (url, o) => { if (!String(url).includes("twilio")) return real(url, o); await new Promise((done) => setTimeout(done, 1500)); fs.appendFileSync(process.env.TEXTS, o.body + "\\n"); return new Response('{"sid":"SM1"}', { status: 201 }); };`);
   const file = path.join(dir, "db.json");
-  fs.writeFileSync(file, JSON.stringify({ leads: [], bookings: [], settings: { "acme-roofing": { phoneAlerts: { topic: "leadbot-test", server: `${phone.url}/`, testedAt: "2026-01-01T00:00:00.000Z", confirmed: { at: "2026-01-01T00:00:00.000Z", demo: false } } } } }));
+  fs.writeFileSync(file, JSON.stringify({ leads: [], bookings: [], settings: { "acme-roofing": { phoneAlerts: { topic: "leadbot-test", server: `${phone.url}/`, confirmed: { at: "2026-01-01T00:00:00.000Z", demo: false } } } } }));
   const start = async () => {
     const probe = net.createServer().listen(0, "127.0.0.1");
     await once(probe, "listening");
@@ -486,5 +792,18 @@ globalThis.fetch = async (url, o) => { if (!String(url).includes("twilio")) retu
   for (let i = 0; i < 100 && !phone.got.length; i++) await wait(20);
   assert.deepEqual(phone.titles(), ["Someone needs you"]);
   assert.doesNotMatch(run.printed(), /leadbot-test/);
+
+  // Killed when the first of two texts has its answer and the second one hasn't.
+  await wait(200);
+  fs.writeFileSync(path.join(dir, "texts"), "");
+  assert.equal((await text(run.port, "do you do siding")).status, 200);
+  assert.equal((await text(run.port, URGENT)).status, 200);
+  while (!/To=%2B15550103003/.test(fs.readFileSync(path.join(dir, "texts"), "utf8"))) await wait(20);
+  await wait(300);
+  await stop(run, "SIGKILL");
+  const heard = phone.got.length;
+  run = await start();
+  for (let i = 0; i < 100 && phone.got.length === heard; i++) await wait(20);
+  assert.ok(phone.titles().includes("Emergency: Someone"));
   await stop(run, "SIGKILL");
 });

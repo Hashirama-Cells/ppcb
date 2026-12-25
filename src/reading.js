@@ -61,7 +61,8 @@ const LONG_WORD = /[a-z0-9:'_]{60}(?=[a-z0-9:'_])/g;
 // The words alone, without punctuation.
 export const bare = (t) => t.replace(/[^a-z0-9:]+/g, " ").trim();
 // Anyone can type anything into the form, and this goes out as a text: only a plain first name is repeated.
-export const firstName = (lead) => /^\p{L}[\p{L}'’-]{0,19}\.?$/u.exec((lead?.name || "").trim().split(/\s+/)[0])?.[0] || "";
+// Some letters can't be seen at all, such as the Korean filler.
+export const firstName = (lead) => /^(?!.*\p{Default_Ignorable_Code_Point})\p{L}[\p{L}'’-]{0,19}\.?$/u.exec((lead?.name || "").trim().split(/\s+/)[0])?.[0] || "";
 export const sentences = (t) => t.replace(/\bno\. ?(?=[1-3]\b)/g, "number ").split(/[.!?;\n]+|\s[-–—]+\s/).map(bare).filter(Boolean);
 const wordCount = (s) => (s ? s.split(" ").length : 0);
 const all = (part) => new RegExp(`^(?:${part})$`);

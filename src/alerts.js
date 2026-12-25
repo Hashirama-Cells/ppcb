@@ -8,12 +8,15 @@ import { ConflictError, TooManyRequestsError, ValidationError } from "./leads.js
 import { DAY_MS, TEN_MINUTES, rateLimiter } from "./limits.js";
 import { firstName } from "./reading.js";
 import { formatSlot, openMinutes } from "./scheduling.js";
-import { openHandoffs } from "./tools.js";
+import { isActiveBooking, openHandoffs } from "./tools.js";
 
 const WAIT_MS = 8000;
 const RETRY_MS = 1000;
 const TESTS = 10; // test alerts in ten minutes
+const TEST_COUNTS_MS = 30 * 60_000; // how long "It arrived" may be said about a test
 const REMIND_MINUTES = 120; // of opening hours
+const AFTER_ALERT_MS = 60 * 60_000; // a reminder comes no sooner than this after the last alert
+const MOST_REST = 15; // minutes between two tries by itself while the service is down
 const HERE = /^(?:localhost|127\.0\.0\.1|\[::1\])$/;
 
 // The address alerts are posted to: the server's root, as ntfy wants it. Null when NTFY_URL makes no sense.
@@ -30,6 +33,26 @@ function ownerPage(env, id) {
   try { return new URL(`${publicUrl(env)}/owner.html?b=${encodeURIComponent(id)}`).href; } catch { return null; }
 }
 
+// ntfy's free server takes 250 alerts a day from one address, and every business on this server shares it. So all but the
+// emergencies of live businesses stop earlier: demos first, then new requests and reminders ("later"), then the others.
+const DAY_ROOM = { demo: 75, later: 110, other: 150 };
+const DEMO_ROOM = 30; // for one demo
+const REFUSED_MS = 30 * 60_000; // after "too many" only those emergencies are tried for a while
+export function alertRoom() {
+  let sent = []; // {at, id}
+  let refusedAt = -Infinity;
+  return {
+    add: (id, at) => { sent.push({ id, at }); },
+    refused: (at) => { refusedAt = at; },
+    has({ id, demo }, share, at) {
+      sent = sent.filter((s) => at - s.at < DAY_MS);
+      if (demo !== true && share === "emergency") return true;
+      if (at - refusedAt < REFUSED_MS) return false;
+      return demo === true ? sent.length < DAY_ROOM.demo && sent.filter((s) => s.id === id).length < DEMO_ROOM : sent.length < DAY_ROOM[share];
+    },
+  };
+}
+
 // ---- what an alert says
 
 const who = (lead) => firstName(lead).replace(/\.$/, "") || "Someone";
@@ -44,7 +67,7 @@ const TURN = {
   change: (name, about, when) => write(`${name} wants to change a visit`, sentence(when, about, "Please call them"), 4, "calendar"),
   needs: (name, about) => write(`${name} needs you`, sentence(about, "Please look at your page"), 4, "telephone_receiver"),
   booked: (name, about, when) => write(`Visit booked: ${name}`, sentence(when, about), 3, "calendar"),
-  request: (name, about) => write(`New request: ${name}`, sentence(about, "The assistant is answering them"), 3, "inbox_tray"),
+  request: (name, about, when, then = "The assistant is answering them") => write(`New request: ${name}`, sentence(about, then), 3, "inbox_tray"),
   address: (name, about, when) => write(`${name}'s visit has a new address`, sentence(when, about, "It is on your page"), 3, "memo"),
 };
 const KINDS = Object.keys(TURN);
@@ -62,9 +85,12 @@ export function turnAlert(event, lead, business, visit = event.booking) {
 export const moreFrom = (lead) => write(`${who(lead)} wrote more`, "Please look at your page.", 4, "telephone_receiver");
 export const lookAtPage = (title, message = "Please look at your page.", priority = 4) => write(title, message, priority, "warning");
 
+export const newRequestAlert = (lead, business, then) => TURN.request(who(lead), service(business, lead.service), "", then);
+export const manyAlert = (leads) => write(`News from ${leads.length} customers`, `Some alerts could not be sent earlier. ${leads.some((l) => openHandoffs(l, "emergency").length) ? "At least one is an emergency. " : ""}Please look at your page.`, leads.some((l) => openHandoffs(l, "emergency").length) ? 5 : 4, "bell");
+
 // Several customers in one alert, or the one there is by name.
 export const requestsAlert = (leads, business) => (leads.length === 1
-  ? turnAlert({ type: "lead.created" }, leads[0], business)
+  ? newRequestAlert(leads[0], business, "Please look at your page")
   : write(`${leads.length} more new requests`, "They came in quickly, so this is one alert for all of them. Please look at your page.", 3, "inbox_tray"));
 export const quietAlert = (leads, business) => (leads.length === 1
   ? write(`${who(leads[0])} hasn't answered`, sentence(service(business, leads[0].service), "No visit is booked yet. A quick call may help"), 3, "hourglass")
@@ -81,9 +107,25 @@ const testAlert = () => write("Test alert", "Your phone gets LeadBot's alerts. G
 
 const age = (iso, now) => now - Date.parse(iso);
 
-// New requests nobody was told about yet: they came in too quickly, or LeadBot stopped before it could say so.
+// One piece of news: {lead, what, handoff or booking, at, event}. what: the mark that is set once an alert about it went out.
+export const newsKey = ({ lead, what, handoff, booking }) => JSON.stringify([lead.id, what, booking?.id, handoff?.at, handoff?.kind, handoff?.reason]);
+
+// What no alert went out about yet for this customer, the most important first. A late address change isn't kept track of.
+export function untold(lead, bookings) {
+  const news = [
+    ...openHandoffs(lead).filter((h) => !h.alerted).map((handoff) => ({ handoff, at: handoff.again || handoff.at, event: { type: "lead.needs_human", kind: handoff.kind } })),
+    ...bookings.filter((b) => b.leadId === lead.id && !b.alerted && isActiveBooking(b)).map((booking) => ({ booking, at: booking.createdAt, event: { type: "booking.created", booking } })),
+    ...(lead.alerted?.request ? [] : [{ what: "request", at: lead.createdAt, event: { type: "lead.created" } }]),
+  ];
+  return news.map((n) => ({ lead, what: "alerted", ...n, rank: importance(n.event) })).sort((a, b) => a.rank - b.rank);
+}
+
+// Of the last day, and from after alerts were switched on.
+export const isRecent = ({ at }, now, since) => at >= since && age(at, now) < DAY_MS;
+
+// New requests that came in too quickly to tell one by one, or that LeadBot stopped before it could tell.
 export function untoldRequests(leads, now, since) {
-  const list = leads.filter((l) => !l.alerted?.request && !l.continues && l.status !== "opted_out" && l.createdAt >= since && age(l.createdAt, now) < DAY_MS);
+  const list = leads.filter((l) => !l.alerted?.request && !l.continues && l.status !== "opted_out" && !openHandoffs(l).length && isRecent({ at: l.createdAt }, now, since));
   return list.some((l) => age(l.createdAt, now) >= TEN_MINUTES) ? list : [];
 }
 
@@ -94,18 +136,20 @@ export const isQuiet = (lead, now, since) => {
     && last.at >= since && age(last.at, now) >= TEN_MINUTES && age(last.at, now) < DAY_MS;
 };
 
-// What still waits for the owner after two hours in which he works.
-export const isOverdue = (handoff, business, now, isOff) => !handoff.handledAt && !handoff.remindedAt
-  && age(handoff.at, now) >= REMIND_MINUTES * 60_000 && openMinutes(business, new Date(handoff.at), now, isOff, REMIND_MINUTES) >= REMIND_MINUTES;
+// What still waits for the owner after two hours in which he works. Not right after a late alert about it.
+export const isOverdue = ({ at, alerted }, business, now, isOff) => !(age(alerted, now) < AFTER_ALERT_MS)
+  && age(at, now) >= REMIND_MINUTES * 60_000 && openMinutes(business, new Date(at), now, isOff, REMIND_MINUTES) >= REMIND_MINUTES;
 
 // ---- the channel of one business
 
 export class PhoneAlerts {
   // store: that business's view of the store. The channel is in its settings.
-  constructor({ store, business, now, env = process.env }) {
-    Object.assign(this, { store, business, now, server: alertServer(env), page: ownerPage(env, business.id) });
+  // room: what all businesses on this server may send together.
+  constructor({ store, business, now, env = process.env, room = alertRoom() }) {
+    Object.assign(this, { store, business, now, room, server: alertServer(env), page: ownerPage(env, business.id) });
     this.sentAt = null; // the last one that worked, since the start
-    this.started = this.finished = 0; // numbers of the last attempts, so that a slow old one doesn't overrule a newer one
+    this.failures = 0; // in a row
+    this.restsUntil = 0; // what failed isn't tried again by itself before this
     this.tests = rateLimiter({ limit: TESTS, windowMs: TEN_MINUTES });
   }
 
@@ -120,16 +164,37 @@ export class PhoneAlerts {
   // demo, so going live needs the owner's word again. A demo has none unless the operator made it a channel.
   get since() {
     const { topic, confirmed } = this.#saved;
-    return topic && confirmed && confirmed.demo === (this.business.demo === true) ? confirmed.at : null;
+    return topic && this.#isNow(confirmed) ? confirmed.at : null;
   }
+  #isNow(mark) { return mark?.demo === (this.business.demo === true); }
+
+  // The test he may say "It arrived" about.
+  get #test() {
+    const { tested } = this.#saved;
+    return this.#isNow(tested) && this.now() - Date.parse(tested.at) < TEST_COUNTS_MS ? tested : null;
+  }
+
+  // He said that a test didn't arrive, and nothing better since.
+  get #missing() {
+    const { missing } = this.#saved;
+    return this.#isNow(missing) ? missing : null;
+  }
+
+  // share: "emergency", "later" or "other" (see DAY_ROOM).
+  hasRoom(share) { return this.room.has(this.business, share, this.now().getTime()); }
+  get isResting() { return this.now() < this.restsUntil; }
 
   // What the setup steps show. Only the owner's page and the operator may see it.
   state() {
-    const { topic = null, testedAt = null, failed = null } = this.#saved;
+    const { topic = null, createdAt = null, failed = null } = this.#saved;
     const state = !topic ? "off" : this.since ? "on" : "unconfirmed";
     const server = this.server && new URL(this.server);
     const link = topic && server ? `ntfy://${server.host}/${topic}?display=${encodeURIComponent(this.business.name)}${server.protocol === "http:" ? "&secure=false" : ""}` : null;
-    return { state, topic, link, server: server && server.host !== "ntfy.sh" ? server.origin : null, confirmedAt: this.since, testedAt, sentAt: this.sentAt, failed };
+    return {
+      state, topic, link, server: server && server.host !== "ntfy.sh" ? server.origin : null,
+      createdAt, confirmedAt: this.since, testedAt: this.#test?.at || null, missingAt: this.#missing?.at || null, sentAt: this.sentAt, failed,
+      heldBack: ["other", "later"].find((share) => !this.hasRoom(share)) || null, // the day's alerts are nearly used up
+    };
   }
 
   // The operator makes, replaces or removes the channel.
@@ -146,18 +211,24 @@ export class PhoneAlerts {
     return this.state();
   }
 
-  // "test" sends one. "confirm": it arrived and made a sound. "missing": it didn't.
+  // "test" sends one. "confirm": it arrived and made a sound. "missing": it didn't, on the phone he holds. Another one may
+  // work, so alerts that are on keep coming, and the pages ask him to check.
   async setUp(action) {
-    const { topic, testedAt } = this.#saved;
+    const { topic } = this.#saved;
+    const said = { at: this.now().toISOString(), demo: this.business.demo === true };
     if (!["test", "confirm", "missing"].includes(action)) throw new ValidationError('"action" must be "test", "confirm" or "missing".');
     if (!topic) throw new ConflictError("Phone alerts are not set up yet.");
     if (action === "test") {
       if (!this.tests("")) throw new TooManyRequestsError("That was a lot of tests. Please wait ten minutes.");
+      if (!this.hasRoom("other")) throw new TooManyRequestsError("Too many alerts were sent today. Please test again tomorrow.");
       // Somebody is waiting for this answer, so it is tried once.
-      if (await this.send(testAlert(), { tries: 1 }) && this.#saved.topic === topic) this.#save({ testedAt: this.now().toISOString() });
-    } else if (action === "missing") this.#save({ confirmed: undefined });
-    else if (!testedAt) throw new ConflictError("Please send a test alert first.");
-    else if (!this.since) this.#save({ confirmed: { at: this.now().toISOString(), demo: this.business.demo === true } });
+      if (await this.send(testAlert(), { tries: 1 }) && this.#saved.topic === topic) {
+        this.#save({ tested: { ...said, at: this.now().toISOString() } });
+        this.works();
+      }
+    } else if (action === "missing") this.#save({ tested: undefined, missing: said });
+    else if (this.#test) this.#save({ tested: undefined, missing: undefined, confirmed: { ...said, at: this.since || said.at } });
+    else if (!this.since || this.#missing) throw new ConflictError("Please send a new test alert first.");
     return this.state();
   }
 
@@ -165,32 +236,46 @@ export class PhoneAlerts {
   async send(alert, { tries = 2 } = {}) {
     const { topic } = this.#saved;
     if (!topic) return false;
-    const number = ++this.started;
-    let why = "";
-    for (let i = 1; i <= tries; i++) {
+    let status = 0;
+    for (let i = 1; i <= tries && status !== 429; i++) {
       if (i > 1) await new Promise((done) => setTimeout(done, RETRY_MS));
-      why = await this.#post({ topic, ...alert, ...(this.page && { click: this.page }) });
-      if (!why) break;
+      status = await this.#post({ topic, ...alert, ...(this.page && { click: this.page }) });
+      if (status === 200) break;
     }
-    if (why) console.error(`phone alert for ${this.business.id} not sent: ${why}`);
-    if (number < this.finished || topic !== this.#saved.topic) return !why;
-    this.finished = number;
-    if (!why) this.sentAt = this.now().toISOString();
-    try {
-      if (why || this.#saved.failed) this.#save({ failed: why ? { at: this.now().toISOString(), why } : undefined });
-    } catch { /* the disk is full; the checklist says so */ }
-    return !why;
+    const now = this.now().getTime();
+    if (status === 200) {
+      this.room.add(this.business.id, now);
+      this.sentAt = this.now().toISOString();
+      this.failures = this.restsUntil = 0;
+      return true;
+    }
+    console.error(`phone alert for ${this.business.id} not sent: ${status > 0 ? `the alert service answered ${status}` : WHY[status]}`);
+    if (status === 429) this.room.refused(now);
+    if (!this.isResting) this.restsUntil = now + Math.min(MOST_REST, 2 ** this.failures++) * 60_000;
+    if (topic === this.#saved.topic) this.#trySave({ failed: { at: this.now().toISOString(), why: WHY[status] || WHY[status >= 500 ? 500 : 400], isFull: status === 429 } });
+    return false;
   }
 
-  // Why it failed, or "".
+  // Nothing that failed is left to send.
+  works() { if (this.#saved.failed) this.#trySave({ failed: undefined }); }
+
+  #trySave(patch) { try { this.#save(patch); } catch { /* the disk is full; the checklist says so */ } }
+
+  // 200 when it was taken, the status when it was refused, or one of the numbers below 0 in WHY.
   async #post(body) {
-    if (!this.server) return "NTFY_URL is not an https address";
+    if (!this.server) return -1;
     try {
       const res = await fetch(this.server, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(WAIT_MS) });
       res.body?.cancel().catch(() => {});
-      return res.ok ? "" : `the alert service answered ${res.status}`;
+      return res.ok ? 200 : res.status;
     } catch (err) {
-      return err?.name === "TimeoutError" ? "the alert service took too long" : "the alert service could not be reached";
+      return err?.name === "TimeoutError" ? -2 : -3;
     }
   }
 }
+
+// In words for the owner. The number itself is in the log.
+const WHY = {
+  "-1": "NTFY_URL is not an https address", "-2": "the alert service took too long", "-3": "the alert service could not be reached",
+  400: "the alert service refused it", 429: "too many alerts were sent today", 500: "the alert service has a problem",
+};
