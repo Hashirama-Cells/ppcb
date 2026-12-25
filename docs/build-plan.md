@@ -50,6 +50,8 @@ The user said "finalize everything", chose **Ready for a first client**, and wan
 - No booking and no reply for 10 minutes: one alert. Still waiting after 2 hours in opening hours: one reminder. More than 5 new requests in 10 minutes become one summary.
 - 8-second time limit; a failed alert is retried once, never blocks the customer's reply, and shows red on the setup checklist.
 - Known limits, from ntfy's own docs: 250 alerts a day per sending address, no uptime promise, and the Android app can be late unless "Instant delivery" is on. The setup steps cover that switch. Replies to customers keep giving the phone number.
+  - Also: a customer's text whose answer could not be written or sent goes on the owner's list, with an alert if it is urgent, and again after a restart. Needed before texting is switched on for a client.
+  - Also: someone whose STOP had to be sent twice gets the confirmation once, and a stop of the server doesn't wait 8 seconds for a silent connection.
 
 - [ ] **Day 5: the page real customers use** (new `public/request.html`, `public/chat.js`)
 - `/r/<id>` for a live business; demos keep `/demo.html`, and each address sends you to the right one.
