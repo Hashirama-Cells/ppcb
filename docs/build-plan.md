@@ -38,7 +38,7 @@ The user said "finalize everything", chose **Ready for a first client**, and wan
 - The operator dashboard gets "create / copy / replace client link". Its password moves out of the web address. Scripts on both pages move into files, with a content-security-policy.
 - `access-control-allow-origin: *` stays only on the public request routes.
 
-- [ ] **Day 3: days off and cancelling** (`src/scheduling.js`, `src/tools.js`, `src/store.js`)
+- [x] **Day 3: days off and cancelling** (`src/scheduling.js`, `src/tools.js`, `src/store.js`)
 - Block and unblock whole days from the roofer's page. `openSlots()` in `src/tools.js` is already the one place that offers times, so it applies everywhere.
 - A visit already on a blocked day stays, and the page says so.
 - Cancel a visit: sets `cancelledAt` (`isActiveBooking` already reads it), frees the time in `bookedSlots` and `addBooking`, and lets the customer book again. The page says to call the customer, because nothing texts them.
@@ -98,3 +98,8 @@ The real roofer's answers, the attorney's look at the agreement, and how they wa
   - Owner page tried only in Chromium, not in Safari on an iPhone.
   - A handled request can be put back only until the next tap or reload.
   - An opened owner link stays in that browser's history. Replace the link when a phone changes hands.
+- Left from day 3, for day 7:
+  - "Nobody is waiting for you right now" also shows when a cancelled customer still has to be called. That card is under Upcoming visits.
+  - Holiday names ("are you open Thanksgiving") go to the owner as a question. They aren't read as dates.
+  - The "called off" sentence is English only.
+  - The date fields are untested on an iPhone.
