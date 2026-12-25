@@ -43,7 +43,7 @@ The user said "finalize everything", chose **Ready for a first client**, and wan
 - A visit already on a blocked day stays, and the page says so.
 - Cancel a visit: sets `cancelledAt` (`isActiveBooking` already reads it), frees the time in `bookedSlots` and `addBooking`, and lets the customer book again. The page says to call the customer, because nothing texts them.
 
-- [ ] **Day 4: alerts on the roofer's phone** (new `src/alerts.js`, called from `#emit` in `src/leads.js`)
+- [x] **Day 4: alerts on the roofer's phone** (new `src/alerts.js`, called from `#emit` in `src/leads.js`)
 - Uses ntfy, a free alert app. One alert per customer turn: new request, booked, needs you, emergency (highest priority).
 - An alert holds a cleaned first name, the service and the kind of request. No phone number, no address, none of the customer's words, no request id. Tapping it opens the roofer's page.
 - The channel name is long, random and kept only in the data file. "Send a test alert" on the dashboard; alerts count as set up only after the roofer confirms the test arrived.
@@ -52,6 +52,7 @@ The user said "finalize everything", chose **Ready for a first client**, and wan
 - Known limits, from ntfy's own docs: 250 alerts a day per sending address, no uptime promise, and the Android app can be late unless "Instant delivery" is on. The setup steps cover that switch. Replies to customers keep giving the phone number.
   - Also: a customer's text whose answer could not be written or sent goes on the owner's list, with an alert if it is urgent, and again after a restart. Needed before texting is switched on for a client.
   - Also: someone whose STOP had to be sent twice gets the confirmation once, and a stop of the server doesn't wait 8 seconds for a silent connection.
+  - Left for day 7: a real phone has to show that the app link opens, that an alert arrives and that it makes a sound. The agreement (`docs/service-agreement.md`) still speaks of alerts by text only: day 6.
 
 - [ ] **Day 5: the page real customers use** (new `public/request.html`, `public/chat.js`)
 - `/r/<id>` for a live business; demos keep `/demo.html`, and each address sends you to the right one.
