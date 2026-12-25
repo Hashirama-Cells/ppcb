@@ -23,6 +23,7 @@ const MAX_BODY = 100_000; // bytes
 const WEBHOOK_WAIT_MS = 5000;
 const STUCK_MS = 120_000; // a connection on which nothing moves; longer than any answer takes
 const TEXTS_REMEMBERED = 1000;
+const LAST_ANSWERS_MS = 8000; // for what is still running when the server is told to stop
 const EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>';
 const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
@@ -136,7 +137,7 @@ function send(res, status, data) {
 // Everything under /api/b/<business>/admin/. The owner's key opens the first list, for his own business.
 const OWNER_ROUTES = {
   "GET about": (service) => service.about(),
-  "GET leads": (service) => service.leadList(),
+  "GET leads": (service, req) => service.leadList(Math.max(100, Number(readUrl(req).searchParams.get("limit")) || 0)),
   "GET bookings": (service) => service.bookingList(),
   "GET calendar": (service) => service.calendar(),
   "POST days-off": async (service, req) => service.changeDaysOff(dayOffFields(await readOwnJson(req))),
@@ -171,7 +172,7 @@ export function createServer({ services, defaultId, env = process.env, limits = 
     messages: perTenMinutes(limits.demoMessagesPerIp ?? 200), messagesToday: perDay(limits.demoMessagesPerIpPerDay ?? 1000),
   };
   const wrongKeys = rateLimiter({ limit: limits.wrongKeysPerIp ?? 10, windowMs: TEN_MINUTES });
-  const textsSeen = new Set();
+  const textsSeen = new Map(); // MessageSid -> a promise: kept when it is on the disk
   const who = (req, service = null) => {
     const { key } = visitorOf(req, env);
     const add = () => { wrongKeys(key); if (wrongKeys.spent(key)) console.warn("[security] a visitor used up the wrong password tries"); };
@@ -267,8 +268,8 @@ export function createServer({ services, defaultId, env = process.env, limits = 
     }
   });
 
-  // Twilio "A message comes in" webhook. Answers right away (Twilio waits at most 15s),
-  // then lets the agent think and texts the reply through the REST API.
+  // Twilio "A message comes in" webhook. Answers as soon as the text is on the disk (Twilio waits at most 15s),
+  // then lets the agent think and texts the reply through the REST API. When it can't be saved Twilio hears so.
   async function handleInboundSms(req, res, url) {
     // Without the auth token we can't tell real Twilio requests from fakes, so accept none.
     if (!env.TWILIO_AUTH_TOKEN) return send(res, 503, { error: "SMS is not configured" });
@@ -282,19 +283,33 @@ export function createServer({ services, defaultId, env = process.env, limits = 
     if (!service) return send(res, 404, { error: "no business uses this number" });
     if (!params.From || !String(params.Body || "").trim()) return send(res, 400, { error: "From and Body are required" });
 
+    // The same text delivered twice is answered once, unless it couldn't be saved the first time.
+    const sid = params.MessageSid;
+    let saved = sid && textsSeen.get(sid);
+    if (!saved) {
+      saved = takeText(service, params);
+      if (sid) {
+        textsSeen.set(sid, saved);
+        saved.catch(() => textsSeen.delete(sid));
+        if (textsSeen.size > TEXTS_REMEMBERED) textsSeen.delete(textsSeen.keys().next().value);
+      }
+    }
+    await saved;
     res.writeHead(200, { "content-type": "text/xml" });
     res.end(EMPTY_TWIML);
-    // The same text delivered twice is answered once.
-    if (params.MessageSid) {
-      if (textsSeen.has(params.MessageSid)) return;
-      textsSeen.add(params.MessageSid);
-      if (textsSeen.size > TEXTS_REMEMBERED) textsSeen.delete(textsSeen.values().next().value);
-    }
+  }
 
-    const job = service.inboundSms({ from: params.From, body: params.Body })
-      .catch((err) => console.error("inbound sms failed:", errorTrail(err)))
-      .finally(() => pending.delete(job));
-    pending.add(job);
+  // Done once the text is on the disk; the answer goes on after that.
+  function takeText(service, { From: from, Body: body }) {
+    return new Promise((done, failed) => {
+      const job = service.inboundSms({ from, body, onSaved: done })
+        .catch((err) => {
+          console.error("inbound sms failed:", errorTrail(err));
+          failed(err);
+        })
+        .finally(() => pending.delete(job));
+      pending.add(job);
+    });
   }
 
   server.requestTimeout = 15_000; // slow or unfinished requests don't hold a connection open
@@ -303,6 +318,14 @@ export function createServer({ services, defaultId, env = process.env, limits = 
   server.drain = async () => {
     await Promise.all([...pending]);
     await Promise.all([...services.values()].flatMap((s) => [...s.background]));
+  };
+  // Takes no new requests, and is done once the running ones are answered.
+  server.finish = async () => {
+    const closed = new Promise((done) => server.close(done));
+    const idle = setInterval(() => server.closeIdleConnections(), 50);
+    await closed;
+    clearInterval(idle);
+    await server.drain();
   };
   return server;
 }
@@ -341,7 +364,14 @@ function start() {
   // Never open without a password: a request can look as if it came from this computer when a proxy passed it on.
   const madeUp = !process.env.ADMIN_TOKEN && !isProduction(process.env) && crypto.randomBytes(18).toString("base64url");
   const env = madeUp ? { ...process.env, ADMIN_TOKEN: madeUp } : process.env;
-  createServer({ services, defaultId, setup, env }).listen(port, () => {
+  const server = createServer({ services, defaultId, setup, env });
+  // A new version is about to start: whoever wrote to us just now still gets his answer.
+  process.once("SIGTERM", async () => {
+    await Promise.race([server.finish(), new Promise((done) => setTimeout(done, LAST_ANSWERS_MS))]);
+    await store.saved().catch((err) => console.error("last save failed:", errorTrail(err)));
+    process.exit();
+  });
+  server.listen(port, () => {
     console.log(`LeadBot on http://localhost:${port}  (agent: ${detectMode()}, SMS: ${twilioConfigured() ? "on" : "off"})`);
     for (const b of businesses.values()) console.log(`  ${b.name}: /demo.html?b=${b.id}`);
     if (madeUp) console.log(`  Dashboard password until the next start: ${madeUp}  (set ADMIN_TOKEN to choose your own)`);

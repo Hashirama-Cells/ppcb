@@ -738,6 +738,11 @@ export function sameAddress(a, b) {
   if (x.type && y.type) return false;
   return `${x.name} `.startsWith(`${y.name} `) || `${y.name} `.startsWith(`${x.name} `); // "519 Cliffdale" and "519 Cliffdale Rd"
 }
+// Nothing but a town left out may differ: "12 Oak St, Raeford" and "12 oak street", but no other town and no "Unit 9".
+export function sameWholeAddress(a, b) {
+  const [x, y] = [a, b].map((v) => addressWords(v).join(" ")).sort((p, q) => p.length - q.length);
+  return sameAddress(a, b) && addressParts(a).unit === addressParts(b).unit && `${y} `.startsWith(`${x} `);
+}
 // Does the second say everything the first does? If not, the first is kept: "415 oak dr" doesn't drop the "apt 3".
 export const saysMore = (old, typed) => { const words = new Set(addressWords(typed)); return addressWords(old).every((w) => words.has(w)); };
 

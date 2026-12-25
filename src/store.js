@@ -31,6 +31,7 @@ const OLD_REASONS = [
 ];
 
 const TRIAL_BYTES = 500_000; // of trial requests kept for one demo
+const LONG_TRIAL = 10_000; // bytes; longer than somebody trying it out gets
 
 const MOST_REST_MS = 1000;
 
@@ -171,12 +172,15 @@ export class Store {
 
       // Strangers can fill a demo all day, and the paying clients share this file with it. So past a size of
       // some hundred conversations the oldest trial requests go, with their visits. Customers are never touched.
+      // Overlong ones go first: a few of those from one sender must not push out everybody else's.
       // current: the one being answered now, which stays.
       trimTrials(current = null) {
         const size = (l) => Buffer.byteLength(JSON.stringify(l));
         let room = TRIAL_BYTES - (current ? size(current) : 0);
-        const trials = store.data.leads.filter((l) => mine(l) && l.demo === true && l !== current).reverse(); // newest first
-        const gone = new Set(trials.filter((l) => (room -= size(l)) < 0).map((l) => l.id));
+        const trials = store.data.leads.filter((l) => mine(l) && l.demo === true && l !== current).reverse() // newest first
+          .map((l) => ({ id: l.id, bytes: size(l) }));
+        const byWorth = [...trials.filter((l) => l.bytes <= LONG_TRIAL), ...trials.filter((l) => l.bytes > LONG_TRIAL)];
+        const gone = new Set(byWorth.filter((l) => (room -= l.bytes) < 0).map((l) => l.id));
         if (!gone.size) return;
         store.data.leads = store.data.leads.filter((l) => !gone.has(l.id));
         store.data.bookings = store.data.bookings.filter((b) => !(b.demo === true && gone.has(b.leadId)));

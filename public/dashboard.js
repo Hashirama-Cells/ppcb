@@ -7,6 +7,7 @@ const params = new URLSearchParams(location.search);
 let slug = params.get("b");
 let password = store.get(PASSWORD) || "";
 let timer = null;
+let limit = 100; // requests asked for, and as many that wait for the owner
 let link = ""; // the new owner link, while it is on screen
 
 // Old bookmarks hold the password: take it out of the address bar. Anyone can send a link, so it is only
@@ -130,24 +131,25 @@ const emptyRow = (columns, ...children) => el("tr", {}, el("td", { colspan: colu
 
 async function load() {
   try {
-    const [stats, leads, bookings] = await Promise.all([get(api("stats")), get(api("leads")), get(api("bookings"))]);
+    const [stats, about, leads, bookings] = await Promise.all([get(api("stats")), get(api("about")), get(api(`leads?limit=${limit}`)), get(api("bookings"))]);
     $("load-note").hidden = true;
     $("s-leads").textContent = stats.leads;
     $("s-booked").textContent = stats.booked;
     $("s-needs").textContent = stats.needsHuman;
     $("s-rate").textContent = `${Math.round(stats.bookingRate * 100)}%`;
     $("s-speed").textContent = stats.avgFirstResponseMs == null ? "–" : `${(stats.avgFirstResponseMs / 1000).toFixed(1)}s`;
-    const byId = new Map(leads.map((l) => [l.id, l]));
     const small = (text) => el("span", { class: "muted" }, text);
     $("bookings").replaceChildren(...bookings.map((b) => el("tr", {},
       cell("When", b.slot), cell("Service", b.service),
-      cell("Customer", byId.get(b.leadId)?.name, el("br"), small(byId.get(b.leadId)?.phone || "")),
+      cell("Customer", b.customer.name, el("br"), small(b.customer.phone || "")),
       cell("Notes", b.notes))));
     if (!bookings.length) $("bookings").append(emptyRow(4, "No bookings yet."));
     $("leads").replaceChildren(...leads.map((l) => el("tr", {},
       cell("Received", new Date(l.createdAt).toLocaleString()), cell("Name", l.name), cell("Phone", l.phone), cell("Service", l.service),
       cell("Status", l.statusWords.flatMap((w) => [pill(w), " "]), l.continuedByText && [el("br"), small("Continues by text")], l.waitingFor.flatMap((w) => [el("br"), small(w)])),
       cell("Last message", l.transcript.at(-1)?.text))));
+    const more = about.all.requests - leads.length;
+    if (more > 0) $("leads").append(emptyRow(6, `${more} more requests. `, el("button", { type: "button", onclick: () => { limit += 100; load(); } }, "Load more")));
     if (!leads.length) $("leads").append(emptyRow(6, "No leads yet. Try the ", el("a", { href: $("demo-link").href }, "demo"), "."));
   } catch (e) {
     if (e.status === 401) { password = ""; store.remove(PASSWORD); return askPassword("The password has changed. Type the new one."); }

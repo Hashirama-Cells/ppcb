@@ -17,8 +17,8 @@ const REPLY_CHARS = 1000;
 // A customer's words can steer the model, and its answer goes out as a text from the business. What a phone
 // may turn into a link: "evil.ru", but not "$4.50/sq.ft." or "at 8.Please pick one".
 const LINK = /:\/\/|^\W*www\.|[\p{L}\p{N}-][.\u3002\uff0e\uff61](?!ft\b)(?:\p{Ll}{2,}|\p{Lu}{2,})|\p{L}[.\u3002\uff0e\uff61]\p{L}{2,}\/|\d+(?:\.\d+){3}/u;
-// "We can come at 8.Net price is $450": a new sentence, but also the ending of a web address.
-const MISSING_SPACE = /(?<=[\p{L}\p{N}-])\.(?=(?:Com|Net|Org|Info|Biz|Io|Co|Us|Ly|Me|App|Xyz|Top|Shop|Site|Online|Link|Click|Example|De|Ru|Uk|Ca|Eu|In|Is|It|To|At|My|So|No|Be)\b(?!\/))/gu;
+// "Thanks.Which day?" and "at 8.Net price is $450": a new sentence, but a phone may see a web address in it.
+const MISSING_SPACE = /(?<=\p{L}[\p{L}\p{N}-]*)\.(?=\p{Lu}\p{Ll}+(?![\p{L}\p{N}/]))|(?<=[\p{L}\p{N}-])\.(?=(?:Com|Net|Org|Info|Biz|Io|Co|Us|Ly|Me|App|Xyz|Top|Shop|Site|Online|Link|Click|Example|De|Ru|Uk|Ca|Eu|In|Is|It|To|At|My|So|No|Be)\b(?!\/))/gu;
 
 export function detectMode() {
   if (process.env.LEADBOT_MODE) return process.env.LEADBOT_MODE;
@@ -110,17 +110,18 @@ Write the first text message to this customer now.`;
 function withoutLinks(reply, business) {
   const known = JSON.stringify(business).toLowerCase();
   const isLink = (word) => LINK.test(word) && !known.includes(word.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""));
-  const text = reply.replace(MISSING_SPACE, ". ");
+  const text = reply.replace(/\p{Cf}/gu, "").replace(MISSING_SPACE, ". "); // without characters nobody sees
   const hasLink = (part) => part.split(/\s+/).some(isLink);
   return hasLink(text) ? text.split(/(?<=[.!?])\s+|\n+/).filter((part) => !hasLink(part)).join(" ") : text;
 }
 
-// Whoever got a visit in this turn hears the time, whatever the model wrote.
+// Whoever got a visit in this turn hears the time, whatever the model wrote. "Nov 10" or "10 Elm St" is no time.
 function withTime(reply, { events = [] }) {
   const slot = events.find((e) => e.type === "booking.created")?.booking.slot;
   if (!slot) return reply;
-  const hour = Number(slot.slice(11, 13)) % 12 || 12;
-  if (new RegExp(`\\b${hour}\\b${hour === 12 ? "|\\bnoon\\b" : ""}`, "i").test(reply)) return reply;
+  const [hour, minutes] = slot.slice(11).split(":");
+  const time = `(?<![\\d:])${Number(hour) % 12 || 12}${minutes === "00" ? "(?::00)?" : `:${minutes}`}\\s?${hour < 12 ? "a" : "p"}\\.?m\\b`;
+  if (new RegExp(`${time}${slot.endsWith("12:00") ? "|\\bnoon\\b" : ""}`, "i").test(reply)) return reply;
   return `You're booked for ${formatSlot(slot)}. ${reply}`.trim();
 }
 

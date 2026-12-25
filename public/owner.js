@@ -6,6 +6,7 @@ const REFRESH_MS = 30_000;
 const SETTLE_MS = 3000; // nothing on the page moves this soon after a touch
 const HOLD_MS = 30_000; // but news is never held back longer than this
 const PAGE = 25; // requests shown before "Show more"
+const LOADED = 100; // requests asked for at first, and as many that wait for him
 
 const slug = new URLSearchParams(location.search).get("b") || "";
 const keyName = `leadbot-owner-${slug}`; // the key that works
@@ -23,6 +24,7 @@ let newest = 0; // number of the last refresh; older answers are thrown away
 let timer = null;
 let waiting = null;
 let shown = PAGE;
+let limit = LOADED;
 const openRows = new Set(); // the conversations that are open
 const sending = new Set(); // requests, visits and days off with a change on its way
 let asking = ""; // the visit whose "Cancel this visit?" is open
@@ -103,10 +105,12 @@ async function refresh({ now = false } = {}) {
   try {
     const get = (route) => call(api(route), { key: used });
     const about = await get("about"); // alone, so that a key that is refused counts as one wrong try, not three
-    const [leads, bookings, calendar] = await Promise.all([get("leads"), get("bookings"), get("calendar")]);
+    const [leads, bookings, calendar] = await Promise.all([get(`leads?limit=${limit}`), get("bookings"), get("calendar")]);
     if (mine !== newest) return;
     accepted(used);
-    data = { about, leads, bookings, calendar };
+    // How many there are that this list leaves out.
+    const left = { requests: Math.max(0, about.all.requests - leads.length), needs: Math.max(0, about.all.needs - leads.filter((l) => l.needs.length).length) };
+    data = { about, leads, bookings, calendar, left };
     loadedAt = new Date();
     $("gate").hidden = true;
     $("content").hidden = false;
@@ -302,11 +306,16 @@ const waitingSince = (lead) => lead.needs.map((n) => n.at).sort()[0];
 function drawNeeds(leads) {
   const list = leads.filter((l) => l.needs.length)
     .sort((a, b) => isUrgent(b) - isUrgent(a) || Boolean(a.manyFromSender) - Boolean(b.manyFromSender) || waitingSince(a).localeCompare(waitingSince(b)));
+  const { needs: left } = data.left;
   $("needs").replaceChildren(
-    el("h2", {}, list.length ? `Needs you (${list.length})` : "Needs you"),
+    el("h2", {}, list.length ? `Needs you (${list.length + left})` : "Needs you"),
+    ...(left ? [el("p", { class: "banner" }, `${left} more are waiting for you than this page shows. These are the most urgent and newest ones.`), el("p", { class: "actions" }, loadMore("needs-more"))] : []),
     ...each(list, needCard),
     ...(list.length ? [] : [el("p", { class: "card muted" }, "Nobody is waiting for you right now.")]));
 }
+
+// Asks the server for more of them.
+const loadMore = (name, words = "Load more") => el("button", { class: "btn secondary", type: "button", "data-focus": name, onclick: () => { limit += LOADED; refresh({ now: true }); } }, words);
 
 // Half an emoji, where a long text was cut, can't be put in a link.
 const whole = (text) => text.replace(/[\ud800-\udfff]/gu, "");
@@ -504,7 +513,9 @@ function conversation(lead, id, title = "Read the conversation") {
 }
 
 function drawRequests(leads) {
-  const more = leads.length - shown;
+  const more = leads.length + data.left.requests - shown;
+  // Past the newest ones the list has gaps, so more of them are loaded first.
+  const isLoaded = !data.left.requests || shown + PAGE <= limit;
   $("requests").replaceChildren(el("h2", {}, "All requests"), ...each(leads.slice(0, shown), (lead) => {
     const id = `all-${lead.id}`;
     const row = conversation(lead, id, el("span", {}, el("strong", {}, nameOf(lead)), " ", lead.statusWords.flatMap((w) => [pill(w), " "]), el("br"),
@@ -513,7 +524,13 @@ function drawRequests(leads) {
     return el("article", { class: "card request", "data-spot": id }, row);
   }));
   if (!leads.length) $("requests").append(el("p", { class: "card muted" }, "No requests yet. New ones show up here by themselves."));
-  if (more > 0) $("requests").append(el("button", { class: "btn secondary", type: "button", "data-focus": "more", onclick: () => { shown += PAGE; draw({ now: true }); } }, `Show more (${more})`));
+  const showMore = () => {
+    shown += PAGE;
+    if (isLoaded) return draw({ now: true });
+    limit += LOADED;
+    refresh({ now: true });
+  };
+  if (more > 0) $("requests").append(el("button", { class: "btn secondary", type: "button", "data-focus": "more", onclick: showMore }, `Show more (${more})`));
 }
 
 // ---- Handled and Undo

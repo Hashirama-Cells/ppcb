@@ -171,6 +171,28 @@ test("nothing in the lists opens the customer's own chat", async () => {
   assert.throws(() => service.handled({ leadId: lead.id, handoffs: ["x"] }), /not found/);
 });
 
+test("a long list is loaded in parts: the newest, the most urgent, and everybody with a visit", async () => {
+  const { service, store, request, say } = setup({ business: { ...roofer, limits: { leadsPerDay: 1000, leadsPerPhonePerDay: 1000 } } });
+  const visitor = await request("", { name: "Vera", phone: "9105550199" });
+  await say(visitor, "1");
+  await request("water is pouring through my ceiling", { name: "Walt" });
+  await request("please call me", { name: "Cal" });
+  for (let i = 0; i < 150; i++) await request("please call me", { name: "Later" });
+  for (let i = 0; i < 120; i++) await request("", { name: "Newest" });
+  store.data.leads.forEach((l, i) => { l.createdAt = new Date(START - 1e9 + i * 1000).toISOString(); });
+  const names = (list) => new Set(list.map((l) => l.name));
+  const first = service.leadList();
+  assert.deepEqual(service.about().all, { requests: 273, needs: 152 });
+  assert.equal(first.filter((l) => l.needs.length).length, 100);
+  assert.deepEqual(first.slice(0, 100).map((l) => l.name), Array(100).fill("Newest"));
+  for (const name of ["Walt", "Vera"]) assert.ok(names(first).has(name), name);
+  assert.ok(!names(first).has("Cal"));
+  assert.ok(first.length <= 201);
+  assert.ok(names(service.leadList(200)).has("Cal"), "and the others are one tap away");
+  assert.equal(service.leadList(300).length, 273);
+  assert.deepEqual(service.bookingList()[0].customer, { name: "Vera", phone: visitor.phone });
+});
+
 test("a cut emoji never leaves half a character", async () => {
   const { service, request } = setup();
   await request("", { address: `${"1".repeat(298)}\ud83c\udfe0` });
@@ -268,7 +290,7 @@ test("http: the owner's answers hold his business only, and none of the assistan
     const headers = { authorization: `Bearer ${key}`, "content-type": "application/json" };
     const post = async (body) => { const r = await fetch(`${base}/handled`, { method: "POST", headers, body: JSON.stringify(body) }); return [r.status, await r.json()]; };
     const [about, leads, bookings] = await Promise.all(["about", "leads", "bookings"].map(async (r) => (await fetch(`${base}/${r}`, { headers })).json()));
-    assert.deepEqual(about, { name: roofer.name, timezone: "America/New_York", demo: false, textAlerts: false });
+    assert.deepEqual(about, { name: roofer.name, timezone: "America/New_York", demo: false, textAlerts: false, all: { requests: 1, needs: 1 } });
     assert.deepEqual([leads.map((l) => l.name), bookings.map((b) => b.leadId)], [["Mine"], [leadName(mine.id)]]);
     for (const hidden of ["apiMessages", "offeredSlots", "pendingSlot", "handoffs", "aiError"]) assert.ok(!(hidden in leads[0]), hidden);
 

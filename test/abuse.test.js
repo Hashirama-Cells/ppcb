@@ -35,9 +35,18 @@ function setup(options = {}) {
   return { svc, sent, form, toOwner, text: (body, from = PHONE) => svc.inboundSms({ from, body }) };
 }
 
+// A text as Twilio delivers it. Answers the status.
+const TEXTING = { TWILIO_AUTH_TOKEN: "tok", PUBLIC_URL: "https://bot.example.com" };
+async function sendText(base, Body, { sid, from = PHONE } = {}) {
+  const params = { From: from, To: live.smsNumber, Body, ...(sid && { MessageSid: sid }) };
+  const r = await fetch(`${base}/api/sms/inbound`, { method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": twilioSignature("tok", "https://bot.example.com/api/sms/inbound", params) }, body: new URLSearchParams(params) });
+  await r.text();
+  return r.status;
+}
+
 async function withServer(options, fn) {
   const business = options.business || live;
-  const services = web.buildServices({ businesses: new Map([[business.id, business]]), store: options.store || new Store(null), agent: new ScriptedAgent(), notify: options.notify || (async () => {}), sms: options.sms || (async () => ({ sent: true })), smsEnabled: options.smsEnabled ?? false, now: () => MONDAY });
+  const services = web.buildServices({ businesses: new Map([[business.id, business]]), store: options.store || new Store(null), agent: options.agent || new ScriptedAgent(), notify: options.notify || (async () => {}), sms: options.sms || (async () => ({ sent: true })), smsEnabled: options.smsEnabled ?? false, now: () => MONDAY });
   const env = options.env || { RENDER: "true", ADMIN_TOKEN: "a-long-admin-password-123" };
   const server = web.createServer({ services, defaultId: business.id, env, limits: options.limits });
   await new Promise((done) => server.listen(0, "127.0.0.1", done));
@@ -46,7 +55,7 @@ async function withServer(options, fn) {
     const r = await fetch(`${base}/api/b/${business.id}${route}`, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify(body) });
     return { status: r.status, ...(await r.json()) };
   };
-  try { await fn({ base, post, svc: services.get(business.id), server }); } finally { server.closeAllConnections(); server.close(); }
+  try { await fn({ base, post, text: (...text) => sendText(base, ...text), svc: services.get(business.id), server }); } finally { server.closeAllConnections(); server.close(); }
 }
 
 // ---- reading
@@ -117,6 +126,22 @@ test("however many forms come in, a new visitor's request and every emergency ar
   assert.match((await form({ name: "Ed", message: "water is pouring through my ceiling" }, from(1))).reply, /That sounds urgent/);
   assert.match(toOwner().at(-1), /^Needs you: Ed .*possible emergency/);
   assert.deepEqual(svc.leadList().slice(0, 2).map((l) => l.name).sort(), ["Ed", "Rita"]);
+});
+
+test("emergencies in the form have a ceiling too, and past it people still hear what to do", async () => {
+  const { svc, form, toOwner } = setup({ business: { limits: { leadsPerDay: 5, extraLeadsPerDay: 5 } } });
+  const from = (i) => ({ visitor: { key: `198.51.100.${i}`, block: null } });
+  const urgent = { message: `my kitchen is wet. ${"it is wet here. ".repeat(100)} water is pouring through my ceiling` };
+  let refused = 0;
+  for (let i = 0; i < 12; i++) for (let k = 0; k < 60; k++) await form(urgent, from(i)).catch(() => { refused++; });
+  const kept = svc.store.listLeads();
+  assert.ok(kept.length >= 500 && kept.length <= 520, `${kept.length} kept`);
+  assert.equal(kept.length + refused, 720);
+  assert.ok(kept.slice(0, 480).every((l) => l.message.length <= 300 && l.handoffs[0].kind === "emergency"), "short, and still an emergency");
+  assert.ok(Buffer.byteLength(JSON.stringify(kept[0])) < 2500);
+  await assert.rejects(form(urgent, from(1)), /That sounds urgent\. .*Please call \(555\) 010-4400/);
+  assert.equal(toOwner().filter((t) => /^So many emergencies/.test(t)).length, 1);
+  assert.equal((await form({ ...urgent, name: "Rita" }, from(100))).lead.name, "Rita", "somebody's first one is kept");
 });
 
 test("junk forms with somebody's number don't shut out that person", async () => {
@@ -208,6 +233,28 @@ test("the owner gets a handful of texts from one conversation, and a real emerge
   await text("water is pouring through my ceiling", "+15550104004");
   assert.equal(toOwner().length, before + 2);
   assert.match(toOwner().at(-2), /^Needs you: Rita .*possible emergency/);
+});
+
+test("junk emergencies in the form don't silence one that is texted, or somebody else's first one", async () => {
+  const { svc, sent, form, toOwner, text } = setup();
+  await form({ name: "Sam", phone: PHONE });
+  await text("1");
+  const urgent = "water is pouring through my ceiling";
+  for (let b = 0; b < 40; b++) for (let i = 0; i < 15; i++) await form({ message: urgent }, { visitor: { key: `2001:db8:${b}:${i % 3}::/64`, block: `2001:db8:${b}` } }).catch(() => {});
+  const before = toOwner().length;
+  await text(urgent, "+15550104004");
+  await text("my ceiling is collapsing, water everywhere");
+  await text("please cancel my appointment");
+  await form({ name: "Rita", message: urgent }, { visitor: { key: "203.0.113.5", block: null } });
+  const news = toOwner().slice(before);
+  assert.equal(news.length, 4);
+  for (const [i, words] of [/5550104004.*possible emergency/, /^Needs you: Sam .*possible emergency/, /cancel my appointment/, /^Needs you: Rita .*possible emergency/].entries()) assert.match(news[i], words);
+  assert.ok(before < 420, `${before} texts`);
+  // Each room says by itself, once an hour, that there is more.
+  sent.length = 0;
+  for (let i = 0; i < 130; i++) await text(urgent, `+1555010${5000 + i}`);
+  assert.equal(toOwner().filter((t) => /^More customers wrote .*emergencies too/.test(t)).length, 1);
+  assert.ok(svc.about().all.needs > 600);
 });
 
 test("one visitor can't use up the texts meant for everybody", async () => {
@@ -320,6 +367,15 @@ test("what a stranger typed with someone's number is not used once requests disa
   assert.match((await text("1")).reply, /We'll come to 12 Victim St, Raeford/);
 });
 
+test("nor is another town, unit, service or last name", async () => {
+  const victor = { name: "Victor Hill", phone: PHONE, address: "12 Victim St, Raeford", service: "Roof repair" };
+  for (const eve of [{ address: "12 Victim St, Fayetteville" }, { address: "12 Victim St Unit 9, Raeford" }, { service: "Gutter cleaning" }, { name: "Victor Evil" }]) for (const forms of [[eve, {}], [{}, eve]]) {
+    const { form, text } = setup();
+    for (const fields of forms) await form({ ...victor, ...fields });
+    assert.match((await text("1")).reply, /^You're booked for Mon, Nov 9, 12:00 PM! What's the street address/);
+  }
+});
+
 test("nor is what only one of the requests says", async () => {
   const strangers = [{ address: "666 Attacker Rd, Raeford", message: "gate code 1" }, { name: "Victor", address: "666 Attacker Rd, Raeford" }, { message: "gate code 1" }, { service: "gate code 1" }, { email: "gate@code1.example" }];
   const victims = [{ name: "Victor" }, { address: "12 Victim St, Raeford" }, { name: "Victor", address: "12 Victim St, Raeford", message: "leak" }];
@@ -349,6 +405,69 @@ test("http: a text that is delivered twice is answered once", async () => {
     for (const sid of ["SM1", "SM1", "SM1", "SM2"]) await text(sid);
     assert.equal(sent.length, 2);
   });
+});
+
+test("http: Twilio hears that we have a text once it is on the disk, and the answer comes after that", async () => {
+  const file = path.join(tmpDir(), "db.json");
+  const sent = [];
+  await withServer({ store: new Store(file), env: TEXTING, smsEnabled: true, agent: slowAI(300, () => says("AI here.")), sms: async (m) => { sent.push(m); return { sent: true }; } }, async ({ text, server }) => {
+    assert.equal(await text("roof leak at 12 Oak St"), 200);
+    assert.match(fs.readFileSync(file, "utf8"), /roof leak at 12 Oak St/);
+    assert.equal(sent.length, 0, "Twilio doesn't wait for the answer");
+    await server.drain();
+    assert.deepEqual(sent.map((m) => m.body), ["AI here."]);
+    await Promise.all(Array.from({ length: 10 }, async (_, i) => {
+      const from = `+1555010${6000 + i}`;
+      assert.equal(await text("STOP", { from }), 200);
+      assert.ok(JSON.parse(fs.readFileSync(file)).leads.some((l) => l.phoneE164 === from && l.status === "opted_out"));
+    }));
+    await server.drain();
+  });
+});
+
+test("http: a text that couldn't be saved is refused, and taken when it comes again", async () => {
+  const file = path.join(tmpDir(), "db.json");
+  const sent = [];
+  const { renameSync } = fs;
+  const { error } = console;
+  await withServer({ store: new Store(file), env: TEXTING, smsEnabled: true, sms: async (m) => { sent.push(m); return { sent: true }; } }, async ({ text, server, svc }) => {
+    const twice = async (body, sid, from) => {
+      sent.length = 0;
+      fs.renameSync = () => { throw Object.assign(new Error("disk full"), { code: "ENOSPC" }); };
+      console.error = () => {};
+      try {
+        assert.deepEqual(await Promise.all([text(body, { sid, from }), text(body, { sid, from })]), [500, 500]);
+        await server.drain();
+      } finally { fs.renameSync = renameSync; console.error = error; }
+      assert.equal(sent.length, 0);
+      assert.equal(await text(body, { sid, from }), 200);
+      assert.equal(await text(body, { sid, from }), 200);
+      await server.drain();
+      return svc.store.listLeads().find((l) => l.phoneE164 === (from || PHONE));
+    };
+    const said = (lead) => lead.transcript.filter((t) => t.role === "lead").map((t) => t.text);
+    assert.deepEqual(said(await twice("need a roof repair", "SM1")), ["need a roof repair"]);
+    assert.equal(sent.length, 1);
+    const lead = await twice("1", "SM2");
+    assert.deepEqual([said(lead), lead.messageCount], [["need a roof repair", "1"], 2]);
+    assert.match(sent[0].body, /^You're booked/);
+    // A stop counts from the first time, also if it could not be written down yet.
+    assert.equal((await twice("STOP", "SM3", "+15550104004")).status, "opted_out");
+    assert.ok(new Store(file).data.leads.some((l) => l.phoneE164 === "+15550104004" && l.status === "opted_out"));
+  });
+});
+
+test("what a phone was texted is on the disk before the text goes out, and a stop still comes first", async () => {
+  const file = path.join(tmpDir(), "db.json");
+  const store = new Store(file);
+  const onDisk = [];
+  const svc = new LeadService({ store: store.forBusiness(live.id), business: live, agent: new ScriptedAgent(), now: () => MONDAY, smsEnabled: true, sms: async () => { onDisk.push(JSON.parse(fs.readFileSync(file)).leads[0].texted?.slots.length); return { sent: true }; } });
+  const fields = { name: "Ann", phone: PHONE, service: "Roof repair", smsConsent: true };
+  await svc.intake(fields);
+  assert.deepEqual(onDisk, [3]);
+  const other = setup({ store: new Store(path.join(tmpDir(), "db.json")) });
+  await Promise.all([other.svc.intake(fields), other.text("STOP")]);
+  assert.deepEqual(other.sent.map((m) => m.body), ["You're unsubscribed and won't get more messages from us."]);
 });
 
 test("+1 means the US and Canada, not the Caribbean or paid lines", () => {
@@ -381,7 +500,8 @@ test("the AI's own links are taken out, the rest of its answer stays, and a long
   const { form } = setup({ agent: slowAI(0, () => says(answer)), business: { faq: ["See www.acme-roofs.example for photos."] } });
   const cases = [
     ["We can come Tuesday. Pay at evil.ru now.", "We can come Tuesday."],
-    ...["evil.de", "evil.support", "https://evil.ru/x", "evil.CO.UK", "evil\u3002com", "evil.Ru/x", "10.0.0.1/x", "bob@evil.sh", "(evil.sh)"].map((link) => [`Hi there! Go to ${link} today. Bye.`, "Hi there! Bye."]),
+    ...["evil.de", "evil.support", "https://evil.ru/x", "evil.CO.UK", "evil\u3002com", "evil.Ru/x", "10.0.0.1/x", "bob@evil.sh", "(evil.sh)", "evil.\u200bru", "ev\u00adil.ru"].map((link) => [`Hi there! Go to ${link} today. Bye.`, "Hi there! Bye."]),
+    ["Hi! Evil.Support or Evil.Tech.", "Hi! Evil. Support or Evil. Tech."],
     ["We can come at 8.Net price is $450.", "We can come at 8. Net price is $450."],
     ...["It costs $4.50/sq.ft. for shingles.", "Photos are on www.acme-roofs.example.", "Mon, Nov 9 at 2 p.m. works.", "\u60a8\u597d\u3002\u6211\u4eec\u5468\u4e8c\u6765\u3002"].map((same) => [same, same]),
   ];
@@ -397,6 +517,7 @@ test("a customer the AI booked always hears the time", async () => {
   for (const [words, reply] of [
     ["Booked for Tuesday 8 AM! See www.gaf.com for shingles.", /^Booked for Tuesday 8 AM!$/],
     ["Done, see www.gaf.com", /^You're booked for Tue, Nov 10, 8:00 AM\.$/],
+    ["You're all set for Nov 8! See you at 8 Elm St.", /^You're booked for Tue, Nov 10, 8:00 AM\. You're all set/],
     ["You're all set for Tuesday.", /^You're booked for Tue, Nov 10, 8:00 AM\. You're all set for Tuesday\.$/],
   ]) {
     const { form } = setup({ agent: slowAI(0, (messages) => (typeof messages.at(-1).content === "string" ? { stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "book_appointment", input: { slot: "2026-11-10 08:00", service: "Roof repair", notes: "" } }] } : says(words))) });
@@ -449,8 +570,38 @@ async function startProgram(t, settings = {}) {
   for (const out of [child.stdout, child.stderr]) out.on("data", (d) => { printed += d; });
   while (!/LeadBot on http/.test(printed) && child.exitCode === null) await wait(20);
   await wait(50);
-  return { base: `http://127.0.0.1:${port}`, printed };
+  return { base: `http://127.0.0.1:${port}`, printed, child };
 }
+
+// A live business with texting. Texts go to a file instead of the phone company, and each takes a moment.
+function texting() {
+  const dir = tmpDir();
+  fs.mkdirSync(path.join(dir, "businesses"));
+  fs.writeFileSync(path.join(dir, "businesses", "acme-roofing.json"), JSON.stringify({ ...live, id: undefined }));
+  fs.writeFileSync(path.join(dir, "phone.mjs"), `import fs from "node:fs";
+globalThis.fetch = async (url, { body }) => { await new Promise((done) => setTimeout(done, 300)); fs.appendFileSync(process.env.TEXTS, body + "\\n"); return new Response('{"sid":"SM1"}', { status: 201 }); };`);
+  return { file: path.join(dir, "db.json"), texts: path.join(dir, "texts"), settings: { ...TEXTING, TWILIO_ACCOUNT_SID: "AC1", ADMIN_TOKEN: "x".repeat(30), LEADBOT_MODE: "scripted", BUSINESSES_DIR: path.join(dir, "businesses"), DATA_FILE: path.join(dir, "db.json"), TEXTS: path.join(dir, "texts"), NODE_OPTIONS: `--import=${path.join(dir, "phone.mjs")}` } };
+}
+
+test("http: a stop is kept if the server dies right after taking it, and one told to stop finishes its answers", async (t) => {
+  for (const signal of ["SIGKILL", "SIGTERM"]) {
+    const { file, texts, settings } = texting();
+    const { base, child } = await startProgram(t, settings);
+    // This one is being answered when the signal comes.
+    const form = signal === "SIGTERM" && fetch(`${base}/api/b/acme-roofing/leads`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Ann", phone: "9105550123", smsConsent: true }) });
+    if (form) await wait(100);
+    assert.equal(await sendText(base, "STOP"), 200);
+    child.kill(signal);
+    const [code] = await once(child, "exit");
+    if (form) assert.match((await (await form).json()).reply, /We have openings/);
+    const lead = JSON.parse(fs.readFileSync(file)).leads.at(-1);
+    assert.deepEqual([lead.status, lead.transcript[0].text], ["opted_out", "STOP"], signal);
+    if (signal === "SIGKILL") continue;
+    assert.equal(code, 0);
+    assert.match(fs.readFileSync(texts, "utf8"), /unsubscribed/);
+    await assert.rejects(fetch(`${base}/api/health`), "nothing new is taken");
+  }
+});
 
 test("http: started without a password, LeadBot makes one up and shows it where it was started", async (t) => {
   const { base, printed } = await startProgram(t);
@@ -592,6 +743,17 @@ test("trial requests that grow by chat make room too, but not the one in use", a
   await svc.message(newer.at(-1).id, "hello");
   assert.equal(store.getLead(lead.id), null);
   assert.equal(store.data.bookings.length, 0, "no visit without its request");
+});
+
+test("one sender with long messages doesn't push out somebody who is trying the demo", async () => {
+  const { svc, form } = setup({ business: { demo: true } });
+  const { lead } = await form({ name: "Prospect" });
+  await svc.message(lead.id, "1");
+  const junk = [];
+  for (let i = 0; i < 20; i++) junk.push((await form({ message: "\u4e2d".repeat(2000) })).lead);
+  for (let k = 0; k < 9; k++) for (const l of junk) await svc.message(l.id, "\u4e2d".repeat(1000)).catch(() => {});
+  assert.ok((await svc.message(lead.id, "do you do gutters?")).reply);
+  assert.equal(svc.bookingList().length, 1);
 });
 
 test("strangers on a demo can't grow the data file without end, and customers are never removed", async () => {
