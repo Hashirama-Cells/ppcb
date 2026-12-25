@@ -3,6 +3,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
+import { isActiveBooking } from "./tools.js";
 
 // Reads the saved records. A file we can't read stops start-up: starting empty would sooner or
 // later save over a client's leads.
@@ -73,7 +74,8 @@ export class Store {
       updateLead: (id, patch) => (this.getLeadFor(businessId, id) ? store.updateLead(id, patch) : null),
       getLead: (id) => this.getLeadFor(businessId, id),
 
-      // What is kept about the business itself, apart from its file in config/: its owner link.
+      // What is kept about the business itself, apart from its file in config/: its owner
+      // link and its days off.
       settings: () => (Object.hasOwn(store.data.settings, businessId) && store.data.settings[businessId]) || {},
       updateSettings(patch) {
         store.data.settings[businessId] = { ...this.settings(), ...patch };
@@ -153,9 +155,9 @@ export class Store {
         return store.data.bookings.filter(mine).sort((a, b) => a.slot.localeCompare(b.slot));
       },
 
-      // Times real customers hold.
+      // Times real customers hold. A visit that was called off gives its time back.
       bookedSlots() {
-        return new Set(store.data.bookings.filter((b) => mine(b) && !b.demo).map((b) => b.slot));
+        return new Set(store.data.bookings.filter((b) => mine(b) && !b.demo && isActiveBooking(b)).map((b) => b.slot));
       },
     };
   }

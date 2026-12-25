@@ -69,12 +69,24 @@ export function visitElsewhere(ctx) {
   return upcomingBookingFor(ctx, { phoneE164: lead.phoneE164 });
 }
 
-// The times a customer can still book.
+// The days the owner blocked, as stretches: [{from: "2026-11-13", to: "2026-11-16"}]. Past ones are left out.
+export function comingDaysOff({ store, business, now }) {
+  const today = localParts(now(), business.timezone || "UTC").date;
+  return (store.settings().daysOff || []).filter((d) => d.to >= today);
+}
+export function dayOffCheck(ctx) {
+  const stretches = comingDaysOff(ctx);
+  return (day) => stretches.some((d) => d.from <= day && day <= d.to);
+}
+
+// The times a customer can still book: the one place that offers them, so a blocked day is left out here.
 // A demo is booked over and over by people trying it, so there a booking holds its time for a day at
 // most, and only the newest ones count, never more than half the calendar. It can't run dry.
-export function openSlots({ store, business, now }, limit = 200) {
-  if (business.demo !== true) return availableSlots(business, store.bookedSlots(), now(), limit);
-  const all = availableSlots(business, new Set(), now(), 200);
+export function openSlots(ctx, limit = 200) {
+  const { store, business, now } = ctx;
+  const isOff = dayOffCheck(ctx);
+  if (business.demo !== true) return availableSlots(business, store.bookedSlots(), now(), limit, isOff);
+  const all = availableSlots(business, new Set(), now(), 200, isOff);
   const dayAgo = now().getTime() - 24 * 60 * 60 * 1000;
   const held = store.listBookings()
     .filter((b) => isActiveBooking(b) && Date.parse(b.createdAt) > dayAgo)
@@ -134,7 +146,7 @@ export function runTool(name, input, ctx) {
     }
     const open = openSlots(ctx);
     if (!open.includes(input.slot)) {
-      return { error: true, text: `Slot "${input.slot}" is not open. Call get_available_slots and pick one from that list.` };
+      return { error: true, text: `Slot "${input.slot}" is not open. If it was offered before, tell the customer that time is gone. Call get_available_slots and offer times from that list.` };
     }
     const booking = store.addBooking({ leadId: lead.id, slot: input.slot, service: input.service, notes: input.notes, at: now(), demo: business.demo === true });
     store.updateLead(lead.id, { status: "booked" });

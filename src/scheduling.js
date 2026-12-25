@@ -23,7 +23,11 @@ export function addDays(ymd, n) {
   return d.toISOString().slice(0, 10);
 }
 
-export function availableSlots(business, booked = new Set(), now = new Date(), limit = 12) {
+// The days of the week the business takes visits on.
+export const worksOn = (business, ymd) => Boolean(business.hours?.[DAY_KEYS[new Date(`${ymd}T12:00:00Z`).getUTCDay()]]);
+
+// isOff: (day) => true for a day the owner blocked.
+export function availableSlots(business, booked = new Set(), now = new Date(), limit = 12, isOff = () => false) {
   const tz = business.timezone || "UTC";
   const today = localParts(now, tz);
   const step = business.slotMinutes || 120;
@@ -32,7 +36,7 @@ export function availableSlots(business, booked = new Set(), now = new Date(), l
     const ymd = addDays(today.date, i);
     const dayKey = DAY_KEYS[new Date(`${ymd}T12:00:00Z`).getUTCDay()];
     const hours = business.hours?.[dayKey];
-    if (!hours) continue;
+    if (!hours || isOff(ymd)) continue;
     const [open, close] = hours.map(toMin);
     for (let t = open; t + step <= close && out.length < limit; t += step) {
       if (i === 0 && t <= toMin(today.time) + 60) continue; // need an hour's notice
@@ -43,11 +47,12 @@ export function availableSlots(business, booked = new Set(), now = new Date(), l
   return out;
 }
 
+export const formatDay = (ymd) => new Date(`${ymd}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+export const formatStretch = ({ from, to }) => (from === to ? formatDay(from) : `${formatDay(from)} to ${formatDay(to)}`);
+
 export function formatSlot(slot) {
   const [ymd, hhmm] = slot.split(" ");
-  const d = new Date(`${ymd}T12:00:00Z`);
-  const day = d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
   const [h, m] = hhmm.split(":").map(Number);
   const time = `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${h < 12 ? "AM" : "PM"}`;
-  return `${day}, ${time}`;
+  return `${formatDay(ymd)}, ${time}`;
 }

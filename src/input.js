@@ -49,6 +49,31 @@ export function handledFields(body) {
   return { leadId, handoffs, seen, undo };
 }
 
+// A date that exists, written "2026-11-13".
+const isDate = (day) => /^\d{4}-\d\d-\d\d$/.test(day || "") && !Number.isNaN(Date.parse(`${day}T12:00:00Z`)) && new Date(`${day}T12:00:00Z`).toISOString().startsWith(day);
+
+// Days off: {action, from, to}. Without a last day it is one day.
+export function dayOffFields(body) {
+  requireObject(body);
+  const action = text(body, "action");
+  const from = text(body, "from");
+  const to = text(body, "to") || from;
+  if (!["block", "remove"].includes(action)) throw new ValidationError('"action" must be "block" or "remove".');
+  if (!isDate(from) || !isDate(to)) throw new ValidationError("Please pick a day from the calendar.");
+  if (to < from) throw new ValidationError("The last day is before the first day.");
+  return { action, from, to };
+}
+
+// What the owner does with one visit: {id, action}.
+export function visitFields(body) {
+  requireObject(body);
+  const id = text(body, "id");
+  const action = text(body, "action");
+  if (!id) throw new ValidationError('"id" is missing.');
+  if (!["cancel", "undo", "called"].includes(action)) throw new ValidationError('"action" must be "cancel", "undo" or "called".');
+  return { id, action };
+}
+
 export function linkAction(body) {
   requireObject(body);
   return text(body, "action");

@@ -75,6 +75,11 @@ details.card summary { cursor:pointer; }
 .owner .actions .btn { flex:1 1 100px; padding:12px 10px; }
 .owner .actions .call { flex:2 1 180px; }
 #forget { margin-top:24px; }
+.owner input { min-height:44px; min-width:0; -webkit-appearance:none; appearance:none; }
+@media (prefers-color-scheme: dark) { .owner input { color-scheme:dark; } }
+.owner .btn.danger { background:#b42318; color:#fff; }
+.owner .ask { margin-top:12px; padding-top:4px; border-top:1px solid var(--line); }
+.owner .warn { padding:8px 12px; border-left:4px solid #b42318; background:var(--bg); }
 .owner summary { min-height:44px; padding:10px 0; cursor:pointer; }
 .owner blockquote { margin:8px 0; padding:8px 12px; border-left:4px solid var(--accent); background:var(--bg); white-space:pre-wrap; }
 .owner .talk { display:flex; flex-direction:column; gap:8px; }

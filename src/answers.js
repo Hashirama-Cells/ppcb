@@ -250,7 +250,7 @@ function answerPiece(piece, business, lead) {
     if (topic === "financing" && /\b(?:repair\w*|leak\w*|patch\w*)\b/.test(core) && !/repair/i.test(business.answers?.financing || "")) return { unsure: true };
     return topicAnswer(topic, business, { asked: /\bcharge\b|\bcost\b|\bhow much\b/.test(core) }) || { unsure: true };
   }
-  if (HOURS.test(core)) return { fact: hoursLine(business) };
+  if (HOURS.test(core)) return { fact: hoursLine(business), hours: true };
   if (AREA.test(core)) return { fact: areaLine(business), here: /\b(?:here|way|far|my|this|our|the)\b/.test(core) };
   if (CONTACT.test(core)) return { fact: `You can reach us at ${business.phone}.` };
   if (SERVICES.test(core)) return { fact: `We do ${listWords(business.services.map((s) => lowerFirst(s.name)))}.` };
@@ -264,6 +264,7 @@ function answerPiece(piece, business, lead) {
 //   times - they want to know when we can come   rest   - what is left to read for a day or time
 //   timing - a question about a day or time is in "rest"
 //   statement - they also told us something worth keeping
+//   hours  - which of the facts gives the opening hours: days off have to go with it
 export function readQuestions(t, business, lead = {}) {
   const facts = [];
   const rest = [];
@@ -271,6 +272,7 @@ export function readQuestions(t, business, lead = {}) {
   let unsure = false;
   let times = false;
   let timing = false;
+  let hours = null;
   let exact = [];
   const insured = /\binsur(?:ance|ed)\b/.test(t);
   for (const raw of pieces(t).slice(0, 20)) {
@@ -280,6 +282,7 @@ export function readQuestions(t, business, lead = {}) {
     if (answer) {
       if (answer.exact) exact.push(answer.fact);
       if (answer.fact) facts.push(answer.fact);
+      if (answer.hours) hours = answer.fact;
       if (answer.unsure) unsure = true;
       if (answer.here && told.length) unsure = true; // "I'm in Laurinburg, do you come out here?"
     } else if (asksDeadline(piece)) unsure = true;
@@ -293,5 +296,5 @@ export function readQuestions(t, business, lead = {}) {
   // "It's a double wide. Do you do roof replacement?" A yes or a price could be wrong here.
   if (told.length && exact.length) unsure = true;
   else exact = [];
-  return { facts: [...new Set(facts)].filter((f) => !exact.includes(f)), unsure, times, timing, rest: rest.join(", "), statement: told.length > 0 };
+  return { facts: [...new Set(facts)].filter((f) => !exact.includes(f)), unsure, times, timing, rest: rest.join(", "), statement: told.length > 0, hours };
 }

@@ -50,7 +50,11 @@ New businesses start with `"demo": true`. Their demo page says clearly that it's
 - `"smsNumber"`: the Twilio number that texts their leads (see section 4).
 - `"ownerPhone"`: the owner's mobile. They get a text for every booking and every lead that needs them. Without texting set up there are no alerts: the owner has to check his page.
 
-**Give the owner his page.** On the dashboard, pick the business and press **Create a link** under "Owner link". Copy it right away, because it is shown only once, and send it to the owner. It opens a page made for a phone: who needs him, with a Call button and **Handled**; upcoming visits with the address and a map; and every request with its conversation. The link opens that one business and nothing else, and his phone remembers it. If he loses his phone or the link gets around, press **Replace the link**: the old one stops working at once. "Forget this phone" signs the phone out, but the link may still be in its messages and browser history, so replace the link whenever the phone changes hands. A wrong or old link never makes his phone forget the one that works.
+**Give the owner his page.** On the dashboard, pick the business and press **Create a link** under "Owner link". Copy it right away, because it is shown only once, and send it to the owner. It opens a page made for a phone: who needs him, with a Call button and **Handled**; upcoming visits with the address, a map and **Cancel visit**; his **days off**; and every request with its conversation. The link opens that one business and nothing else, and his phone remembers it. If he loses his phone or the link gets around, press **Replace the link**: the old one stops working at once. "Forget this phone" signs the phone out, but the link may still be in its messages and browser history, so replace the link whenever the phone changes hands. A wrong or old link never makes his phone forget the one that works.
+
+**Days off and cancelled visits.** On his page the owner blocks a day, or a stretch of days, up to a year ahead. No customer is offered or can book a time then, and one who asks about that day is told the business is off. Days he never works (from `"hours"` in the business file) need no block. A visit that was already booked on a blocked day stays: the page names it, so he can call.
+
+Cancelling a visit frees its time, and the customer can book again. **LeadBot sends the customer nothing about it.** The page says so and keeps the Call button in view until he presses "I told them", or until the customer writes: the assistant's next reply then starts with the news. "Undo" works while the time is still free and the customer hasn't been told.
 
 ## 3. Put it online (Render)
 
@@ -138,7 +142,7 @@ You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay":
 | `NOTIFY_WEBHOOK_URL` | Every event (new lead, booking, needs a person, opted out) is POSTed here as JSON. Use it for Zapier, Make, n8n or Slack. |
 | `DEFAULT_BUSINESS` | Which business `/demo.html` shows with no `?b=`. Defaults to the first alphabetically. If its file is broken, the setup checklist says so and its older records are kept for it. |
 | `PORT` | Web port (default 3000). |
-| `DATA_FILE` | Where leads, bookings and the fingerprints of owner links are saved (default `data/db.json`). If this file is damaged, LeadBot won't start, and it leaves the file as it is. |
+| `DATA_FILE` | Where leads, bookings, days off and the fingerprints of owner links are saved (default `data/db.json`). If this file is damaged, LeadBot won't start, and it leaves the file as it is. |
 | `BUSINESSES_DIR` / `BUSINESS_CONFIG` | Load businesses from another folder, or just one file. |
 
 ## Connecting lead sources
@@ -158,7 +162,9 @@ The reply comes back in the response, and the form's first answer also goes out 
 
 Private endpoints read `Authorization: Bearer <password or key>` and nothing else; `?token=` in the address no longer works.
 
-- With `ADMIN_TOKEN`, or the owner's key for his own business: `GET /api/b/<business>/admin/about`, `…/leads` and `…/bookings`, and `POST …/handled` with `{leadId, handoffs, seen, undo}`. `leadId` is the `id` from the list; it opens no customer chat and is not the `id` the public endpoints give. `handoffs` lists the `name` of each entry under `needs` that was dealt with, so anything newer stays open. `seen` is the time (`at`) of the newest customer message on the screen, or `""`: if they wrote after that, nothing is cleared.
+- With `ADMIN_TOKEN`, or the owner's key for his own business: `GET /api/b/<business>/admin/about`, `…/leads`, `…/bookings` (cancelled visits are left out) and `…/calendar`, and `POST …/handled` with `{leadId, handoffs, seen, undo}`. `leadId` is the `id` from the list; it opens no customer chat and is not the `id` the public endpoints give. `handoffs` lists the `name` of each entry under `needs` that was dealt with, so anything newer stays open. `seen` is the time (`at`) of the newest customer message on the screen, or `""`: if they wrote after that, nothing is cleared.
+  - `POST …/days-off` with `{action: "block" | "remove", from, to}`: dates like `2026-11-13` in the business's own time zone; leave `to` out for one day.
+  - `POST …/visit` with `{id, action: "cancel" | "undo" | "called"}`: `id` is the one from `…/bookings`; `called` means the owner has told the customer. Both answer with the new `…/calendar`, or a 409 and a plain sentence when somebody else was first.
 - With `ADMIN_TOKEN` only: `GET /api/admin/businesses`, `GET /api/admin/setup`, `GET /api/b/<business>/admin/stats` and `…/slots`, and `GET` or `POST …/owner-link` with `{action: "create" | "replace" | "remove"}`.
 
 `POST` bodies there must be JSON. Other websites can call only the public endpoints above and `/api/health`.
@@ -176,7 +182,7 @@ The AI and Twilio parts are tested against fakes, so the tests need no keys or a
 ## Not built yet
 
 - **Booking into the client's own calendar or CRM** (Google Calendar, Jobber, Housecall Pro). Today LeadBot keeps its own slot list, and the owner sees bookings on his page, and in alert texts once texting is on. It can't see the owner's other appointments.
-- **Cancelling or moving a visit, and blocking days off, from the owner's page.**
+- **Moving a visit to another time from the owner's page.** He can cancel it, and the customer can book again.
 - **Owner alerts without Twilio.**
 - **Missed-call text-back:** text people back when the owner misses their call. This is a good upsell.
 - **A real database.** The JSON file is fine for a handful of clients.

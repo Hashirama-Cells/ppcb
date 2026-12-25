@@ -7,7 +7,7 @@ import { ConfigError, ROOT, loadBusinesses, defaultBusinessId, legacyOwnerId, pu
 import { DataFileError, Store } from "./store.js";
 import { createAgent, detectMode } from "./agent.js";
 import { LeadService } from "./leads.js";
-import { handledFields, leadFields, linkAction, messageText } from "./input.js";
+import { dayOffFields, handledFields, leadFields, linkAction, messageText, visitFields } from "./input.js";
 import { authorize, changeOwnerLink, ownerLink } from "./auth.js";
 import { errorTrail } from "./log.js";
 import { openSlots } from "./tools.js";
@@ -134,6 +134,9 @@ const OWNER_ROUTES = {
   "GET about": (service) => service.about(),
   "GET leads": (service) => service.leadList(),
   "GET bookings": (service) => service.bookingList(),
+  "GET calendar": (service) => service.calendar(),
+  "POST days-off": async (service, req) => service.changeDaysOff(dayOffFields(await readOwnJson(req))),
+  "POST visit": async (service, req) => service.changeVisit(visitFields(await readOwnJson(req))),
   "POST handled": async (service, req) => service.handled(handledFields(await readOwnJson(req))),
 };
 const OPERATOR_ROUTES = {

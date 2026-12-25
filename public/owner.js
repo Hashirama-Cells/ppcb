@@ -14,7 +14,7 @@ const phone = saved("localStorage");
 const api = (route) => `/api/b/${encodeURIComponent(slug)}/admin/${route}`;
 
 let key = "";
-let data = null; // {about, leads, bookings} as last loaded
+let data = null; // {about, leads, bookings, calendar} as last loaded
 let drawn = ""; // what is on the screen now, to leave it alone when nothing changed
 let loadedAt = null;
 let touchedAt = 0;
@@ -24,7 +24,8 @@ let timer = null;
 let waiting = null;
 let shown = PAGE;
 const openRows = new Set(); // the conversations that are open
-const sending = new Set(); // requests whose "Handled" is on its way
+const sending = new Set(); // requests, visits and days off with a change on its way
+let asking = ""; // the visit whose "Cancel this visit?" is open
 
 // ---- the key
 
@@ -58,9 +59,10 @@ function close(message) {
 function clear(message) {
   clearTimeout(waiting);
   data = null;
-  drawn = "";
+  drawn = asking = "";
   openRows.clear();
-  for (const id of ["needs", "visits", "requests"]) $(id).replaceChildren();
+  $("off-form").reset();
+  for (const id of ["needs", "visits", "off-list", "requests"]) $(id).replaceChildren();
   for (const id of ["biz", "updated", "offline"]) $(id).textContent = "";
   $("content").hidden = $("toast").hidden = true;
   $("undo").onclick = null;
@@ -99,10 +101,10 @@ async function refresh({ now = false } = {}) {
   try {
     const get = (route) => call(api(route), { key: used });
     const about = await get("about"); // alone, so that a key that is refused counts as one wrong try, not three
-    const [leads, bookings] = await Promise.all([get("leads"), get("bookings")]);
+    const [leads, bookings, calendar] = await Promise.all([get("leads"), get("bookings"), get("calendar")]);
     if (mine !== newest) return;
     accepted(used);
-    data = { about, leads, bookings };
+    data = { about, leads, bookings, calendar };
     loadedAt = new Date();
     $("gate").hidden = true;
     $("content").hidden = false;
@@ -165,7 +167,7 @@ function slotWords(slot) {
 function draw({ now = false } = {}) {
   clearTimeout(waiting);
   $("updated").textContent = `Last updated ${atTime(loadedAt)}. It refreshes by itself.`;
-  const looks = JSON.stringify([data, ymd(new Date()), shown, [...sending]]);
+  const looks = JSON.stringify([data, ymd(new Date()), shown, asking, [...sending]]);
   if (looks === drawn) return;
   const busy = Date.now() - touchedAt < SETTLE_MS || !(getSelection()?.isCollapsed ?? true);
   heldSince ||= Date.now();
@@ -175,14 +177,15 @@ function draw({ now = false } = {}) {
   }
   heldSince = 0;
   keepPlace(() => {
-    const { about, leads, bookings } = data;
+    const { about, leads, bookings, calendar } = data;
     document.title = $("biz").textContent = about.name;
     $("alerts").textContent = [
       about.demo && "This is a demo: these requests come from people trying it out.",
       about.textAlerts ? "You get a text when someone needs you. Check here too." : "Phone alerts are not on yet. Nothing will ring or buzz, so please check this page often.",
     ].filter(Boolean).join(" ");
     drawNeeds(leads);
-    drawVisits(leads, bookings);
+    drawVisits(leads, bookings, calendar);
+    drawDaysOff(leads, bookings, calendar);
     drawRequests(leads);
   });
   if (data.leads.some((l) => l.id === undoFor && l.needs.length)) $("toast").hidden = true; // "handled" isn't true any more
@@ -210,6 +213,7 @@ function keepPlace(change) {
 }
 
 const nameOf = (lead) => lead?.name || "No name given";
+const shortName = (lead) => (nameOf(lead).length > 40 ? `${[...nameOf(lead)].slice(0, 39).join("")}…` : nameOf(lead));
 
 // The number to dial, from its digits only. Nothing else a customer types gets into the link.
 function callButton(lead) {
@@ -221,6 +225,8 @@ function callButton(lead) {
   const us = /^1(\d{3})(\d{3})(\d{4})$/.exec(lead.phoneE164 ? digits : "");
   return el("a", { class: "btn call", href: `tel:${lead.phoneE164 ? "+" : ""}${digits}`, "data-focus": `call-${lead.id}` }, us ? `Call (${us[1]}) ${us[2]}-${us[3]}` : `Call ${digits}`);
 }
+
+const callOr = (lead) => (lead && callButton(lead)) || el("span", { class: "muted" }, lead?.email ? `No phone number. Email: ${lead.email}` : "No phone number we can dial.");
 
 // A hand-off's reason ends with the customer's words in quotes, when it was about something they wrote.
 const PLAIN = {
@@ -263,7 +269,7 @@ function needCard(lead) {
     isNew && [el("p", { class: "muted" }, "Their last message:"), quote(last)],
     lead.status === "opted_out" && el("p", {}, "They asked for no more messages."),
     el("p", { class: "actions" },
-      callButton(lead) || el("span", { class: "muted" }, lead.email ? `No phone number. Email: ${lead.email}` : "No phone number we can dial."),
+      callOr(lead),
       el("button", { class: "btn secondary", type: "button", disabled: isSending, "data-focus": `handled-${lead.id}`, onclick: () => markHandled(lead) }, isSending ? "Saving…" : "Handled")),
     conversation(lead, `need-${lead.id}`));
 }
@@ -283,21 +289,124 @@ function drawNeeds(leads) {
 // Half an emoji, where a long text was cut, can't be put in a link.
 const whole = (text) => text.replace(/[\ud800-\udfff]/gu, "");
 
-function drawVisits(leads, bookings) {
+const isOff = (day, { daysOff }) => daysOff.some((d) => d.from <= day && day <= d.to);
+const whoAndWhat = (lead, visit) => el("p", {}, [nameOf(lead), visit.service].filter(Boolean).join(" · "));
+
+function drawVisits(leads, bookings, calendar) {
   const byId = new Map(leads.map((l) => [l.id, l]));
-  const today = ymd(new Date());
-  const list = bookings.filter((b) => !b.cancelledAt && b.status !== "cancelled" && b.slot.slice(0, 10) >= today);
-  $("visits").replaceChildren(el("h2", {}, "Upcoming visits"), ...each(list, (b) => {
-    const lead = byId.get(b.leadId);
-    const address = b.address || lead?.address;
-    return el("article", { class: "card", "data-spot": `visit-${b.id}` },
-      el("p", { class: "when" }, slotWords(b.slot)),
-      el("p", {}, [nameOf(lead), b.service].filter(Boolean).join(" · ")),
-      el("p", { class: address ? "" : "muted" }, address || "No address yet. Ask for it when you call."),
-      el("p", { class: "actions" },
-        lead && callButton(lead),
-        address && el("a", { class: "btn secondary", target: "_blank", rel: "noopener noreferrer", "data-focus": `map-${b.id}`, href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(whole(address))}` }, "Map")));
-  }), ...(list.length ? [] : [el("p", { class: "card muted" }, "No visits booked yet.")]));
+  // A cancelled visit keeps its place in the list until its customer knows.
+  const list = [...bookings.filter((b) => b.slot.slice(0, 10) >= ymd(new Date())), ...calendar.calledOff.map((b) => ({ ...b, off: true }))]
+    .sort((a, b) => a.slot.localeCompare(b.slot));
+  $("visits").replaceChildren(el("h2", {}, "Upcoming visits"),
+    ...each(list, (b) => (b.off ? cancelledCard : visitCard)(b, byId.get(b.leadId), calendar)),
+    ...(list.length ? [] : [el("p", { class: "card muted" }, "No visits booked yet.")]));
+}
+
+function visitCard(b, lead, calendar) {
+  const address = b.address || lead?.address;
+  const ask = (id) => { asking = id; draw({ now: true }); };
+  const isSending = sending.has(b.id);
+  return el("article", { class: "card", "data-spot": `visit-${b.id}` },
+    el("p", { class: "when" }, slotWords(b.slot)),
+    whoAndWhat(lead, b),
+    el("p", { class: address ? "" : "muted" }, address || "No address yet. Ask for it when you call."),
+    isOff(b.slot.slice(0, 10), calendar) && el("p", { class: "warn" }, "You blocked this day, but this visit is still on. Call them if it can't go ahead."),
+    el("p", { class: "actions" },
+      lead && callButton(lead),
+      address && el("a", { class: "btn secondary", target: "_blank", rel: "noopener noreferrer", "data-focus": `map-${b.id}`, href: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(whole(address))}` }, "Map")),
+    // The question comes up where the button was, so a double tap can't answer it.
+    asking === b.id
+      ? el("div", { class: "ask" },
+        el("p", {}, el("strong", {}, "Cancel this visit?")),
+        el("p", {}, "They won't get a message about it. You need to call them."),
+        el("p", { class: "actions" },
+          el("button", { class: "btn secondary", type: "button", disabled: isSending, "data-focus": `cancel-${b.id}`, onclick: () => ask("") }, "Keep it"),
+          el("button", { class: "btn danger", type: "button", disabled: isSending, "data-focus": `yes-${b.id}`, onclick: () => changeVisit(b, "cancel") }, isSending ? "Saving…" : "Yes, cancel it")))
+      : el("p", { class: "actions" }, el("button", { class: "btn secondary", type: "button", "data-focus": `cancel-${b.id}`, onclick: () => ask(b.id) }, "Cancel visit")));
+}
+
+function cancelledCard(b, lead) {
+  const isSending = sending.has(b.id);
+  const button = (action, words) => el("button", { class: "btn secondary", type: "button", disabled: isSending, "data-focus": `${action}-${b.id}`, onclick: () => changeVisit(b, action) }, words);
+  return el("article", { class: "card", "data-spot": `visit-${b.id}` },
+    el("p", { class: "when" }, `Cancelled: ${slotWords(b.slot)}`),
+    whoAndWhat(lead, b),
+    el("p", { class: "warn" }, el("strong", {}, "Call them, they haven't been told."), " If they write to us first, the assistant tells them."),
+    el("p", { class: "actions" }, callOr(lead)),
+    el("p", { class: "actions" }, button("called", "I told them"), b.canUndo && button("undo", "Undo")));
+}
+
+async function changeVisit(b, action) {
+  const name = shortName(data.leads.find((l) => l.id === b.leadId));
+  const done = { cancel: `Visit cancelled. Call ${name}, they haven't been told.`, undo: `The visit with ${name} is back on.`, called: `${name}: done.` }[action];
+  await change(b.id, "visit", { id: b.id, action }, () => done);
+  if (asking !== b.id) return;
+  asking = "";
+  draw({ now: true });
+}
+
+// ---- days off
+
+const stretchWords = ({ from, to }) => (from === to ? dayWords(from) : `${dayWords(from)} to ${dayWords(to)}`);
+const visitsIn = ({ from, to }, bookings) => bookings.filter((b) => b.slot.slice(0, 10) >= from && b.slot.slice(0, 10) <= to && b.slot.slice(0, 10) >= ymd(new Date()));
+const WEEKDAYS = { mon: "Mondays", tue: "Tuesdays", wed: "Wednesdays", thu: "Thursdays", fri: "Fridays", sat: "Saturdays", sun: "Sundays" };
+const listed = (words, last) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} ${last} ${words.at(-1)}` : words.join(""));
+
+// Only the list is drawn again. What he is picking in the form above it is left alone.
+function drawDaysOff(leads, bookings, { today, lastDay, closedDays, daysOff }) {
+  for (const id of ["off-from", "off-to"]) {
+    if ($(id).min !== today) $(id).min = today;
+    if ($(id).max !== lastDay) $(id).max = lastDay;
+  }
+  $("off-closed").textContent = closedDays.length ? `You never take visits on ${listed(Object.keys(WEEKDAYS).filter((d) => closedDays.includes(d)).map((d) => WEEKDAYS[d]), "or")}, so you don't need to block those.` : "";
+  $("off-block").disabled = sending.has("block");
+  $("off-list").replaceChildren(...each(daysOff, (d) => {
+    const id = `off-${d.from}`;
+    const visits = visitsIn(d, bookings);
+    return el("article", { class: "card", "data-spot": id },
+      el("p", { class: "when" }, stretchWords(d)),
+      visits.length > 0 && el("div", { class: "warn" },
+        el("p", {}, el("strong", {}, visits.length === 1 ? "1 visit is still on. Call them if it can't go ahead:" : `${visits.length} visits are still on. Call them if they can't go ahead:`)),
+        visits.map((b) => {
+          const lead = leads.find((l) => l.id === b.leadId);
+          return [el("p", {}, `${slotWords(b.slot)}, ${nameOf(lead)}`), el("p", { class: "actions" }, callOr(lead))];
+        })),
+      el("p", { class: "actions" }, el("button", { class: "btn secondary", type: "button", disabled: sending.has(id), "data-focus": id, onclick: () => change(id, "days-off", { action: "remove", ...d }, () => `${stretchWords(d)}: open for visits again.`) }, "Remove")));
+  }), ...(daysOff.length ? [] : [el("p", { class: "card muted" }, "No days off coming up.")]));
+}
+
+$("off-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const from = $("off-from").value;
+  const to = $("off-to").value || from;
+  change("block", "days-off", { action: "block", from, to }, () => {
+    // Unless he has picked another day by now.
+    if ($("off-from").value === from && ($("off-to").value || from) === to) $("off-form").reset();
+    const visits = visitsIn({ from, to }, data.bookings).map((b) => shortName(data.leads.find((l) => l.id === b.leadId)));
+    const names = listed([...visits.slice(0, 3), ...(visits.length > 3 ? [`${visits.length - 3} more`] : [])], "and");
+    return `${stretchWords({ from, to })}: blocked.${visits.length ? ` Still on: ${visits.length === 1 ? "the visit" : "the visits"} with ${names}. Please call them.` : ""}`;
+  });
+});
+
+// Sends one change to visits or days off, then shows what is true now: somebody else may have been first.
+// name: what is being changed, so that a second tap does nothing. done: the words for when it worked.
+async function change(name, route, body, done) {
+  if (sending.has(name)) return;
+  sending.add(name);
+  $("toast").hidden = true;
+  const used = key;
+  let words = done;
+  try {
+    draw({ now: true });
+    await call(api(route), { key: used, body });
+  } catch (err) {
+    if (key === used && isRefusal(err)) failed(err, used);
+    words = () => ([400, 404, 409].includes(err.status) ? err.message : `${err.status ? "LeadBot has a problem right now" : "No connection"}. That may not be saved: please check, and try again.`);
+  } finally { sending.delete(name); }
+  if (key === used) await refresh({ now: true });
+  if (key !== used || !data) return;
+  draw({ now: true });
+  toast(words());
 }
 
 function conversation(lead, id, title = "Read the conversation") {
@@ -348,7 +457,7 @@ async function sendHandled(lead, handoffs, undo) {
   $("toast").hidden = true; // that was about the tap before
   newest++; // an answer already on its way is from before this
   const used = key;
-  const name = nameOf(lead).length > 40 ? `${[...nameOf(lead)].slice(0, 39).join("")}…` : nameOf(lead);
+  const name = shortName(lead);
   const seen = lead.transcript.findLast((t) => t.role === "lead")?.at || "";
   let say = () => {};
   try {

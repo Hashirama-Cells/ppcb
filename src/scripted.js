@@ -3,10 +3,10 @@
 // never a visit nobody asked for or a need thrown away. respond() reads top to bottom in the
 // rulebook's order (R1). How a message is read is in reading.js, days and times in timing.js,
 // answers in answers.js. Clear stops never get here: leads.js handles them for every assistant.
-import { formatSlot } from "./scheduling.js";
-import { STILL_WAITING, countsHere, runTool, flagNeedsYou, isActiveBooking, openHandoffs, openSlots, upcomingBookingFor } from "./tools.js";
+import { addDays, formatSlot, formatStretch, localParts } from "./scheduling.js";
+import { STILL_WAITING, comingDaysOff, countsHere, dayOffCheck, runTool, flagNeedsYou, isActiveBooking, openHandoffs, openSlots, upcomingBookingFor } from "./tools.js";
 import { besidesPick, hasMore, isSalesPitch, readQuestions } from "./answers.js";
-import { chooseSlot, copiedFromMenu, isOnlyTime, wantsEarlier, wantsOtherTimes } from "./timing.js";
+import { chooseSlot, copiedFromMenu, goneNote, isOnlyTime, wantsEarlier, wantsOtherTimes } from "./timing.js";
 import {
   normalize, bare, tapback, isYes, isNo, isThanks, isUnclearStop, isContactPreference, isCorrection, isWrongNumber, asksWho, asksIfBot, isClearNo,
   agreesTo, questionsTime, refusedPick, urgency, urgentAdvice, urgentWords, isComplaint, wantsPerson, isSpanish, sentences, readPick, mentionsPick, isQuestion, isFlexible, replacesAddress, sameAddress, saysMore, wantsChange, cancelsVisit, findAddress,
@@ -87,12 +87,15 @@ export class ScriptedAgent {
       return say(`Thanks, I've passed that on to ${business.name.replace(/\.$/, "")}. Your visit on ${formatSlot(visit.slot)} is still for ${visit.address}. If it's urgent, call ${business.phone}.`);
     }
 
+    // Taken, or its day was blocked, since we asked. Said whatever else they wrote.
+    const lost = pending && !isNo(t) && !openSlots(ctx).includes(pending);
+    if (lost) leadIn.push(this.#gone(ctx, pending));
     if (pending) {
       const answer = t.replace(/\b(?:it is )?(?:not|no) (?:an |a )?(?:emergency|rush|hurry)\b/, "");
-      if ((isYes(answer) || agreesTo(answer, waysToSay(pending))) && !found) return this.#book(ctx, pending, say);
+      if ((isYes(answer) || agreesTo(answer, waysToSay(pending))) && !found) return lost ? this.#offer(ctx, null, say) : this.#book(ctx, pending, say);
       if (isNo(t)) return this.#askForDay(ctx, visit, said, t, say, ifUrgent);
-      if (questionsTime(answer, waysToSay(pending)) && !found) return this.#askToConfirm(ctx, pending, say);
-      if (yesWithMore(answer)) {
+      if (questionsTime(answer, waysToSay(pending)) && !found) return lost ? this.#offer(ctx, null, say) : this.#askToConfirm(ctx, pending, say);
+      if (yesWithMore(answer) && !lost) {
         if (bare(answer).split(" ").length > 1) this.#keep(ctx, visit, said);
         return this.#askToConfirm(ctx, pending, say, this.#answer(ctx, t, pass), hasMore(t) && ifUrgent); // "yes, and are you licensed?"
       }
@@ -123,8 +126,8 @@ export class ScriptedAgent {
       // "Don't call me, friday works": the day still counts, and so does a yes or a pick.
       const rest = t.split(/[.!?;,]+|\bbut\b|\band\b(?= (?:please )?(?:do not|just|only|text|no)\b)/).filter((c) => bare(c) && !isContactPreference(c)).map((c) => c.trim()).join(", ");
       const chosen = isForm || found || visit ? null : pending && (isYes(rest) || agreesTo(rest, waysToSay(pending))) ? pending : lead.offeredSlots?.[readPick(rest, lead.offeredSlots.length)?.index];
-      if (chosen && openSlots(ctx).includes(chosen)) return this.#askToConfirm(ctx, chosen, say, [noted], hasMore(rest) && ifUrgent);
-      const timed = !isForm && chooseSlot(rest, { offered: lead.offeredSlots, business, open: openSlots(ctx), now: ctx.now() });
+      if (chosen) return this.#askToConfirm(ctx, chosen, say, [noted], hasMore(rest) && ifUrgent);
+      const timed = !isForm && this.#chooseSlot(ctx, rest);
       if (!isForm && !timed) return say(noted);
       if (timed) { leadIn.push(noted); t = rest; }
     } else if (isUnclearStop(t)) {
@@ -170,6 +173,18 @@ export class ScriptedAgent {
     if (HAS_QUESTION.test(bare(t)) && !isForm) return say("Sure, go ahead. What would you like to know?");
     if (visit) return this.#afterBooking(ctx, { visit, found, said, t, pass, say, unread });
 
+    // This reply opens with the news that their visit was called off (leads.js), and they wrote about that
+    // visit. They get new times.
+    if (ctx.calledOff && (isNo(t) || !isClearNo(t))) {
+      const change = wantsChange(t) || cancelsVisit(t);
+      const choice = change && !/\bcancel/.test(t) && this.#chooseSlot(ctx, t); // "can we move it to thursday"
+      if (choice?.ask) return this.#askToConfirm(ctx, choice.ask, say);
+      if (change || !bare(t) || isThanks(t) || isYes(t) || isNo(t) || asksVisitTime(t)) {
+        if (change && !choice && !isNo(t)) pass("other", "wrote about the visit you cancelled");
+        return this.#offer(ctx, choice?.offer, say, choice ? choice.note : "If you'd still like a visit, pick a new time.");
+      }
+    }
+
     // Words that nothing below reads are kept, and the phone number goes with the reply.
     const more = bare(t).split(" ").length > 6 || hasMore(t);
     // A choice of time. Only a pure pick books; a choice with anything else in it is asked back.
@@ -182,11 +197,8 @@ export class ScriptedAgent {
         const booked = this.#book(ctx, slot, say);
         return pick.rest ? [booked, ...this.#answer(ctx, pick.rest, pass)].join(" ") : booked;
       }
-      if (open.includes(slot)) {
-        this.#keep(ctx, visit, said);
-        return this.#askToConfirm(ctx, slot, say, this.#answer(ctx, besidesPick(t), pass), more && ifUrgent);
-      }
-      return this.#offer(ctx, open.slice(0, 3), say, "Sorry, that time just got taken.");
+      this.#keep(ctx, visit, said);
+      return this.#askToConfirm(ctx, slot, say, this.#answer(ctx, besidesPick(t), pass), more && ifUrgent);
     }
     const refused = !found && !isForm ? refusedPick(t, lead.offeredSlots?.length || 0) : null;
     if (refused) {
@@ -203,7 +215,7 @@ export class ScriptedAgent {
     // Facts and "I'll have someone get back to you" go in front of whatever comes next.
     let answered = null;
     const info = () => (answered ||= this.#answer(ctx, asked, pass));
-    const choice = found ? null : chooseSlot(asked.rest, { offered: lead.offeredSlots, business, open, now: ctx.now() });
+    const choice = found ? null : this.#chooseSlot(ctx, asked.rest);
     if (!isForm && isFlexible(t)) {
       const first = /\b(?:first|next|soon\w*|earliest)\b/.test(t); // of everything open, not of the menu
       const soonest = (!first && (lead.offeredSlots || []).find((s) => open.includes(s))) || open[0];
@@ -218,7 +230,7 @@ export class ScriptedAgent {
     if (choice) {
       this.#keep(ctx, visit, said, !isForm && more);
       if (!choice.offer.length && open.length) return this.#noTimes(ctx, say, info());
-      return this.#offer(ctx, choice.offer, say, ...unread(info(), more), open.length ? choice.note : "");
+      return this.#offer(ctx, choice.offer, say, ...unread(info(), more), choice.note);
     }
     if ((wantsOtherTimes(asked.rest) || wantsEarlier(asked.rest)) && !isForm) {
       this.#keep(ctx, visit, said, more);
@@ -241,6 +253,7 @@ export class ScriptedAgent {
     }
     if (isForm || !bare(t)) return this.#offer(ctx, null, say, bare(t) ? ifUrgent : ""); // the form is already saved with the lead
     if (isNo(t)) return this.#askForDay(ctx, visit, said, t, say, ifUrgent);
+    if ((isYes(t) || isThanks(t)) && lead.offeredSlots?.some((s) => !open.includes(s))) return this.#offer(ctx, null, say);
     if ((isYes(t) || isThanks(t)) && lead.offeredSlots?.length) return say(`Great! Which time works best? ${replyWith(lead.offeredSlots.length)}.`);
     if (visited && !lead.offeredSlots?.length) {
       if (isYes(t)) return say("You're welcome.");
@@ -255,16 +268,29 @@ export class ScriptedAgent {
     return this.#offer(ctx, null, say, intro ? "" : again ? `Thanks, I've passed that on to ${business.name.replace(/\.$/, "")}.` : "Thanks, I've added that to your request.", ifUrgent);
   }
 
+  #chooseSlot(ctx, text) {
+    return chooseSlot(text, { offered: ctx.lead.offeredSlots, business: ctx.business, open: openSlots(ctx), now: ctx.now(), isOff: dayOffCheck(ctx) });
+  }
+
+  // The days off that start within so many days from now.
+  #offWithin(ctx, days) {
+    const last = addDays(localParts(ctx.now(), ctx.business.timezone || "UTC").date, days);
+    return comingDaysOff(ctx).filter((d) => d.from <= last);
+  }
+
   // R10: the sentences on file that answer them, and the owner is told about anything else they asked.
   #answer(ctx, asked, pass) {
     const { business, lead } = ctx;
     const q = typeof asked === "string" ? readQuestions(asked, business, lead) : asked;
     if (typeof asked === "string" && q.timing) q.unsure = true; // "1 please. could you come at 10 instead?"
-    const soon = q.times && business.answers?.howSoon ? [business.answers.howSoon] : [];
-    if (!q.unsure) return [...q.facts, ...soon];
+    // "Within a day or two" isn't true around a day off, and the hours don't show one.
+    const soon = q.times && business.answers?.howSoon && !this.#offWithin(ctx, 2).length ? [business.answers.howSoon] : [];
+    const off = this.#offWithin(ctx, 14).map(formatStretch).join("; ");
+    const facts = q.facts.map((f) => (off && f === q.hours ? `${f.replace(/\.$/, "")}, but we're off ${off}.` : f));
+    if (!q.unsure) return [...facts, ...soon];
     pass("question", "customer asked");
     const person = `someone from ${business.name}`;
-    return [...q.facts, ...soon, q.facts.length
+    return [...facts, ...soon, facts.length
       ? `I'll have ${person} get back to you about the rest. You can also call ${business.phone}.`
       : `Good question. I'll have ${person} get back to you on that. You can also call ${business.phone}.`];
   }
@@ -274,7 +300,7 @@ export class ScriptedAgent {
     const { lead, business } = ctx;
     if (visit || WAITING.test(t) || wantsPerson(t) || isComplaint(t) || isSpanish(t) || cancelsVisit(t)) return false;
     if (!ASKS_VISIT.test(t) && !/We have openings|Reply YES/.test(lastReply)) return false;
-    return Boolean(chooseSlot(readQuestions(t, business, lead).rest, { offered: lead.offeredSlots, business, open: openSlots(ctx), now: ctx.now() }));
+    return Boolean(this.#chooseSlot(ctx, readQuestions(t, business, lead).rest));
   }
 
   // Words nobody could read, from someone whose request was marked as handled. "Yall forgot about me" can be
@@ -317,14 +343,19 @@ export class ScriptedAgent {
       ? "What's the street address for the visit?" : "";
     if (!bare(t) || isThanks(t) || isYes(t)) return say(askAddress ? `Thanks! ${askAddress}` : `Great, see you ${when}!`);
     const asked = readQuestions(t, business, lead);
-    const choice = chooseSlot(asked.rest, { offered: lead.offeredSlots, business, open: openSlots(ctx), now: ctx.now() });
-    const asksVisitTime = /\b(?:what time|when)\b.*\b(?:it|you|visit|appointment|someone)\b|\b(?:it|this|that|visit|appointment|we|you) still (?:on|coming|good|a go)\b/.test(bare(t)) && !/\bcall\b.*\bwhen\b/.test(bare(t));
-    if (!asksVisitTime && (wantsChange(t) || isClearNo(t) || mentionsPick(t) || choice || wantsEarlier(t) || wantsOtherTimes(t))) {
+    // "Are you open friday?", with a visit on a friday that was blocked since: only the owner knows.
+    if (asked.hours && dayOffCheck(ctx)(visit.slot.slice(0, 10))) {
+      asked.facts = asked.facts.filter((f) => f !== asked.hours);
+      asked.unsure = true;
+    }
+    const choice = this.#chooseSlot(ctx, asked.rest);
+    const asksTime = asksVisitTime(t);
+    if (!asksTime && (wantsChange(t) || isClearNo(t) || mentionsPick(t) || choice || wantsEarlier(t) || wantsOtherTimes(t))) {
       pass("reschedule", "wants to change or cancel the visit");
       return say(thanks, `No problem. I've let the team at ${business.name} know, and someone will call you to sort it out. Your visit is still down for ${when} until then. You can also call ${business.phone}.`);
     }
     if (isNo(t)) return say(`Okay. You're booked for ${when}.`, askAddress);
-    const onlyTime = !asked.facts.length && ((asksVisitTime && isQuestion(t)) || (asked.times && !asked.unsure));
+    const onlyTime = !asked.facts.length && ((asksTime && isQuestion(t)) || (asked.times && !asked.unsure));
     if (onlyTime) return say(thanks, `You're booked for ${when}.`);
     if (asked.timing) asked.unsure = true;
     if (asked.facts.length || asked.unsure) {
@@ -362,6 +393,7 @@ export class ScriptedAgent {
 
   // The only place that sets pendingSlot.
   #askToConfirm(ctx, slot, say, info = [], after = "") {
+    if (!openSlots(ctx).includes(slot)) return this.#offer(ctx, null, say, ...info, this.#gone(ctx, slot), after);
     ctx.store.updateLead(ctx.lead.id, { pendingSlot: slot });
     return say(...info, `Book ${formatSlot(slot)}? Reply YES to confirm.`, info.some((s) => s.includes(ctx.business.phone)) ? "" : after);
   }
@@ -396,17 +428,22 @@ export class ScriptedAgent {
     const list = slots?.length ? slots : stillOpen.length ? stillOpen : open.slice(0, 3);
     if (!list.length) {
       flagNeedsYou(ctx, "no_times", "no open slots");
-      return say(...before, `We're fully booked right now; someone from ${business.name} will call you to find a time. You can also call ${business.phone}.`);
+      return say(...before, `${this.#offWithin(ctx, business.bookingDaysAhead || 7).length ? "We have no open times right now" : "We're fully booked right now"}; someone from ${business.name} will call you to find a time. You can also call ${business.phone}.`);
     }
     store.updateLead(lead.id, { offeredSlots: list });
     return say(...before, `We have openings: ${list.map((s, i) => `${i + 1}) ${formatSlot(s)}`).join("  ")}. ${replyWith(list.length)} to book.`);
+  }
+
+  // Why a time they were shown can't be booked any more.
+  #gone(ctx, slot) {
+    return dayOffCheck(ctx)(slot.slice(0, 10)) ? goneNote(slot) : "Sorry, that time just got taken.";
   }
 
   #book(ctx, slot, say) {
     const { lead, store } = ctx;
     const notes = [lead.message, lead.address && `Address: ${lead.address}`].filter(Boolean).join(" | ");
     const out = runTool("book_appointment", { slot, service: lead.service || "Service visit", notes }, ctx);
-    if (typeof out !== "string") return this.#offer(ctx, null, say, "Sorry, that time just got taken.");
+    if (typeof out !== "string") return this.#offer(ctx, null, say, this.#gone(ctx, slot));
     if (!lead.address) return say(`You're booked for ${formatSlot(slot)}! What's the street address for the visit?`);
     const booking = upcomingBookingFor(ctx, { leadId: lead.id });
     store.updateBooking(booking.id, { address: lead.address });
@@ -433,6 +470,8 @@ function readLines(said) {
   return alone && hasMore(more.join(" ")) ? `${first.replace(/[.,!;]+$/, "")}, ${more.join(" ")}` : normalize(said);
 }
 const replyWith = (n) => (n === 1 ? "Reply 1" : n === 2 ? "Reply 1 or 2" : "Reply 1, 2 or 3");
+// "What time are you coming", "are we still on for friday": about the visit they hold.
+const asksVisitTime = (t) => /\b(?:what time|when)\b.*\b(?:it|you|visit|appointment|someone)\b|\b(?:it|this|that|visit|appointment|we|you) still (?:on|coming|good|a go)\b/.test(bare(t)) && !/\bcall\b.*\bwhen\b/.test(bare(t));
 // One part of it says yes to the time asked about, and no part takes that back.
 const agreesInPart = (t, time) => (/^(?:yes|y|yeah|yep|yup|ya|k|ok|okay|sure|alright|perfect|sounds good|that works|book it|please do)\b/.test(t) || t.split(/[.!;,]+/).some((c) => isYes(c) || agreesTo(c, time)))
   && !/\b(?:not|no|wait|instead|other|another|different|if|unless|cancel|never mind|hold on|hold off|later|earlier|sooner|too (?:early|late|soon))\b/.test(bare(t).replace(/\bno one\b/g, "nobody"));

@@ -182,6 +182,16 @@ The lead holds an upcoming visit.
 - "thanks" or "ok" → a short see-you.
 - Anything else is added to the visit notes. No new menu.
 
+### A visit the business called off
+
+- Only the owner cancels a visit, on his page. Nothing is sent to the customer at that moment; the page tells him to call.
+- The next reply to that customer starts, once, with "Your visit on `<when>` was called off by `<business>`. You can call them at `<phone>`." and then goes on as usual. That holds for every kind of reply, also an emergency and an unsubscribe.
+- No reply takes that visit for granted: no "see you Friday", no "you're booked". A message about it ("thanks", "are you still coming", "running late") gets new times, and a change or a cancellation also goes to the owner.
+- The old menu is history: "2" as the first message after it books nothing. After that they can book like anyone.
+- "Cancel" from someone who hasn't heard yet is about the visit, not an unsubscribe.
+- Someone who unsubscribed gets no reply, so what they write goes to the owner: they don't know their visit was cancelled.
+- Told only in the conversation that booked the visit, or by text to the phone it was booked with. On the web, someone who types the same number learns nothing.
+
 ## R12. Days and times
 
 - "Next `<weekday>`" means that weekday in the following calendar week. "This tuesday" or "tuesday" means the coming one.
@@ -190,6 +200,12 @@ The lead holds an upcoming visit.
 - A bare hour: 8 to 11 is AM, 12 to 7 is PM. "7 in the morning" is AM.
 - A time too soon to reach is "too soon", not "just got taken". A full calendar gives one clear message.
 - A greeting is a greeting: "Morning!" is not a request for morning times. "Have a great evening" is a thank-you.
+
+- **Days off.** A day the owner blocked on his page is never offered, confirmed or booked, and no answer says they work then.
+  - A question about it, or a time on it: "We're off Fri, Nov 13." and the next openings. This holds for days too far ahead to book as well.
+  - The hours are never given without the days off of the next two weeks. "We can usually come within a day or two" is left out when one of the next two days is off.
+  - A time that was on the menu, or waiting for YES, when its day got blocked: "Sorry, that time is gone. We're off Tue, Nov 10." and other times. Nothing is booked, whatever else the message says.
+  - A visit that was already on that day stays booked. If its customer asks about the hours, the question goes to the owner.
 
 ## R13. Spanish
 

@@ -16,6 +16,19 @@
     <p id="alerts" class="banner"></p>
     <section id="needs"></section>
     <section id="visits"></section>
+    <section>
+      <h2>Days off</h2>
+      <form id="off-form" class="card" data-spot="off-form">
+        <p>Nobody can book a visit on a day you block.</p>
+        <label for="off-from">Day off</label>
+        <input id="off-from" type="date" required>
+        <label for="off-to">Last day, if it's more than one (optional)</label>
+        <input id="off-to" type="date">
+        <p id="off-closed" class="muted"></p>
+        <p class="actions"><button id="off-block" class="btn" type="submit">Block</button></p>
+      </form>
+      <div id="off-list"></div>
+    </section>
     <section id="requests"></section>
     <p class="actions"><button id="forget" class="btn secondary" type="button">Forget this phone</button></p>
   </div>
