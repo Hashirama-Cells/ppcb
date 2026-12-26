@@ -44,13 +44,17 @@ The Client agrees to:
 - **Monthly fee:** $[297] per month, starting on the day LeadBot goes live. It's charged automatically by card through Stripe.
 - Text message usage is included up to normal use for a business of the Client's size. If usage becomes unusually high, the Provider will discuss it with the Client before charging anything extra.
 
-## 4. Guarantee
+## 4. Guarantee and refunds
 
-If LeadBot does not book at least one appointment in the first 30 days after going live, the Provider will refund the first monthly fee on request. The setup fee is [refundable / not refundable].
+If LeadBot does not book at least one appointment in the first 30 days after going live, the Provider will refund the first monthly fee if the Client asks within 14 days after those 30 days. If the Client cancels at the same time, the Provider also refunds a second monthly fee that was already charged, and the service ends then. An appointment counts when a customer picks a time through LeadBot, also if it is changed or cancelled later. The guarantee applies if, during those 30 days, the Client's customers could find the link to the page and there were open times to offer. It does not cover the setup fee.
+
+The setup fee is refunded in full if the Client cancels before the Provider has started the setup. The Provider tells the Client by email or text when the setup starts. After that it is not refundable, except that the Client gets all of it back
+- if LeadBot is not ready for the Client's customers within 30 days after the Client gave all the answers needed for the setup, unless the Provider is waiting for the Client, and the Client cancels for that reason
+- if the Provider ends this agreement before LeadBot is ready
 
 ## 5. Length and cancelling
 
-This agreement runs month to month. Either side can cancel at any time by email or text. Service continues until the end of the month already paid for, and there are no cancellation fees.
+This agreement runs month to month. The monthly fee renews by itself every month until one side cancels. Either side can cancel at any time by email, text or phone. The Provider confirms a cancellation by phone by email or text. Service continues until the end of the month already paid for, and there are no cancellation fees.
 
 ## 6. No promise of results
 
@@ -60,7 +64,8 @@ The Provider will do its best to keep LeadBot running and working well, but can'
 
 Information about the Client's customers belongs to the Client. The Provider will:
 - use it only to run LeadBot for the Client
-- not sell or share it
+- not sell it, and pass it on only to the companies LeadBot needs to run (such as hosting, the alert app and, with texting, the text message service; the privacy page lists them), to tools the Client asked for, or if the law requires it
+- tell the Client as soon as the Provider finds out that somebody got at this information who should not have, and help with telling the customers where the law asks for it
 - send the Client a copy when asked: a data file with the requests, conversations and visits
 - delete what is saved about one customer when the Client asks
 - delete all of it, backups included, within 30 days after this agreement ends, and send the Client a copy first if asked. Phone numbers that asked for no more texts are kept, only so that they are not texted again. Copies that the hosting company makes by itself disappear about a week later

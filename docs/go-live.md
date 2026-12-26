@@ -14,6 +14,8 @@ You need: the dashboard (`https://YOUR-APP.onrender.com/dashboard.html`, passwor
 - **If not:** don't start yet. Ask if the link opened and if his card was refused. Never take card details yourself.
 
 ### 2. Ask the questions
+- First send him this by email or text, and keep it: "Thank you, your payment arrived. I am starting the setup of LeadBot for [business] today, [date]. From now on the setup fee is not refundable, except as our agreement says." Until he has this message, he can cancel and gets the whole setup fee back.
+- You promised that LeadBot is ready within 30 days after you have all his answers. Write that date down.
 - Call him with the [questions](onboarding-questions.md), and send the filled-in block to your coding assistant.
 - **It worked when** the assistant shows you the sentences and you read them back to him.
 - **If not:** leave out what he isn't sure about. LeadBot passes those questions on to him.
@@ -124,7 +126,7 @@ Only if he wants it and you have the time. The phone companies must approve his 
 His data stays. During the break **no alert comes for new requests**, and whatever new people send counts as a trial: it leaves the lists when he is live again. Customers from before the break can't book on a page they still have open. They are told to call him, and what they ask for is on his list when he goes on.
 
 **To start again:**
-1. Look at "Leads" and "Bookings" on the dashboard while he is still a demo. If a real customer wrote or booked during the break, give him the name, the number and the time now, then delete that request: it leaves the lists in the next step, with its visit.
+1. Look at "Leads" and "Bookings" on the dashboard while he is still a demo. If a real customer wrote or booked during the break, give him the name, the number and the time now, then delete that request. Delete every other request that came in during the break too (**Delete this customer**): once he is live again they are still saved but in no list, so nobody could delete them one by one. Don't use "Delete all data of this business" here, because his customers from before the break are in it.
 2. Tell the assistant to set `"demo": false` and push it.
 3. Do step 7 again, with a new test on his phone. The checklist stays red until he presses **It arrived and made a sound**. Then do steps 8 to 10.
 4. Turn the payments on again in Stripe, or send him the monthly link if you cancelled it. The link goes back on his website.

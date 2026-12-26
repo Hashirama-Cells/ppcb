@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { DAY_KEYS } from "./scheduling.js";
+import { normalizePhone } from "./sms.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROOT = path.resolve(here, "..");
@@ -121,6 +122,18 @@ function phonesFromSettings(business, env) {
     ? `The owner's private number is in this file. Take it out and set ${phoneSetting("OWNER_PHONE", business.id)} on the server instead, or anyone who can see the project can read it.` : null;
   Object.assign(business, ownerPhone && { ownerPhone }, smsNumber && { smsNumber });
   return problem;
+}
+
+// How visitors of our own website reach whoever runs LeadBot. Set on the server, so that it isn't in a public project.
+// wrong: the settings that hold something, but nothing we could show.
+export function contactOf(env = process.env) {
+  const said = (key) => String(env[key] || "").trim();
+  const name = said("CONTACT_NAME").slice(0, 100);
+  const email = /^[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)+$/.test(said("CONTACT_EMAIL")) ? said("CONTACT_EMAIL") : "";
+  const typed = said("CONTACT_PHONE").slice(0, 40);
+  const phone = normalizePhone(typed) ? typed : "";
+  const wrong = [!email && said("CONTACT_EMAIL") && "CONTACT_EMAIL", !phone && typed && "CONTACT_PHONE"].filter(Boolean);
+  return { name, email, phone, wrong };
 }
 
 const FILE_NAME = /^[a-z0-9-]+\.json$/;

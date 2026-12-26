@@ -11,6 +11,7 @@ The simplest setup: **Stripe Payment Links.** You make two links once, then text
    - an SSN or EIN (see the tip below)
    - the bank account where you want your money, by routing and account number
 4. For "business website", use your Render address (`https://YOUR-APP.onrender.com`).
+   Stripe looks there for what you sell, how to reach you, and your privacy, refund and cancellation pages. The pages are there. Add your contact details first: Render → your service → **Environment** → `CONTACT_NAME`, `CONTACT_EMAIL` and `CONTACT_PHONE`. Everybody can read them, so use an email address and a number you are happy to show.
 5. Turn on **two-step login** (Settings → Personal details → Two-step authentication).
 
 **Tip: get a free EIN first.** It takes about 10 minutes at irs.gov; search "apply for EIN online", and only use the irs.gov site because others charge fees. An EIN is a tax number for your business. You can give it to clients and to Stripe instead of your Social Security number. Some clients will ask you to fill in a W-9 form, and the EIN goes there.
@@ -37,15 +38,15 @@ Change the prices to whatever you decide. For your first client or two, a lower 
 
 1. **Send the agreement** (`docs/service-agreement.md`). Copy the text into a private document, such as a Google Doc, and fill in the blanks there, never on GitHub. Have them sign and date it. A printed copy is fine, as is a free e-signature tool, or a reply email saying "I agree".
 2. **Send the setup link** and ask them to pay it before you start. That's normal and protects you.
-3. **Set them up**, step by step with [`go-live.md`](go-live.md). Your coding assistant makes the changes to files.
+3. **Write that you are starting today** (the message is in [`go-live.md`](go-live.md), step 2). Until then the setup fee is refundable. Then **set them up**, step by step with [`go-live.md`](go-live.md). Your coding assistant makes the changes to files.
 4. **When it's live, send the monthly link.** Live means what the agreement says: the day LeadBot first answers one of their real customers. That is the first request in "Leads" on the dashboard after you deleted the test, and it can be later than the day the link goes on their website. The 30 days of the guarantee count from the same day. Stripe charges them every month after that until they cancel.
 
 ## 4. Running it
 
 - **See payments:** Stripe dashboard → Payments. Money normally reaches your bank in about 2 business days.
 - **Fees:** Stripe keeps about 3% of each card payment, roughly $9 of a $297 payment. Check stripe.com/pricing for the current rate.
-- **Cancellations:** customers can cancel a subscription from the receipt email, or you can cancel it in Stripe → Customers. When a client leaves or takes a break, do that first ([`go-live.md`](go-live.md#switching-a-client-off)): the card is charged until the subscription is cancelled or paused, whatever happens to the page.
-- **Refunds:** if you promised the 30-day guarantee and it didn't book a job, refund the first month in Stripe → Payments → the payment → Refund. Keeping that promise is what makes the guarantee work as a selling point.
+- **Cancellations:** clients write or call you, and you cancel in Stripe → Customers, at the end of the paid month. If they call, confirm it by email or text. They can do it themselves only if you switch on Stripe's customer portal and allow cancelling there. *(names may differ)* When a client leaves or takes a break, do that first ([`go-live.md`](go-live.md#switching-a-client-off)): the card is charged until the subscription is cancelled or paused, whatever happens to the page.
+- **Refunds:** the rules are on your refund page and in section 4 of the agreement. If a client cancels before you wrote that the setup has started, refund the setup fee in full. If the 30-day guarantee applies, refund the first month (and a second one that was already charged, if they cancel) in Stripe → Payments → the payment → Refund. Keeping that promise is what makes the guarantee work as a selling point.
 - **Failed payments:** Stripe retries automatically and emails the customer. If a client stops paying, switch them off after a reminder ([`go-live.md`](go-live.md#switching-a-client-off)).
 
 ## 5. What you keep (rough estimate per client)

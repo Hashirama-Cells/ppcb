@@ -6,7 +6,7 @@ import Anthropic from "@anthropic-ai/sdk";
 import { alertServer } from "./alerts.js";
 import { MODEL, detectMode } from "./agent.js";
 import { LONG_PASSWORD, isProduction, ownerLink } from "./auth.js";
-import { phoneSetting, publicUrl } from "./config.js";
+import { contactOf, phoneSetting, publicUrl } from "./config.js";
 import { DAY_MS } from "./limits.js";
 import { describeError } from "./log.js";
 import { normalizePhone, twilioConfigured } from "./sms.js";
@@ -77,6 +77,19 @@ function checkStorage(env, dataFile, lastFailed) {
     return warn(label, "Saving works, but not on Render's disk, so leads are lost when the app restarts. Set DATA_FILE=/data/db.json and add a disk.");
   }
   return ok(label, "Leads and bookings are being saved.");
+}
+
+// Stripe looks for them on the website before it pays out, and the privacy page needs somebody to write to.
+function checkContact(env) {
+  const label = "Contact details on your website";
+  const { name, email, phone, wrong } = contactOf(env);
+  const where = "in Render → Environment";
+  const what = { CONTACT_EMAIL: "an email address", CONTACT_PHONE: "a full phone number" };
+  if (wrong.length) return bad(label, `${wrong.map((key) => `${key} is not ${what[key]}`).join(", and ")}, so visitors don't see it. Correct it ${where}.`);
+  if (email && phone && !name) return warn(label, `Your pages don't say who runs LeadBot. Add CONTACT_NAME ${where}.`);
+  if (email && phone) return ok(label, "Your email address and phone number are on the home, privacy and refund pages.");
+  if (email || phone) return warn(label, `Only your ${email ? "email address" : "phone number"} is shown. Stripe asks for more than one way to reach you: add ${email ? "CONTACT_PHONE" : "CONTACT_EMAIL"} ${where}.`);
+  return warn(label, `None yet. Before you take money, add CONTACT_NAME, CONTACT_EMAIL and CONTACT_PHONE ${where}. Everybody can read them on your website.`);
 }
 
 // The whole file is kept in the memory, and a small server has little of it.
@@ -173,6 +186,7 @@ export function createSetupChecker({ env = process.env, services, skipped = [], 
         checkStorage(env, dataFile, [...services.values()].some((s) => s.store?.saveFailed())),
         ai,
         sms,
+        checkContact(env),
         url ? ok("Public address", url) : off("Public address", "Not online yet (or set PUBLIC_URL)."),
         ...(alertServer(env) ? [] : [bad("Phone alerts", "NTFY_URL must be an address that starts with https://. Until then no alert is sent.")]),
       ],

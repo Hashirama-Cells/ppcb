@@ -6,7 +6,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import { alertRoom, alertServer } from "./alerts.js";
 import { backupOf, deleteBusiness, deleteCustomer, endedBusinesses } from "./backup.js";
-import { ConfigError, ROOT, loadBusinesses, defaultBusinessId, legacyOwnerId, publicUrl } from "./config.js";
+import { ConfigError, ROOT, contactOf, loadBusinesses, defaultBusinessId, legacyOwnerId, publicUrl } from "./config.js";
 import { DataFileError, Store } from "./store.js";
 import { createAgent, detectMode } from "./agent.js";
 import { LeadService, NotFoundError } from "./leads.js";
@@ -146,6 +146,18 @@ function customerPage({ name, phone }) {
   const values = { name, phone, tel: normalizePhone(phone) || phone.replace(/\D/g, "") };
   return requestPage.replace(/\{\{(\w+)\}\}/g, (_, key) => escapeHtml(values[key]));
 }
+// The pages of our own website, with how to reach us put in.
+const SITE_PAGES = ["/index.html", "/privacy.html", "/refunds.html"];
+function sitePages(env) {
+  const { name, email, phone } = contactOf(env);
+  const link = (href, text) => `<li><a href="${escapeHtml(href)}">${escapeHtml(text)}</a></li>`;
+  const ways = [email && link(`mailto:${email}`, email), phone && link(`tel:${normalizePhone(phone)}`, phone)].filter(Boolean);
+  const values = {
+    who: name ? ` LeadBot is run by ${escapeHtml(name.replace(/\.$/, ""))}.` : "",
+    contact: ways.length ? `<ul class="notes">${name ? `<li>${escapeHtml(name)}</li>` : ""}${ways.join("")}</ul>` : '<p class="banner">Our contact details will be here soon.</p>',
+  };
+  return new Map(SITE_PAGES.map((page) => [page, pages.get(page).toString().replace(/\{\{(\w+)\}\}/g, (_, key) => values[key])]));
+}
 const pageOf = ({ business: { id, demo } }) => (demo === true ? `/demo.html?b=${id}` : `/r/${id}`);
 
 function sendPage(res, status, page, type = TYPES[".html"]) {
@@ -236,6 +248,7 @@ export function createServer({ services, defaultId, env = process.env, limits = 
       return deleteBusiness(store, { id, service: services.get(id), skipped }, rest);
     },
   };
+  const site = sitePages(env);
   const isOnline = Boolean(env.RENDER) || /^https:/i.test(publicUrl(env));
 
   // Nothing a visitor sends may escape this try: an error outside it would stop the whole server.
@@ -307,11 +320,11 @@ export function createServer({ services, defaultId, env = process.env, limits = 
         return send(res, 404, { error: "not found" });
       }
 
-      if (req.method === "GET" && !p.startsWith("/api/")) {
+      if (["GET", "HEAD"].includes(req.method) && !p.startsWith("/api/")) {
         const name = p === "/" ? "/index.html" : p;
         const shown = name === "/demo.html" && services.get(url.searchParams.get("b") || defaultId);
         if (shown && shown.business.demo !== true) return sendTo(res, pageOf(shown));
-        const page = pages.get(name);
+        const page = site.get(name) ?? pages.get(name);
         if (page) return sendPage(res, 200, page, TYPES[path.extname(name)] || "application/octet-stream");
       }
       send(res, 404, { error: "not found" });

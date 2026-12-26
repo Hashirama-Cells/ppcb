@@ -79,7 +79,7 @@ If they ask, be straight about it: it's an automated assistant and says so. It k
 
 - **Setup:** $750, one time. For the first 1–2 clients, consider $0–$300 setup in exchange for a testimonial.
 - **Monthly:** $297. This is where the steady income is: 10 clients is about $3,000 a month.
-- **Guarantee:** "If it doesn't book at least one appointment in the first 30 days after going live, I refund the first month." (The agreement says the same.)
+- **Guarantee:** "If it doesn't book at least one appointment in the first 30 days after going live, I refund the first month." Say too that the setup fee isn't covered. (The exact rules are in the agreement and on your refund page.)
 - How to take payment, what to sign and what to set aside for taxes: [`getting-paid.md`](getting-paid.md) and [`service-agreement.md`](service-agreement.md).
 
 These prices are common in the automation-agency guides, not proven numbers. Adjust them after your first few calls.
