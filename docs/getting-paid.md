@@ -35,16 +35,16 @@ Change the prices to whatever you decide. For your first client or two, a lower 
 
 ## 3. When someone says yes
 
-1. **Send the agreement** (`docs/service-agreement.md`). Fill in the blanks, and have them sign and date it. A printed copy is fine, as is a free e-signature tool, or a reply email saying "I agree".
+1. **Send the agreement** (`docs/service-agreement.md`). Copy the text into a private document, such as a Google Doc, and fill in the blanks there, never on GitHub. Have them sign and date it. A printed copy is fine, as is a free e-signature tool, or a reply email saying "I agree".
 2. **Send the setup link** and ask them to pay it before you start. That's normal and protects you.
 3. **Set them up**, step by step with [`go-live.md`](go-live.md). Your coding assistant makes the changes to files.
-4. **When it's live, send the monthly link.** Live means that the link to their customer page is on their website or Google profile. Stripe charges them every month after that until they cancel.
+4. **When it's live, send the monthly link.** Live means what the agreement says: the day LeadBot first answers one of their real customers. That is the first request in "Leads" on the dashboard after you deleted the test, and it can be later than the day the link goes on their website. The 30 days of the guarantee count from the same day. Stripe charges them every month after that until they cancel.
 
 ## 4. Running it
 
 - **See payments:** Stripe dashboard → Payments. Money normally reaches your bank in about 2 business days.
 - **Fees:** Stripe keeps about 3% of each card payment, roughly $9 of a $297 payment. Check stripe.com/pricing for the current rate.
-- **Cancellations:** customers can cancel a subscription from the receipt email, or you can cancel it in Stripe → Customers.
+- **Cancellations:** customers can cancel a subscription from the receipt email, or you can cancel it in Stripe → Customers. When a client leaves or takes a break, do that first ([`go-live.md`](go-live.md#switching-a-client-off)): the card is charged until the subscription is cancelled or paused, whatever happens to the page.
 - **Refunds:** if you promised the 30-day guarantee and it didn't book a job, refund the first month in Stripe → Payments → the payment → Refund. Keeping that promise is what makes the guarantee work as a selling point.
 - **Failed payments:** Stripe retries automatically and emails the customer. If a client stops paying, switch them off after a reminder ([`go-live.md`](go-live.md#switching-a-client-off)).
 

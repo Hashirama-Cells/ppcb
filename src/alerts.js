@@ -151,6 +151,8 @@ export class PhoneAlerts {
     this.failures = 0; // in a row
     this.restsUntil = 0; // what failed isn't tried again by itself before this
     this.tests = rateLimiter({ limit: TESTS, windowMs: TEN_MINUTES });
+    // A live business that is paused: he may have a new phone, or no app any more, when it goes on.
+    if (business.demo === true && this.#saved.confirmed?.demo === false) this.#trySave({ confirmed: undefined });
   }
 
   // A phone listens to one server, so with another NTFY_URL only the channel's name is left.

@@ -30,6 +30,14 @@ const OLD_REASONS = [
   [/^(?:none of the open times work|no open slots)/, "no_times"], [/^long conversation/, "long"], [/^model declined/, "ai_declined"],
 ];
 
+// The same records under other ids. A request's id opens its customer's chat, so no copy may hold one that is in use.
+export function withNewIds({ leads, bookings }) {
+  const ids = new Map();
+  const fresh = (id) => ids.get(id) ?? ids.set(id, crypto.randomUUID()).get(id);
+  const renamed = (r) => ({ ...r, id: fresh(r.id), ...(r.leadId && { leadId: fresh(r.leadId) }), ...(r.continues && { continues: fresh(r.continues) }) });
+  return { leads: leads.map(renamed), bookings: bookings.map(renamed) };
+}
+
 const TRIAL_BYTES = 500_000; // of trial requests kept for one demo
 const LONG_TRIAL = 10_000; // bytes; longer than somebody trying it out gets
 
@@ -49,6 +57,10 @@ export class Store {
     this.saves = 0; // how many worked
     this.restUntil = 0; // after a long write others get their turn first
     if (file && fs.existsSync(file)) this.data = readData(file);
+    if (this.data.backup?.note) { // started from a downloaded copy, which others may have too
+      Object.assign(this.data, withNewIds(this.data));
+      delete this.data.backup.note;
+    }
   }
 
   // At once, except inside saveTogether.
@@ -99,12 +111,13 @@ export class Store {
     }
   }
 
-  // When the last whole backup was made. A restored one says it about itself.
+  // When the last whole backup was made that arrived. A restored one says it about itself.
   lastBackup() {
     const { madeAt, of } = this.data.backup || {};
     return of === EVERYTHING && Date.parse(madeAt) ? madeAt : null;
   }
   backedUp(at) {
+    if (Date.parse(this.lastBackup()) >= at.getTime()) return; // a newer one arrived meanwhile
     this.data.backup = { madeAt: at.toISOString(), of: EVERYTHING };
     try { this.save(); } catch { /* with a full disk the copy matters most; the checklist shows it */ }
   }

@@ -111,3 +111,11 @@ export function backupFields(body) {
   requireObject(body);
   return { business: text(body, "business") || null };
 }
+
+// The time that is in a backup of everything, once the whole file has arrived.
+export function arrivedFields(body) {
+  requireObject(body);
+  const madeAt = new Date(text(body, "madeAt") ?? NaN);
+  if (!(madeAt.getTime() <= Date.now())) throw new ValidationError('"madeAt" must be the time from the backup.');
+  return { madeAt };
+}

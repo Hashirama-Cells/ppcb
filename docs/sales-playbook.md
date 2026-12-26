@@ -43,7 +43,7 @@ npm run new-client -- --name "Peak Roofing" --niche roofing --phone "(555) 010-3
 
 Check the file against their website (README section 2) and push it. Your demo link is `https://YOUR-APP.onrender.com/demo.html?b=peak-roofing`. Owners respond far better to "here's your business, try it" than to a generic demo.
 
-If they don't sign up, delete their file after a few weeks.
+If they don't sign up, have their file taken out after a few weeks. Then press **Delete all its data** on the dashboard, under "Delete data": whatever people typed into the demo is still saved until you do.
 
 ## 4. What to say
 
@@ -53,14 +53,14 @@ If they don't sign up, delete their file after a few weeks.
 >
 > Hi [Name], I filled out the request form on [business] Tuesday at 2pm, as a test, and heard back around 8pm. Most people who fill out a form call the next company on Google if they don't hear back within a few minutes.
 >
-> I set up an automated assistant that answers every new request within seconds, handles the common questions and books the appointment, also at night. I made a version for [business] you can try as a customer, it takes a minute: [their personal demo link]
+> I set up an automated assistant on a web page of its own. It answers every request on that page within seconds, handles the common questions and books the appointment, also at night. I made a version for [business] you can try as a customer, it takes a minute: [their personal demo link]
 >
 > Worth a 10-minute call this week?
 > [Your name], [phone]
 
 **Short version for Facebook/Instagram DMs or text:**
 
-> Hey [Name], quick one. I tested your website form and it took [X hours] to hear back. I build an automated assistant that answers every lead in seconds and books the visit. I made one set up for [business], want the link?
+> Hey [Name], quick one. I tested your website form and it took [X hours] to hear back. I build a request page with an automated assistant that answers every request on it in seconds and books the visit. I made one set up for [business], want the link?
 
 **Follow up** 3 days later and again a week later. Most replies come from follow-ups.
 
@@ -70,7 +70,7 @@ If they don't sign up, delete their file after a few weeks.
 2. Ask: "Roughly what's one job worth to you?"
 3. Have them open their personal demo **on their own phone** and play the customer.
 4. Do the maths together: "If this saves you one extra job a month, that's $[job value] for $297."
-5. Say plainly what they get: a page like this one for their customers, with a link for their website or Google profile, alerts on their phone through a free app, and a page of their own with requests, visits and days off. Their customers get no text messages at first. Texting can come later, once the phone carriers approve a number, which can take a few weeks.
+5. Say plainly what they get: a page like this one for their customers, with a link for their website or Google profile, alerts on their phone through a free app, and a page of their own with requests, visits and days off. Their current form, phone calls and Google messages stay as they are: LeadBot doesn't answer those. A button on their website leads to the new page instead. Their customers get no text messages at first. Texting can come later, once the phone carriers approve a number, which can take a few weeks.
 6. Offer the guarantee and ask: "Want me to start the setup this week?"
 
 If they ask, be straight about it: it's an automated assistant and says so. It keeps its own list of visits, doesn't connect to their calendar and knows no holidays: they block days off themselves. Alerts can be late or fail. It only states facts they've approved.

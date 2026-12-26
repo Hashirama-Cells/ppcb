@@ -191,6 +191,18 @@ test("a demo has no alerts unless it was given a channel, and going live asks ag
   assert.equal(on.phone.got.length, 0);
 });
 
+test("a live business that was paused needs a new test on the owner's phone when it goes on", async (t) => {
+  const store = new Store(null);
+  const a = await setup(t, { store });
+  assert.equal(a.svc.phoneAlerts.state().state, "on");
+  assert.equal((await setup(t, { on: false, store, fake: a.phone })).svc.phoneAlerts.state().state, "on", "a restart alone changes nothing");
+  await setup(t, { business: demo, on: false, store, fake: a.phone });
+  const again = (await setup(t, { on: false, store, fake: a.phone })).svc.phoneAlerts;
+  assert.deepEqual([again.state().state, Boolean(again.state().topic)], ["unconfirmed", true]);
+  await again.setUp("test");
+  assert.equal((await again.setUp("confirm")).state, "on");
+});
+
 test("http: who may see and change the channel", async (t) => {
   quiet(t);
   const { services, svc, phone } = await setup(t, { on: false });

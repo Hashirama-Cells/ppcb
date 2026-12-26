@@ -139,7 +139,9 @@ function failed(err, used) {
     key = known;
     return void refresh();
   }
-  const why = err.status ? "LeadBot has a problem right now." : "No connection.";
+  // Its file was taken out for good, or has a mistake in it.
+  const isGone = err.status === 404 && err.message === "unknown business";
+  const why = isGone ? "This page is switched off at the moment. If you didn't expect that, ask whoever sent you the link." : err.status ? "LeadBot has a problem right now." : "No connection.";
   if (!data) {
     $("gate").textContent = `${why} Trying again by itself.`;
     return;

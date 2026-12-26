@@ -3,8 +3,8 @@ import crypto from "node:crypto";
 import { ConflictError, NotFoundError, ValidationError } from "./leads.js";
 import { formatSlot, localParts } from "./scheduling.js";
 import { normalizePhone } from "./sms.js";
-import { EVERYTHING } from "./store.js";
-import { isActiveBooking, isOnlyBlock, leadName, messageCount } from "./tools.js";
+import { EVERYTHING, withNewIds } from "./store.js";
+import { countsHere, isActiveBooking, isOnlyBlock, leadName, messageCount } from "./tools.js";
 
 // What would open something: the owner's link and the alert channel. Both are made again after a restore.
 const LEFT_OUT = ["ownerKey", "phoneAlerts"];
@@ -13,28 +13,28 @@ const LONGEST_NAME = 60; // to type
 
 // ---- the copy
 
-// Everything, in a file LeadBot can start from, or what belongs to one business.
-export function backupOf(store, businessId = null, now = new Date()) {
+// Everything, in a file LeadBot can start from, or what belongs to one business. business: that one, if it is running.
+export function backupOf(store, businessId = null, business = null, now = new Date()) {
   const { leads, bookings, settings, ...rest } = store.data;
   const isIn = (id) => !businessId || id === businessId;
   const mine = (r) => isIn(store.ownerOf(r));
-  // The part of one business goes to the client. A request's own id opens the customer's chat, so there it gets the name
-  // the owner's page uses. In the whole copy it stays, so that customers' open pages work after a restore.
-  const named = businessId
-    ? (r) => ({ ...r, businessId, ...(r.id && { id: leadName(r.id) }), ...(r.leadId && { leadId: leadName(r.leadId) }), ...(r.continues && { continues: leadName(r.continues) }) })
-    : (r) => r;
+  // The part of one business goes to the client: his customers, without those who only tried it out before he had it.
+  const his = { demo: business ? business.demo === true : !leads.some((l) => mine(l) && !l.demo) };
+  const isWanted = (r) => mine(r) && (!businessId || countsHere(his, r));
+  const named = (r) => (businessId ? { ...r, businessId } : r);
   return {
     ...(!businessId && rest),
     backup: { madeAt: now.toISOString(), of: businessId || EVERYTHING, note: NOTE },
-    leads: leads.filter(mine).map(named),
-    bookings: bookings.filter(mine).map(named),
+    ...withNewIds({ leads: leads.filter(isWanted).map(named), bookings: bookings.filter(isWanted).map(named) }),
     settings: Object.fromEntries(Object.entries(settings).filter(([id]) => isIn(id))
       .map(([id, kept]) => [id, Object.fromEntries(Object.entries(kept || {}).filter(([key]) => !LEFT_OUT.includes(key)))])),
   };
 }
 
-// Businesses that are gone from config/ and still have something saved here. running: ids that are not gone.
-export function endedBusinesses(store, running) {
+// Businesses that are gone from config/ and still have something saved here. running: ids of those that are not.
+// skipped: files that couldn't be used. Any of them may be the file of a business that looks gone, so then none is.
+export function endedBusinesses(store, running, skipped = []) {
+  if (skipped.length) return [];
   const { leads, bookings, settings } = store.data;
   const left = leads.filter((l) => !isOnlyBlock(l));
   const ids = new Set([...[...left, ...bookings].map((r) => store.ownerOf(r)), ...Object.keys(settings)]);
@@ -74,7 +74,8 @@ function whatGoes({ leads, bookings, settings = {} }, { type, blocks, now, timez
     type,
     requests: requests.map(({ name, service, createdAt }) => ({ name, service, createdAt })),
     visits: bookings.length,
-    coming: bookings.filter((b) => isActiveBooking(b) && b.slot.slice(0, 10) >= today).map((b) => formatSlot(b.slot)).slice(0, 10),
+    coming: bookings.filter((b) => isActiveBooking(b) && b.slot.slice(0, 10) >= today).sort((a, b) => a.slot.localeCompare(b.slot))
+      .map((b) => ({ when: formatSlot(b.slot), name: leads.find((l) => l.id === b.leadId)?.name || "" })),
     blocked: blocks.length,
     hasLink: Boolean(settings.ownerKey), hasAlerts: Boolean(settings.phoneAlerts),
     check: crypto.createHash("sha256").update(JSON.stringify(state)).digest("hex").slice(0, 16),
@@ -109,9 +110,9 @@ export function deleteCustomer(store, service, { leadId, action, name, check }, 
   return { deleted: true };
 }
 
-// All of a business that is a demo or gone from config/. broken: its file is still there, but has a mistake in it.
-export function deleteBusiness(store, { id, service, broken }, { action, name, check }, now = new Date()) {
-  if (broken) throw new ConflictError("The file of this business is still there, but has a mistake in it. Nothing can be deleted until it is a demo or its file is gone.");
+// All of a business that is a demo or gone from config/. skipped: files that couldn't be used (see endedBusinesses).
+export function deleteBusiness(store, { id, service, skipped = [] }, { action, name, check }, now = new Date()) {
+  if (!service && skipped.length) throw new ConflictError(`Fix the file ${skipped[0]} first. It may be the file of this business, so nothing can be deleted now.`);
   if (service && service.business.demo !== true) throw new ConflictError("This business is live. Make it a demo or take its file out first.");
   const mine = (r) => store.ownerOf(r) === id;
   const settings = Object.hasOwn(store.data.settings, id) ? store.data.settings[id] : undefined;

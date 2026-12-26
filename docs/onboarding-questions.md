@@ -9,7 +9,7 @@ Read these out on the phone and write down his answers in his own words. It take
 1. What name do your customers know you by?
 2. Which phone number may customers call? *(It is shown on his page.)*
 3. Which mobile phone should ring when a customer writes? Android or iPhone? *(Private. Don't put this number in the block below.)*
-4. Who looks at the alerts and calls people back? What about evenings and weekends?
+4. Who looks at the alerts and calls people back? What about evenings and weekends? *(For your own notes. LeadBot can't use it.)*
 5. Which towns do you work in? Which ones not?
 
 ## His work
@@ -60,13 +60,16 @@ Name customers know:
 Kind of business: roofing
 Phone for customers:
 Towns:
-Time zone:
+Towns he doesn't work in:
+Time zone (Eastern for North Carolina):
 Services, each with the price he allows:
+Jobs he doesn't take:
 Hours for visits, day by day:
 Length of one visit:
 How many days ahead people may book:
 What counts as an emergency:
 What to tell people in an emergency:
+Is that phone answered at night:
 Free estimates:
 Licensed and insured:
 Insurance claims:
@@ -79,4 +82,4 @@ Emergency tarps:
 Never say or promise:
 ```
 
-He blocks his days off himself, on his own page, when you set it up together.
+Keep these in your own notes, not in the block: his mobile number, who answers the alerts (4), and where the link will go and who can change the website (23, 24). He blocks his days off himself, on his own page, when you set it up together.

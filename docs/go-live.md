@@ -7,9 +7,10 @@ You need: the dashboard (`https://YOUR-APP.onrender.com/dashboard.html`, passwor
 ## Before he is live
 
 ### 1. Agreement and payment
-- Fill in the [agreement](service-agreement.md), read it through with him, and both sign it.
+- **Never fill in the agreement on GitHub.** The project is public until step 3, and GitHub keeps old versions. Open the [agreement](service-agreement.md), press and hold on the text → **Select all** → **Copy**, and paste it into a new, private document, such as a Google Doc. Fill in the [brackets] there. If copying goes wrong, ask your assistant for the text with the brackets still empty.
+- Read it through with him. Then both sign it, or he answers your email with "I agree".
 - Send him the Stripe link for the setup fee ([getting-paid.md](getting-paid.md)).
-- **It worked when** you have the signed copy and Stripe → Payments shows the payment as succeeded. *(names may differ)*
+- **It worked when** you have the signed copy (or his email) and Stripe → Payments shows the payment as succeeded. *(names may differ)*
 - **If not:** don't start yet. Ask if the link opened and if his card was refused. Never take card details yourself.
 
 ### 2. Ask the questions
@@ -18,16 +19,18 @@ You need: the dashboard (`https://YOUR-APP.onrender.com/dashboard.html`, passwor
 - **If not:** leave out what he isn't sure about. LeadBot passes those questions on to him.
 
 ### 3. Make the GitHub project private *(once; names may differ)*
+- First look whether Render is connected to your GitHub account: github.com → your picture → **Settings** → **Applications**. **Render** must be in the list of installed apps. If it isn't, Render reads the project only because it is public. Then connect GitHub in Render first: Render → your service → **Settings** → the line with the repository → **Edit**, and choose GitHub and this project. If you can't find that, stop here and ask your assistant. Nothing is broken as long as the project stays public.
 - In Chrome, open the project on github.com. If you can't find a button, use Chrome's menu ⋮ → **Desktop site**.
 - **Settings** → **General** → at the very bottom, **Danger Zone** → **Change visibility** → **Private**, and confirm.
-- Open the project in a private Chrome tab. **It worked when** GitHub says the page can't be found.
+- Open the project in a private tab (Chrome's menu ⋮ → **New Incognito tab**). **It worked when** GitHub says the page can't be found.
 - Now check that Render can still read it: Render → your service → **Manual Deploy** → **Deploy latest commit**. **It worked when** the newest line under **Events** says the deploy is live, and the dashboard still opens.
-- **If the deploy fails** because it can't read the project: github.com → your picture → **Settings** → **Applications** → **Render** → **Configure**. Under repository access, pick this project and save. Then deploy again. The site keeps running on the old version meanwhile.
+- **If the deploy fails** because it can't read the project: github.com → your picture → **Settings** → **Applications** → **Render** → **Configure**. Under repository access, pick this project and save. Then deploy again. The site keeps running on the old version meanwhile. If nothing helps, make the project public again the same way and ask your assistant.
 - Your coding assistant needs access to the private project too. Ask it to check that it can still read and push.
-- What was public before may have been copied by others. So keys, passwords and private phone numbers never belong in the project, private or not.
+- What was public before may have been copied by others. So keys, passwords, private phone numbers and filled-in agreements never belong in the project, private or not.
 
 ### 4. His business file
-- Tell the assistant: "Set `"demo": false` for `<id>` and push it to the live site." From then on his page counts as real. Trial requests from the demo stop counting.
+- If anybody tried his demo: Dashboard → pick his business → **Delete data** → **Delete all data of this business**. Do it now, while it is still a demo. Once he is live, those trial requests are still saved but no longer in the lists, so nobody could delete them one by one.
+- Tell the assistant: "Set `"demo": false` for `<id>` and push it to the live site." From then on his page counts as real.
 - **It worked when** Render → **Events** says the deploy is live, and the dashboard's **Setup checklist** has a green line with his name that says "Live" and shows the link to his customer page. His owner link and phone alerts are still red: those are steps 6 and 7.
 - **If not:** a red line with the name of a file says what is wrong in it. Copy that line to your assistant.
 
@@ -55,21 +58,22 @@ You need: the dashboard (`https://YOUR-APP.onrender.com/dashboard.html`, passwor
 ### 8. A test request
 - On your phone, open the link to his customer page from the checklist: `https://YOUR-APP.onrender.com/r/<id>`. Fill it in with your own name and number, ask for a repair, and tap a time.
 - Then write: "please have someone call me".
-- **It worked when** the page answers within seconds, his phone rings, and the request is on his page.
+- Then write: "water is coming through the ceiling". That is the most important alert, so try it once with him.
+- **It worked when** the page answers within seconds, the last answer shows his phone number, his phone rings with an alert that starts with "Emergency", and the request is on his page.
 - **If the page doesn't answer:** look at Render → **Events**. **If only the alert is missing:** go back to step 7.
 
 ### 9. Handled, a cancelled visit, days off
 - He presses **Handled** at your request. It leaves "Needs you".
-- He presses **Cancel visit** at your test visit. Tell him: LeadBot tells the customer nothing about it, so he has to call.
+- He presses **Cancel visit** at your test visit. Tell him: LeadBot tells the customer nothing about it, so he has to call. When he has called, he presses **I told them**, and the reminder goes away.
 - He blocks his next day off, and the holidays he won't work. LeadBot knows no holidays.
-- **It worked when** the blocked days are listed and his customer page offers no times on them.
+- **It worked when** the blocked days are in the list under "Days off". To see it as a customer: in your test conversation, write "what other times do you have?". The blocked day isn't offered. That shows only days within the time people may book ahead, usually a week. For later days the list is enough.
 - **If not:** reload the page and do it once more. If it says something in red, send that sentence to your assistant.
 
 ### 10. Take the test away, first backup
 - Dashboard → in the list "Leads", press **Delete this customer** at your test, type the name and press **Delete for good**.
 - Dashboard → **Backup** → **Download backup**.
 - **It worked when** the list is empty again and the file `leadbot-backup-…json` is in the Files app under **Downloads**.
-- **If the file isn't there:** open the dashboard in Chrome itself, not inside another app, and try again.
+- **If the file isn't there:** open the dashboard in Chrome itself, not inside another app, and try again. If the page says that the connection was too slow, use Wi-Fi.
 - The file holds customers' names, numbers and addresses. Don't send it to anybody, and don't put it in a chat or on GitHub.
 
 ## Live
@@ -79,7 +83,10 @@ You need: the dashboard (`https://YOUR-APP.onrender.com/dashboard.html`, passwor
 - On his Google profile: Google Maps or Google Search with his account → **Edit profile** → look for a website or booking link. *(names may differ, and Google may check it first)*
 - **It worked when** you tap the link on his website or profile and land on his customer page.
 - **If not:** compare the address letter by letter with the one in the checklist.
-- Write down the date. The monthly fee starts now: send him the Stripe link for it. The 30 days of the guarantee start now too.
+
+**The first real customer decides when he is live.** The agreement says that LeadBot goes live on the day it first answers one of his real customers, not on the day the link goes up. You see that day on the dashboard: it is the first request in "Leads" after you deleted the test.
+- Write down that date. The monthly fee starts then: send him the Stripe link for it on that day, not earlier. The 30 days of the guarantee count from that day too.
+- **If no request comes in the first days:** open the link on his website yourself, and ask him where customers see it.
 
 ### 12. The first week
 - Every day: open the dashboard. Is the checklist free of red? Does anybody under "Needs you" wait too long? Then call him. Alerts can be late or fail.
@@ -108,21 +115,34 @@ Only if he wants it and you have the time. The phone companies must approve his 
 
 ## Switching a client off
 
-**For a while** (he doesn't pay, or takes a break): take the link off his website and profile first, then tell the assistant to set `"demo": true` for `<id>` and push it. The address of his customer page then leads to a page that says it is a demo. His data stays.
+**For a while** (he doesn't pay, or takes a break):
+1. Stripe → his subscription: pause the payments, or cancel it if you don't know when he comes back. **It worked when** Stripe shows it as paused or cancelled and no next payment is planned. Otherwise his card is charged for a page that is off. *(names may differ)*
+2. Ask him to take the link off his website and profile. If he doesn't, go on anyway: whoever taps it then sees a page that says it is a demo.
+3. Look at the visits that are still coming up. He keeps them himself.
+4. Tell the assistant to set `"demo": true` for `<id>` and push it. **It worked when** the checklist says "Demo" at his name.
+
+His data stays. During the break **no alert comes for new requests**, and whatever people send counts as a trial: it leaves the lists when he is live again.
+
+**To start again:**
+1. Look at "Leads" on the dashboard while he is still a demo. If a real customer wrote during the break, give him the name and number now, then delete that request: it leaves the lists in the next step.
+2. Tell the assistant to set `"demo": false` and push it.
+3. Do step 7 again, with a new test on his phone. The checklist stays red until he presses **It arrived and made a sound**. Then do steps 8 to 10.
+4. Turn the payments on again in Stripe, or send him the monthly link if you cancelled it. The link goes back on his website.
 
 **For good:**
-1. Agree on the last day. He takes the link off his website and his Google profile.
-2. Look at the visits that are still coming up. He keeps them himself: LeadBot tells nobody.
-3. Dashboard → pick his business → **Backup** → **Download only this business**. That file is the copy he may ask for. Send it only to him, in a way he chooses, and then delete it from your phone. It is a data file. If he wants a readable list, ask your assistant how to make one without showing it the customers.
-4. Tell the assistant to take the file of `<id>` out and push it. **It worked when** his customer page says "This page isn't here".
-5. Dashboard → **Delete data**. His business is listed there as no longer on this server. Press **Delete all its data**, type the name shown and press **Delete for good**. **It worked when** the line is gone. Phone numbers that asked for no more texts are kept, and nothing else about them.
-6. Stripe: cancel his subscription. Render → **Environment**: take out his `OWNER_PHONE_<ID>` and `SMS_NUMBER_<ID>`, if there are any. Twilio: give his number back. *(names may differ)*
-7. Download a fresh backup of everything and delete the older ones from your phone, also from **Downloads** and the bin: they still hold his customers. Render's own daily copies of the disk disappear by themselves after about a week.
-8. He deletes the channel in the ntfy app, or the app.
+1. Agree on the last day. The agreement says that LeadBot goes on until the end of the month he has paid for. **Cancel his subscription in Stripe now**, to end with that month: Stripe → **Customers** → his name → his subscription → **Cancel**, at the end of the period. **It worked when** Stripe shows the day it ends and no payment after it. *(names may differ)*
+2. On the last day he takes the link off his website and his Google profile. Tell him that his own page stops working then, and that he can delete the bookmark.
+3. Look at the visits that are still coming up. He keeps them himself: LeadBot tells nobody.
+4. Dashboard → pick his business → **Backup** → **Download only this business**. That file is the copy he may ask for. Send it only to him, in a way he chooses, and then delete it from your phone. It is a data file. If he wants a readable list, ask your assistant how to make one without showing it the customers.
+5. Tell the assistant to take the file of `<id>` out and push it. **It worked when** his customer page says "This page isn't here".
+6. Dashboard → **Delete data**. His business is listed there as no longer on this server. *(If it isn't: a red line with the name of a file in the checklist has to be fixed first.)* Press **Delete all its data**, type the name shown and press **Delete for good**. **It worked when** the line is gone. Phone numbers that asked for no more texts are kept, and nothing else about them.
+7. Render → **Environment**: take out his `OWNER_PHONE_<ID>` and `SMS_NUMBER_<ID>`, if there are any. Twilio: give his number back. *(names may differ)*
+8. Download a fresh backup of everything and delete the older ones from your phone, also from **Downloads** and the bin: they still hold his customers. Render's own daily copies of the disk disappear by themselves after about a week.
+9. He deletes the channel in the ntfy app, or the app.
 
-The agreement gives you 30 days for steps 3 to 7.
+The agreement gives you 30 days for the copy and the deleting (steps 4, 6 and 8). It gives you none for step 1: his card must not be charged after the last month.
 
-**One customer wants to be forgotten:** in "Leads", press **Delete this customer**. That takes every request with the same phone number of that business. Old backups aren't changed, so do step 7 too.
+**One customer wants to be forgotten:** in "Leads", press **Delete this customer**. That takes every request with the same phone number of that business. Old backups aren't changed, so do step 8 too.
 
 ## If something is lost
 

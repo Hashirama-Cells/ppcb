@@ -10,7 +10,7 @@ import { ConfigError, ROOT, loadBusinesses, defaultBusinessId, legacyOwnerId, pu
 import { DataFileError, Store } from "./store.js";
 import { createAgent, detectMode } from "./agent.js";
 import { LeadService, NotFoundError } from "./leads.js";
-import { actionOf, backupFields, dayOffFields, deleteFields, handledFields, leadFields, messageFields, visitFields } from "./input.js";
+import { actionOf, arrivedFields, backupFields, dayOffFields, deleteFields, handledFields, leadFields, messageFields, visitFields } from "./input.js";
 import { authorize, changeOwnerLink, isProduction, ownerLink } from "./auth.js";
 import { DAY_MS, TEN_MINUTES, rateLimiter, visitorLimiter } from "./limits.js";
 import { errorTrail } from "./log.js";
@@ -185,7 +185,7 @@ const publicBusiness = ({ business: { id, name, agentName, phone, services, serv
 // choices: what the reply lets them choose from, for a page that shows buttons (see choices.js).
 const publicAnswer = ({ lead, reply, choices }) => ({ lead: publicLead(lead), reply, choices: choices || null });
 
-// services: Map of business id -> LeadService. store: all the records. skipped: ids of businesses whose file has a mistake.
+// services: Map of business id -> LeadService. store: all the records. skipped: names of business files that couldn't be used.
 export function createServer({ services, defaultId, env = process.env, limits = {}, setup = null, store = null, skipped = [] }) {
   const pending = new Set(); // background work (incoming texts), so tests and shutdown can wait for it
   // Per visitor: new leads and chat messages. Stops one person from running up your AI bill.
@@ -212,22 +212,24 @@ export function createServer({ services, defaultId, env = process.env, limits = 
   // What belongs to no single business, or to one that is gone from config/. Operator only.
   const ADMIN_ROUTES = {
     "GET businesses": () => [...services.values()].map((s) => ({ id: s.business.id, name: s.business.name, smsNumber: s.business.smsNumber || null })),
-    "GET setup": (req, res, url) => {
+    "GET setup": (req, url) => {
       if (!setup) throw new NotFoundError("setup checks not enabled");
       return setup({ refresh: url.searchParams.has("refresh") });
     },
-    "GET data": () => ({ lastBackup: store.lastBackup(), ended: endedBusinesses(store, new Set([...services.keys(), ...skipped])) }),
-    "POST backup": async (req, res) => {
+    "GET data": () => ({ lastBackup: store.lastBackup(), ended: endedBusinesses(store, new Set(services.keys()), skipped) }),
+    "POST backup": async (req) => {
       const { business } = backupFields(await readOwnJson(req));
-      const now = new Date();
-      const copy = backupOf(store, business, now);
       console.log(`[security] backup downloaded: ${business ? (services.has(business) ? business : "one that is not running") : "everything"}`);
-      if (!business) res.once("finish", () => store.backedUp(now)); // not when the connection broke off
-      return copy;
+      return backupOf(store, business, services.get(business)?.business);
+    },
+    // Only the page knows whether the whole file arrived: a connection can break off after the last byte has left here.
+    "POST backup-arrived": async (req) => {
+      store.backedUp(arrivedFields(await readOwnJson(req)).madeAt);
+      return { lastBackup: store.lastBackup() };
     },
     "POST delete-business": async (req) => {
       const { business: id, ...rest } = deleteFields(await readOwnJson(req), "business");
-      return deleteBusiness(store, { id, service: services.get(id), broken: skipped.includes(id) }, rest);
+      return deleteBusiness(store, { id, service: services.get(id), skipped }, rest);
     },
   };
   const isOnline = Boolean(env.RENDER) || /^https:/i.test(publicUrl(env));
@@ -263,7 +265,7 @@ export function createServer({ services, defaultId, env = process.env, limits = 
       if (adminRoute && Object.hasOwn(ADMIN_ROUTES, adminRoute)) {
         const { refused } = who(req); // an owner's key opens none of these
         if (refused) return refuse(res, refused);
-        return send(res, 200, await ADMIN_ROUTES[adminRoute](req, res, url));
+        return send(res, 200, await ADMIN_ROUTES[adminRoute](req, url));
       }
 
       const b = p.match(/^\/api\/b\/([a-z0-9-]+)(\/.*)$/);
@@ -429,7 +431,7 @@ function start() {
   // Never open without a password: a request can look as if it came from this computer when a proxy passed it on.
   const madeUp = !process.env.ADMIN_TOKEN && !isProduction(process.env) && crypto.randomBytes(18).toString("base64url");
   const env = madeUp ? { ...process.env, ADMIN_TOKEN: madeUp } : process.env;
-  const server = createServer({ services, defaultId, setup, env, store, skipped: businesses.skipped.map((s) => s.file.replace(/\.json$/, "")) });
+  const server = createServer({ services, defaultId, setup, env, store, skipped: businesses.skipped.map((s) => s.file) });
   // A new version is about to start: whoever wrote to us just now still gets his answer.
   process.once("SIGTERM", async () => {
     await Promise.race([server.finish(), new Promise((done) => setTimeout(done, LAST_ANSWERS_MS))]);

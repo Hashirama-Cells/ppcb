@@ -62,7 +62,7 @@ async function start() {
   loadAlerts();
   loadData();
   load();
-  timer = setInterval(load, 5000);
+  timer = setInterval(() => isDownloading || load(), 5000);
 }
 $("picker").addEventListener("change", () => { params.set("b", $("picker").value); location.search = params.toString(); });
 
@@ -188,37 +188,47 @@ $("alert-remove").addEventListener("click", () => changeAlerts("alert-channel", 
 
 // ---- a copy of what is saved
 
-async function download(business, note) {
-  const buttons = document.querySelectorAll("#backup-box button, #ended button, #erase-backup");
+const SLOW_MS = 10 * 60_000; // a large file on a slow phone
+let isDownloading = false; // the lists wait, so that the file gets the whole connection
+// target: the delete window it was asked for in, if any. What it says goes there only while that is still open.
+async function download(business, target = null) {
+  const buttons = document.querySelectorAll("#backup-box button, #ended button, #erase-backup, #erase-go");
+  const say = (text) => { $(target && erasing === target ? "erase-note" : "backup-state").textContent = text; };
   buttons.forEach((b) => { b.disabled = true; });
-  $(note).textContent = "Making the file…";
+  isDownloading = true;
+  say("Making the file…");
   try {
-    const file = await call("/api/admin/backup", { key: password, body: { business: business || undefined }, wait: 120_000, asFile: true });
-    const name = `leadbot-${business || "backup"}-${new Date().toLocaleDateString("en-CA")}.json`;
-    const link = el("a", { href: URL.createObjectURL(file), download: name });
+    const copy = await call("/api/admin/backup", { key: password, body: { business: business || undefined }, wait: SLOW_MS });
+    const name = `leadbot-backup-${business ? `${business}-` : ""}${new Date().toLocaleDateString("en-CA")}.json`;
+    const link = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(copy)], { type: "application/json" })), download: name });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+    // Only now it counts as a backup: all of it is here.
+    const isNoted = business || await call("/api/admin/backup-arrived", { key: password, body: { madeAt: copy.backup.madeAt } }).then(() => true, () => false);
     if (!business) { loadSetup(false); await loadData(); }
-    const last = note === "backup-state" && !business ? `${$(note).textContent} ` : "";
-    $(note).textContent = `${last}Sent to your phone as "${name}". Check that it is in Downloads.`;
-  } catch (e) { $(note).textContent = `That didn't work, so there is no new file: ${e.message}`; }
+    say(`Sent to your phone as "${name}". Check that it is in Downloads.${isNoted ? "" : " LeadBot couldn't note the date, so it will still ask you for a backup."}`);
+  } catch (e) {
+    if (!business) await loadData();
+    say(`That didn't work, so there is no new file: ${[0, 502].includes(e.status) ? "the connection was too slow or broke off. Try again on Wi-Fi." : e.message}`);
+  }
+  isDownloading = false;
   buttons.forEach((b) => { b.disabled = false; });
 }
-$("backup-all").addEventListener("click", () => download(null, "backup-state"));
-$("backup-one").addEventListener("click", () => download(slug, "backup-state"));
+$("backup-all").addEventListener("click", () => download(null));
+$("backup-one").addEventListener("click", () => download(slug));
 
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 async function loadData() {
   try {
     const { lastBackup, ended } = await get("/api/admin/data");
-    $("backup-state").textContent = lastBackup ? `Last backup of everything: ${new Date(lastBackup).toLocaleString()}.` : "There is no backup of everything yet.";
+    $("backup-last").textContent = lastBackup ? `Last backup of everything: ${new Date(lastBackup).toLocaleString()}.` : "There is no backup of everything yet.";
     $("ended").hidden = !ended.length;
     $("ended-list").replaceChildren(...ended.map(({ id, requests, visits }) => el("div", {},
       el("p", {}, el("strong", {}, id), `: ${count(requests, "request")}, ${count(visits, "visit")}`),
       el("p", { class: "actions" },
-        el("button", { type: "button", class: "btn secondary", onclick: () => download(id, "backup-state") }, "Download its data"),
+        el("button", { type: "button", class: "btn secondary", onclick: () => download(id) }, "Download its data"),
         el("button", { type: "button", class: "btn secondary", onclick: () => askErase(ofBusiness(id, id)) }, "Delete all its data")))));
-  } catch (e) { $("backup-state").textContent = `Could not look for the last backup (${e.message}).`; }
+  } catch (e) { $("backup-last").textContent = `Could not look for the last backup (${e.message}).`; }
 }
 
 // ---- deleting for good: first what will go, then the name typed, then it is gone
@@ -230,14 +240,17 @@ const ofCustomer = ({ id, name }) => ({ title: `Delete ${name || "this customer"
 function whatGoes({ requests, visits, coming, blocked, hasPhone, hasLink, hasAlerts }) {
   const isCustomer = hasPhone !== undefined;
   const others = [hasLink && "its owner link", hasAlerts && "its alert channel"].filter(Boolean);
-  const shown = requests.slice(0, 10).map((r) => el("li", {}, [r.name || "No name", r.service, new Date(r.createdAt).toLocaleDateString()].filter(Boolean).join(", ")));
+  const some = (list) => el("ul", {}, list.slice(0, 10).map((line) => el("li", {}, line)), list.length > 10 && el("li", {}, `and ${list.length - 10} more`));
+  const names = new Map(); // every one of them: anybody can type somebody else's number
+  for (const r of requests) names.set(r.name || "No name", (names.get(r.name || "No name") || 0) + 1);
   return [
     el("p", {}, `This goes: ${count(requests.length, "request")} with the whole conversation, and ${count(visits, "visit")}.${isCustomer ? "" : ` Also its days off${others.map((o) => `, ${o}`).join("")}.`}`),
-    el("ul", {}, shown, requests.length > 10 && el("li", {}, `and ${requests.length - 10} more`)),
+    isCustomer && names.size > 1 && el("p", {}, el("strong", {}, "More than one name uses this number. All of them go: "), `${[...names].map(([name, n]) => `${name} (${n})`).join(", ")}.`),
+    requests.length > 0 && some(requests.map((r) => [r.name || "No name", r.service, new Date(r.createdAt).toLocaleDateString()].filter(Boolean).join(", "))),
     isCustomer && el("p", {}, hasPhone ? "These are all the requests with this phone number." : "This request has no full phone number, so only this one goes. Look for others of the same person yourself."),
-    coming.length > 0 && el("p", {}, el("strong", {}, `Still coming up: ${coming.join("; ")}. `), "Nobody tells the customer that the visit is gone. Its time can be booked again."),
+    coming.length > 0 && [el("p", {}, el("strong", {}, "Still coming up:")), some(coming.map((v) => `${v.when}, ${v.name || "No name"}`)), el("p", {}, "Nobody tells the customer that the visit is gone. Its time can be booked again.")],
     blocked > 0 && el("p", {}, `${isCustomer ? "This phone" : count(blocked, "phone")} asked for no more texts. Only the number is kept, so that it stays blocked.`),
-  ].filter(Boolean);
+  ].flat().filter(Boolean);
 }
 async function askErase(target) {
   erasing = target;
@@ -264,25 +277,29 @@ $("erase-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const target = erasing;
   const { path, what, check } = target;
-  $("erase-go").disabled = true;
+  const buttons = $("erase").querySelectorAll("button");
+  buttons.forEach((b) => { b.disabled = true; }); // also "Keep it": it is on its way
   $("erase-note").textContent = "Deleting…";
   try {
     await call(path, { key: password, body: { ...what, action: "delete", name: $("erase-name").value, check } });
+    if (erasing !== target) return; // a phone can close it all the same, and another one may be open now
     $("erase-form").hidden = true;
     $("erase-what").replaceChildren();
     $("erase-note").textContent = "Deleted.";
     $("erase-close").textContent = "Close";
-    for (const refresh of [load, loadData, loadLink, loadAlerts]) refresh();
-    loadSetup(false);
   } catch (err) {
-    if (err.status === 409) await askErase(target); // shows what there is now
-    $("erase-note").textContent = err.status === 0 ? "No answer came back. Close this and look whether it is gone." : err.status === 500 ? "It could not be saved, so nothing was deleted. The disk may be full." : err.message;
+    if (erasing === target && err.status === 409) await askErase(target); // shows what there is now
+    if (erasing === target) $("erase-note").textContent = err.status === 0 ? "No answer came back. Close this and look whether it is gone." : err.status === 500 ? "It could not be saved, so nothing was deleted. The disk may be full." : err.message;
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+    for (const refresh of [load, loadData, loadLink, loadAlerts]) refresh(); // also when no answer came back
+    loadSetup(false);
   }
-  $("erase-go").disabled = false;
 });
+$("erase").addEventListener("cancel", (e) => { if ($("erase-close").disabled) e.preventDefault(); });
 $("erase-close").addEventListener("click", () => $("erase").close());
 $("erase").addEventListener("close", () => { erasing = null; });
-$("erase-backup").addEventListener("click", () => download(erasing.backup, "erase-note"));
+$("erase-backup").addEventListener("click", () => download(erasing.backup, erasing));
 $("erase-business").addEventListener("click", () => askErase(ofBusiness(slug, businessName)));
 
 // ---- numbers, bookings, leads

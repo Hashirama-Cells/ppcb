@@ -72,6 +72,7 @@ Cancelling a visit frees its time, and the customer can book again. **LeadBot se
 - **Alerts can be late or fail**, for example when the phone is off or has no internet. ntfy promises nothing about being up, and its free server takes 250 alerts a day from one address, which all businesses on your server share. LeadBot keeps the last 100 for emergencies of live businesses: demos stop first (at 75 in all, 30 for one demo), then new requests and reminders (at 110), then everything else (at 150). The dashboard and his page say so when that happens. That is why customers with an emergency are also given the phone number, and why he should still look at his page.
 - The setup checklist is red while a live business has no owner link or no confirmed alerts, when the last one could not be sent, or when he said that a test didn't arrive.
 - Whoever knows the channel's name can read the alerts, send fake ones and make real ones disappear from the phone. LeadBot never acts on an alert, and the name is only shown on his page. If it gets around, press **New channel**; he then does the steps again.
+- A business that was paused (`"demo": true` for a while) needs a new test on the owner's phone when it goes on.
 - A demo sends no alerts unless you set them up for it. That is how you show them to a prospect on your own phone. When the demo becomes a live business, the owner has to confirm them on his.
 
 ## 3. Put it online (Render)
@@ -156,20 +157,24 @@ You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay":
 
 ### Backup, restoring and deleting
 
-**Backup.** **Download backup** on the dashboard makes one file with everything LeadBot has saved for all businesses. Do it once a week. **Download only this business** makes a file with the part of one business, which is what a client may ask for. Both hold customers' names, numbers, addresses and messages. Owner links and alert channels are left out, so that a lost file opens nothing. Files in `config/` and the settings in Render are not in it either.
+**Backup.** **Download backup** on the dashboard makes one file with everything LeadBot has saved for all businesses. Do it once a week. **Download only this business** makes a file with the part of one business, which is what a client may ask for; trial requests from before he was live are left out. Both hold customers' names, numbers, addresses and messages, so a lost file is bad enough. But it opens nothing: owner links and alert channels are left out, and requests get other ids than the ones that open a customer's chat. A backup counts as made only when the whole file has arrived in the browser. Files in `config/` and the settings in Render are not in it either.
 
 **Restoring.** There is no button for it. Two ways exist:
 
 1. **Render's own copies.** Render's manual says that it copies the disk once a day, keeps each copy for at least seven days, and lets you put one back on the service's **Disk** page. That replaces the whole disk: everything newer is lost. Download a backup first. This is the way that works from a phone.
-2. **Your own file.** It is a complete data file. Somebody with a computer puts it on the disk under a new name, such as `/data/restored.json`, and sets `DATA_FILE` to that. LeadBot then starts from it. Never write over the file LeadBot is using: it saves its own version again. Afterwards, make every owner link and alert channel again; the checklist shows them in red.
+2. **Your own file.** It is a complete data file. Somebody with a computer puts it on the disk under a new name, such as `/data/restored.json`, and sets `DATA_FILE` to that. LeadBot then starts from it. Never write over the file LeadBot is using: it saves its own version again. Afterwards, make every owner link and alert channel again; the checklist shows them in red. Customers who had a conversation open can't go on with it and have to start over.
 
-The second way is tested with a second LeadBot, but neither was ever done on Render. Customers you deleted after the copy was made are back in it: delete them again.
+The second way is tested with a second LeadBot, but neither was ever done on Render. Either way, everything since the copy was made is lost, or is as it was then:
+
+- Requests, visits, cancelled visits and days off. A visit cancelled since then is back in the list, and a day blocked since then is offered again.
+- Who said STOP. Before texting goes on, look in Twilio for numbers that sent STOP since then.
+- Customers you deleted after the copy was made are back in it: delete them again.
 
 **Deleting.** Only with the dashboard password, and for good:
 
 - **Delete this customer**, at each request, takes every request, conversation and visit with the same phone number, in that business only. A visit that is still coming up goes too, and nobody tells the customer.
-- **Delete all data of this business** works for a demo, and for a business whose file is gone from `config/`. It also takes the days off, the owner link and the alert channel. A live business has to be made a demo or taken out first.
-- Both show what will go, offer a backup and ask you to type the name.
+- **Delete all data of this business** works for a demo, and for a business whose file is gone from `config/`. It also takes the days off, the owner link and the alert channel. A live business has to be made a demo or taken out first. While the checklist says that a business file is skipped, nothing of a business without a file can be deleted, because the skipped file may be its own.
+- Both show what will go (every name that uses the number, too), offer a backup and ask you to type the name.
 - A phone that said STOP stays blocked. Its number is kept for that, and nothing else.
 - Not touched: backups you downloaded, Render's own copies (gone after about a week), alerts already on a phone, and what Twilio or a connected webhook keeps.
 
@@ -218,7 +223,7 @@ Private endpoints read `Authorization: Bearer <password or key>` and nothing els
   - `POST …/visit` with `{id, action: "cancel" | "undo" | "called" | "uncalled"}`: `id` is the one from `…/bookings`; `called` means the owner has told the customer, `uncalled` takes that back. Both answer with the new `…/calendar`, or a 409 and a plain sentence when somebody else was first.
   - `GET …/alerts` shows the state of the phone alerts and the channel. `POST …/alerts` with `{action: "test" | "confirm" | "missing"}` sends a test, or says that it arrived or didn't. `confirm` needs a test from the last 30 minutes.
 - With `ADMIN_TOKEN` only: `GET /api/admin/businesses`, `GET /api/admin/setup`, `GET /api/b/<business>/admin/stats` and `…/slots`, and `GET` or `POST …/owner-link` with `{action: "create" | "replace" | "remove"}`. `POST …/alert-channel` takes the same three.
-  - `POST /api/admin/backup` with `{}` answers everything, with `{business}` one business's part. `GET /api/admin/data` says when the last whole backup was made and which businesses are gone from `config/` but still have data.
+  - `POST /api/admin/backup` with `{}` answers everything, with `{business}` one business's part. The first counts as a backup once `POST /api/admin/backup-arrived` got the `madeAt` that is in the file. `GET /api/admin/data` says when the last whole backup was made and which businesses are gone from `config/` but still have data.
   - `POST …/delete-customer` with `{leadId, action: "show"}` says what would go. Then `{leadId, action: "delete", name, check}` deletes it: `name` is the `type` from that answer, and `check` is refused when something changed since. `POST /api/admin/delete-business` works the same, with `business` instead of `leadId`.
 
 `POST` bodies there must be JSON. Other websites can call only the public endpoints above and `/api/health`.

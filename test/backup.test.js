@@ -2,11 +2,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { ScriptedAgent } from "../src/agent.js";
 import { changeOwnerLink } from "../src/auth.js";
-import { ROOT, loadBusiness } from "../src/config.js";
+import { ROOT, loadBusiness, loadBusinesses } from "../src/config.js";
 import { buildServices, createServer } from "../src/server.js";
 import { Store } from "../src/store.js";
 import { leadName } from "../src/tools.js";
@@ -40,8 +41,10 @@ async function setup(t, { file = tmpFile(), businesses = [roofer, plumber], smsE
   const gone = async (route, what, name) => { const { data } = await ask(route, { ...what, action: "show" }); return ask(route, { ...what, action: "delete", name: name ?? data.type, check: data.check }); };
   const deleteCustomer = (lead, name) => gone(`b/${roofer.id}/admin/delete-customer`, { leadId: leadName(lead.id) }, name);
   const deleteBusiness = (business, name) => gone("admin/delete-business", { business }, name);
-  return { file, store, services, svc, other: services.get(plumber.id), texts, log, ask, customer, deleteCustomer, deleteBusiness, onDisk: () => fs.readFileSync(file, "utf8") };
+  return { file, store, services, svc, port: server.address().port, other: services.get(plumber.id), texts, log, ask, customer, deleteCustomer, deleteBusiness, onDisk: () => fs.readFileSync(file, "utf8") };
 }
+// Without the names of requests and visits: in a copy they are others.
+const same = (lists) => JSON.parse(JSON.stringify(lists, (key, value) => (["id", "leadId", "continues"].includes(key) ? undefined : value)));
 
 test("a backup of everything starts a second LeadBot with the same records, and holds nothing that opens something", async (t) => {
   const a = await setup(t);
@@ -63,14 +66,53 @@ test("a backup of everything starts a second LeadBot with the same records, and 
   const b = await setup(t, { file });
   for (const [id, before] of a.services) {
     const after = b.services.get(id);
-    assert.deepEqual([after.leadList(), after.bookingList(), after.calendar(), after.stats()], [before.leadList(), before.bookingList(), before.calendar(), before.stats()]);
+    assert.deepEqual(same([after.leadList(), after.bookingList(), after.calendar(), after.stats()]), same([before.leadList(), before.bookingList(), before.calendar(), before.stats()]));
   }
-  assert.deepEqual(b.store.data.leads, a.store.data.leads);
-  assert.deepEqual(b.store.data.bookings, a.store.data.bookings);
+  assert.deepEqual(same([b.store.data.leads, b.store.data.bookings]), same([a.store.data.leads, a.store.data.bookings]));
+  assert.equal(b.store.data.bookings[0].leadId, b.svc.store.listLeads()[0].id);
   assert.deepEqual([b.svc.phoneAlerts.state().state, (await b.ask(`b/${roofer.id}/admin/owner-link`)).data.exists], ["off", false]);
   assert.equal((await b.ask(`b/${roofer.id}/admin/leads`, null, key)).status, 401);
-  assert.match((await b.svc.message(lead.id, "thanks")).reply, /\w/, "the customer's open page goes on");
   assert.equal(b.store.lastBackup(), JSON.parse(text).backup.madeAt);
+});
+
+test("whoever finds a backup can't open a customer's chat, neither here nor on a LeadBot started from it", async (t) => {
+  const a = await setup(t);
+  const { lead } = await a.svc.intake(MARIA);
+  a.store.data.leads.push({ ...lead, id: "a-text", phoneProven: true, continues: lead.id });
+  const { text, data } = await a.ask("admin/backup", {});
+  assert.ok(!text.includes(lead.id));
+  assert.equal(data.leads[1].continues, data.leads[0].id);
+  const file = tmpFile();
+  fs.writeFileSync(file, text);
+  const b = await setup(t, { file });
+  for (const [on, id] of [[a, data.leads[0].id], [b, data.leads[0].id], [b, lead.id]]) {
+    assert.equal((await on.ask(`b/${roofer.id}/leads/${id}/messages`, { text: "hello" }, null)).status, 404);
+  }
+  await b.svc.intake({ name: "Ann", phone: "9105550199" }); // saved now, so the ids stay
+  assert.deepEqual(new Store(file).data.leads, b.store.data.leads);
+  assert.equal(b.store.data.leads[1].continues, b.store.data.leads[0].id);
+});
+
+test("a backup counts only once the page says that all of it arrived", async (t) => {
+  const a = await setup(t);
+  await a.svc.intake(MARIA);
+  const { port } = a;
+  // Breaks off as soon as something of the answer is there.
+  await new Promise((done) => {
+    const body = "{}";
+    const socket = net.connect(port, "127.0.0.1", () => socket.write(`POST /api/admin/backup HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${ADMIN}\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body}`));
+    socket.once("data", () => socket.destroy());
+    socket.once("close", done);
+  });
+  const { data } = await a.ask("admin/backup", {});
+  assert.equal(a.store.lastBackup(), null);
+  const { madeAt } = data.backup;
+  assert.equal((await a.ask("admin/backup-arrived", { madeAt }, "guess")).status, 401);
+  for (const wrong of ["", "soon", undefined, "2999-01-01T00:00:00.000Z"]) assert.equal((await a.ask("admin/backup-arrived", { madeAt: wrong })).status, 400);
+  assert.equal(a.store.lastBackup(), null);
+  assert.equal((await a.ask("admin/backup-arrived", { madeAt })).data.lastBackup, madeAt);
+  await a.ask("admin/backup-arrived", { madeAt: "2026-01-01T00:00:00.000Z" });
+  assert.equal(new Store(a.file).lastBackup(), madeAt, "an older one changes nothing");
 });
 
 test("one business's part holds nothing of the others, and no id that opens a customer's chat", async (t) => {
@@ -87,6 +129,22 @@ test("one business's part holds nothing of the others, and no id that opens a cu
   assert.equal((await a.ask("admin/data")).data.lastBackup, null, "a part is no backup of everything");
 });
 
+test("a client's copy leaves out who only tried it out; a demo's copy has them", async (t) => {
+  const file = tmpFile();
+  const trial = await setup(t, { file, businesses: [demo] });
+  const { lead } = await trial.svc.intake({ name: "Trial Tom", phone: "9105550111" });
+  await trial.svc.message(lead.id, "1");
+  const names = async (on) => (await on.ask("admin/backup", { business: roofer.id })).data.leads.map((l) => l.name);
+  assert.deepEqual(await names(trial), ["Trial Tom"]);
+  assert.deepEqual(await names(await setup(t, { file, businesses: [plumber] })), ["Trial Tom"], "a prospect's demo, gone from config/");
+  const live = await setup(t, { file });
+  assert.deepEqual((await live.ask("admin/backup", { business: roofer.id })).data.bookings, []);
+  await live.svc.intake(MARIA);
+  assert.deepEqual(await names(live), [MARIA.name]);
+  assert.deepEqual(await names(await setup(t, { file, businesses: [plumber] })), [MARIA.name], "a client who left");
+  assert.equal((await live.ask("admin/backup", {})).data.leads.length, 2, "everything is everything");
+});
+
 test("only the operator gets a backup: by header, not cached, noted in the log without contents", async (t) => {
   const a = await setup(t);
   const { lead } = await a.svc.intake(MARIA);
@@ -101,8 +159,6 @@ test("only the operator gets a backup: by header, not cached, noted in the log w
   const { headers } = await a.ask("admin/backup", {});
   assert.equal(headers.get("cache-control"), "no-store");
   assert.equal(headers.get("access-control-allow-origin"), null);
-  assert.ok(Date.now() - Date.parse((await a.ask("admin/data")).data.lastBackup) < 60_000);
-  assert.ok(new Store(a.file).lastBackup());
   assert.equal(a.log.filter((l) => /backup downloaded: everything/.test(l)).length, 1);
   assert.doesNotMatch(a.log.join("\n"), /Mar|5550123|Oak St/);
 });
@@ -139,6 +195,17 @@ test("deleting a customer takes everything under that number, in that business o
   assert.equal((await a.customer({ ...what, action: "show" })).status, 404);
   await assert.rejects(a.svc.message(lead.id, "hello?"), /lead not found/);
   assert.doesNotMatch(a.log.join("\n"), /Lopez|López|5550123/);
+});
+
+test("what is shown before deleting names everybody who goes, and whose visit is coming up", async (t) => {
+  const a = await setup(t);
+  const { lead } = await a.svc.intake({ ...MARIA, name: "Real Customer" });
+  await a.svc.message(lead.id, "1");
+  for (let i = 0; i < 11; i++) await a.svc.intake({ name: "Spam Sam", phone: PHONE });
+  const spam = a.store.data.leads.find((l) => l.name === "Spam Sam");
+  const { data } = await a.customer({ leadId: leadName(spam.id), action: "show" });
+  assert.deepEqual([data.type, data.requests.filter((r) => r.name === "Real Customer").length, data.requests.length], ["Spam Sam", 1, 12]);
+  assert.deepEqual(data.coming.map((v) => v.name), ["Real Customer"]);
 });
 
 test("a request without a full number goes alone, and one without a name asks for the number", async (t) => {
@@ -222,9 +289,21 @@ test("all data of a business goes only when it isn't live, and nothing else goes
   assert.equal((await a.deleteBusiness(roofer.id)).status, 409, "live");
   assert.deepEqual((await a.ask("admin/data")).data.ended, []);
 
-  const broken = await setup(t, { file: a.file, businesses: [plumber], skipped: [roofer.id] });
+  const broken = await setup(t, { file: a.file, businesses: [plumber], skipped: [`${roofer.id}.json`] });
   assert.equal((await broken.deleteBusiness(roofer.id)).status, 409, "its file has a mistake in it");
   assert.deepEqual((await broken.ask("admin/data")).data.ended, []);
+
+  // Renamed by mistake, so that it can't be used and nobody can tell whose file it is.
+  for (const renamed of ["Sample-Roofing.json", "sample roofing.json", "sample-roofing.JSON"]) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "leadbot-"));
+    fs.writeFileSync(path.join(dir, renamed), JSON.stringify({ ...demo, id: undefined, demo: false }));
+    fs.copyFileSync(path.join(ROOT, "config", "businesses", "summit-plumbing.json"), path.join(dir, "summit-plumbing.json"));
+    const { skipped } = loadBusinesses({ dir, file: null, env: {} });
+    const b = await setup(t, { file: a.file, businesses: [plumber], skipped: skipped.map((s) => s.file) });
+    assert.deepEqual((await b.ask("admin/data")).data.ended, []);
+    const { status, data } = await b.ask("admin/delete-business", { business: roofer.id, action: "show" });
+    assert.deepEqual([status, data.error.includes(renamed)], [409, true]);
+  }
 
   const copy = tmpFile();
   fs.copyFileSync(a.file, copy);

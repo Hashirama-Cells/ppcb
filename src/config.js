@@ -155,7 +155,7 @@ export function loadBusinesses({ dir = businessesDir(), file = process.env.BUSIN
   if (!file && !fs.existsSync(dir)) throw new ConfigError(`The business folder ${dir} does not exist. Check BUSINESSES_DIR.`);
   const files = file
     ? [file]
-    : fs.readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => path.join(dir, f));
+    : fs.readdirSync(dir).filter((f) => /\.json$/i.test(f)).sort().map((f) => path.join(dir, f));
   const businesses = new Map();
   businesses.skipped = [];
   businesses.warnings = [];
