@@ -61,11 +61,13 @@ The user said "finalize everything", chose **Ready for a first client**, and wan
 - A double tap on Send makes one request. A hidden trap field catches spam bots. If sending fails: "We couldn't send this. Please call."
   - Left for day 7: a real phone, autofill and a screen reader on `/r/<id>`. Correcting the form after a lost answer makes a second request; the owner sees both.
 
-- [ ] **Day 6: handover** (`docs/`, `README.md`, `scripts/new-client.js`, `src/setup.js`)
+- [x] **Day 6: handover** (`docs/`, `README.md`, `scripts/new-client.js`, `src/setup.js`)
 - `docs/onboarding-questions.md`: what to ask a roofer. `docs/go-live.md`: every step as phone taps, including the alert app.
 - "Download backup" on the operator dashboard, so a copy of the data exists.
 - The checklist is red when a live business has no confirmed alerts or no client link.
 - Website and agreement wording match what now exists. Prices stay as they are.
+  - Added to the plan: deleting one customer, or all data of a business that is no longer live, because the agreement promises it.
+  - Left for day 7: a real Android phone has to show that the backup lands in Downloads and that the delete window works with a phone keyboard. Putting a backup back was never tried on Render.
 
 - [ ] **Day 7: final check**
 - Fresh testers, a security tester (one client reaching another's data, stolen or replaced keys, customer text shown on pages, alert contents) and the `code-review` skill (high) over everything since `c070362`.
