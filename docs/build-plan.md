@@ -69,10 +69,13 @@ The user said "finalize everything", chose **Ready for a first client**, and wan
   - Added to the plan: deleting one customer, or all data of a business that is no longer live, because the agreement promises it.
   - Left for day 7: a real Android phone has to show that the backup lands in Downloads and that the delete window works with a phone keyboard. Putting a backup back was never tried on Render.
 
-- [ ] **Day 7: final check**
+- [x] **Day 7: final check**
 - Fresh testers, a security tester (one client reaching another's data, stolen or replaced keys, customer text shown on pages, alert contents) and the `code-review` skill (high) over everything since `c070362`.
 - Practice update from the live version on a made-up data file, and back again.
 - Fix, recheck, then ask for the yes to go live.
+  - Built, fixed and rechecked. Going live still needs the user's yes.
+  - Left for later: some emergencies in unusual words ring as an ordinary request (the reply still gives the phone number); a sentence with "change" or "move" can be taken for a cancelled visit; a claim number can be taken for a phone number; "the 2nd" and "10 would be perfect" aren't read as a time.
+  - Still to try on a real phone: an alert that arrives and makes a sound, the backup in Downloads, autofill, Safari.
 
 ## Limits kept
 
