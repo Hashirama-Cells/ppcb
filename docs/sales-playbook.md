@@ -7,8 +7,8 @@ The software is the easy part. Money comes from talking to business owners. Real
 - [ ] Put LeadBot online (README section 3) so you have a link to send. Demos need no paid accounts: the assistant answers the questions covered in the business's file and passes on the rest.
 - [ ] Pick one niche and one area, e.g. roofers in your city.
 - [ ] List 30 businesses in a spreadsheet (section 2).
-- [ ] Test the response time of 10 of them by filling in their website form.
-- [ ] Make a personal demo for the 5 slowest (section 3) and send your first messages.
+- [ ] Look at 10 of their websites as a customer would: is there a form, does it say when they answer? Don't send made-up requests.
+- [ ] Make a personal demo for the 5 that fit best (section 3) and send your first messages.
 - [ ] Follow up 3 days later.
 
 ## 1. Who to sell to
@@ -29,9 +29,9 @@ Pick **one** type of business so your pitch and demo fit it exactly. Good fits s
 
 - Google Maps: search "plumber near [your city]". Each listing shows a website and phone number.
 - Look for signs they're losing leads: a contact form that only says "we'll get back to you", ads running, slow review replies.
-- **Test them yourself:** fill in their website form as a customer and time how long they take to reply. If it's hours, or they never reply, that's your opening.
+- **Ask, don't trick:** "How fast do you usually get back to somebody who fills in your form at 8 PM?" The owner's own answer is your opening. Don't send a made-up request to time them.
 
-Track everything in a simple spreadsheet: business, owner name, contact, date contacted, reply time you measured, status.
+Track everything in a simple spreadsheet: business, owner name, contact, date contacted, what they said, status.
 
 ## 3. Make their personal demo first
 
@@ -47,20 +47,23 @@ If they don't sign up, have their file taken out after a few weeks. Then press *
 
 ## 4. What to say
 
-**Email or contact form (after you've tested their response time):**
+**Email, contact form or Facebook message:**
 
-> Subject: Your website form took 6 hours to reply
+> Subject: A demo I made for [business]
 >
-> Hi [Name], I filled out the request form on [business] Tuesday at 2pm, as a test, and heard back around 8pm. Most people who fill out a form call the next company on Google if they don't hear back within a few minutes.
+> Hi [Name], I'm [your name], from [town]. I built a request page for roofers with an automated assistant. Customers get an answer in seconds, day or night, and can book a visit right there.
 >
-> I set up an automated assistant on a web page of its own. It answers every request on that page within seconds, handles the common questions and books the appointment, also at night. I made a version for [business] you can try as a customer, it takes a minute: [their personal demo link]
+> I made a demo for [business] that you can try as if you were a customer, it takes a minute: [their personal demo link]
 >
-> Worth a 10-minute call this week?
+> Could I show you in 10 minutes, in person or by phone?
+>
 > [Your name], [phone]
+> [your mailing address, a PO box is fine]
+> This is a sales message. If you don't want another one, just tell me and I won't write again.
 
-**Short version for Facebook/Instagram DMs or text:**
+The last two lines aren't decoration: US law asks for them in sales emails, also in a single one to a business. If somebody says no, note it and stop.
 
-> Hey [Name], quick one. I tested your website form and it took [X hours] to hear back. I build a request page with an automated assistant that answers every request on it in seconds and books the visit. I made one set up for [business], want the link?
+**On the phone:** use the number the business publishes, dial it yourself, between 8 AM and 9 PM. Say who you are and that you sell something. **Don't text** a business owner who hasn't said that you may. The rules are in [`make-it-official.md`](make-it-official.md#rules-for-selling).
 
 **Follow up** 3 days later and again a week later. Most replies come from follow-ups.
 

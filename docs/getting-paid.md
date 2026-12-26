@@ -43,8 +43,8 @@ Change the prices to whatever you decide. For your first client or two, a lower 
 
 ## 4. Running it
 
-- **See payments:** Stripe dashboard → Payments. Money normally reaches your bank in about 2 business days.
-- **Fees:** Stripe keeps about 3% of each card payment, roughly $9 of a $297 payment. Check stripe.com/pricing for the current rate.
+- **See payments:** Stripe dashboard → Payments. After the first payout, money normally reaches your bank in about 2 business days.
+- **Fees:** 2.9% + 30¢ for each card payment, and another 0.7% for the monthly subscription: about $22 of $750 and $11 of $297. When you refund, Stripe doesn't give its fee back. Your very first payout takes 7 to 14 days. Check stripe.com/pricing for the current rates.
 - **Cancellations:** clients write or call you, and you cancel in Stripe → Customers, at the end of the paid month. If they call, confirm it by email or text. They can do it themselves only if you switch on Stripe's customer portal and allow cancelling there. *(names may differ)* When a client leaves or takes a break, do that first ([`go-live.md`](go-live.md#switching-a-client-off)): the card is charged until the subscription is cancelled or paused, whatever happens to the page.
 - **Refunds:** the rules are on your refund page and in section 4 of the agreement. If a client cancels before you wrote that the setup has started, refund the setup fee in full. If the 30-day guarantee applies, refund the first month (and a second one that was already charged, if they cancel) in Stripe → Payments → the payment → Refund. Keeping that promise is what makes the guarantee work as a selling point.
 - **Failed payments:** Stripe retries automatically and emails the customer. If a client stops paying, switch them off after a reminder ([`go-live.md`](go-live.md#switching-a-client-off)).
@@ -54,7 +54,7 @@ Change the prices to whatever you decide. For your first client or two, a lower 
 | | Per month |
 |---|---|
 | Client pays | $297 |
-| Stripe fee (~3%) | −$9 |
+| Stripe fees (~3.7%) | −$11 |
 | AI replies (depends on lead volume) | −$5 to −$20 |
 | Twilio number + texts + registration (nothing without texting) | −$5 to −$20 |
 | Your share of hosting (Render ~$7 total) | −$1 to −$7 |
@@ -69,5 +69,5 @@ This isn't tax or legal advice. A local accountant or the free help at your near
 - **Set aside about 25–30% of what you earn** for taxes. Self-employed people pay self-employment tax (about 15%) plus income tax.
 - **Keep records.** Stripe shows your income. Save receipts for Render, Anthropic, Twilio and your phone and internet. These are usually deductible business costs.
 - **Quarterly payments:** if you'll owe more than about $1,000 in tax for the year, the IRS expects payments every quarter (search "IRS estimated taxes").
-- **Business name:** you can work under your own name with no registration. If you want a business name, like "Cape Fear Lead Response", North Carolina requires an assumed business name certificate; ask the Register of Deeds or the Small Business Center.
-- **Sales tax:** ask an accountant whether North Carolina sales tax applies to a monthly software service like this.
+- **Business name, LLC, licences and the rest:** all in order, with costs, in [`make-it-official.md`](make-it-official.md). Do that before you charge your first client.
+- **Sales tax:** the state says it doesn't tax software as a service, so the monthly fee looks free of it. Ask NCDOR about the setup fee ([`make-it-official.md`](make-it-official.md)).

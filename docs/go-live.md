@@ -6,6 +6,8 @@ You need: the dashboard (`https://YOUR-APP.onrender.com/dashboard.html`, passwor
 
 ## Before he is live
 
+Before your very first client: [make-it-official.md](make-it-official.md).
+
 ### 1. Agreement and payment
 - **Never fill in the agreement on GitHub.** The project is public until step 3, and GitHub keeps old versions. Open the [agreement](service-agreement.md), press and hold on the text → **Select all** → **Copy**, and paste it into a new, private document, such as a Google Doc. Fill in the [brackets] there. If copying goes wrong, ask your assistant for the text with the brackets still empty.
 - Read it through with him. Then both sign it, or he answers your email with "I agree".
