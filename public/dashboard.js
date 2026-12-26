@@ -40,11 +40,12 @@ $("login").addEventListener("submit", (e) => {
 async function start() {
   clearInterval(timer);
   if (!password) return askPassword();
-  let list;
+  let list, defaultId;
   try {
     const [health, businesses] = await Promise.all([call("/api/health"), get("/api/admin/businesses")]);
     list = businesses;
-    slug = slug || health.defaultBusiness;
+    defaultId = health.defaultBusiness;
+    slug = slug || defaultId;
   } catch (e) {
     if (e.status === 401) { password = ""; store.remove(PASSWORD); }
     return askPassword(e.status === 401 ? "That password isn't right." : `Could not load. ${e.message}`);
@@ -52,6 +53,10 @@ async function start() {
   store.set(PASSWORD, password);
   $("login").hidden = true;
   $("content").hidden = false;
+  const isGone = Boolean(slug) && !list.some((b) => b.id === slug); // a bookmark from before its file was taken out
+  $("gone-note").textContent = isGone ? `"${slug}" is not on this server any more. What is still saved of it is under "Delete data". This page shows ${(list.find((b) => b.id === defaultId)?.name || "another business").replace(/\.$/, "")}.` : "";
+  $("gone-note").hidden = !isGone;
+  if (isGone) slug = defaultId;
   $("picker").replaceChildren(...list.map((b) => el("option", { value: b.id }, b.name)));
   $("picker").value = slug;
   $("picker-row").hidden = list.length < 2;

@@ -14,7 +14,7 @@ export function el(tag, props = {}, ...children) {
   return node;
 }
 
-const PILL = { Booked: " booked", "Needs you": " needs" };
+const PILL = { Booked: " booked", "Needs you": " needs", "Cancelled, not told yet": " needs" };
 export const pill = (word) => el("span", { class: `pill${PILL[word] || ""}` }, word);
 
 // The second tap of a double tap must not reach a button that came under the finger after the first one.

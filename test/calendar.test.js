@@ -202,7 +202,7 @@ test("a cancelled visit stops counting everywhere, its time is free, and Undo pu
   assert.ok(c.open().includes(slot));
   assert.equal(c.service.store.bookedSlots().size, 0);
   assert.deepEqual([c.service.bookingList(), c.service.stats().booked, c.service.stats().bookingRate], [[], 0, 0]);
-  assert.deepEqual([c.shown(lead).status, c.shown(lead).statusWords], ["contacted", ["Replied"]]);
+  assert.deepEqual([c.shown(lead).status, c.shown(lead).statusWords, c.service.stats().needsHuman], ["contacted", ["Cancelled, not told yet"], 1]);
 
   assert.deepEqual(c.visit("undo").calledOff, []);
   assert.ok(!c.open().includes(slot));
@@ -215,7 +215,7 @@ test("open hand-offs stay open, and an unsubscribe stays an unsubscribe", async 
   const lead = await c.booked();
   await c.say(lead, "do you do gutters?");
   c.visit("cancel");
-  assert.deepEqual([c.shown(lead).status, c.shown(lead).statusWords, c.shown(lead).needs.length], ["needs_human", ["Needs you"], 1]);
+  assert.deepEqual([c.shown(lead).status, c.shown(lead).statusWords, c.shown(lead).needs.length], ["needs_human", ["Needs you", "Cancelled, not told yet"], 1]);
   c.service.handled({ leadId: leadName(lead.id), handoffs: c.shown(lead).needs.map((n) => n.name) });
   assert.equal(c.shown(lead).status, "contacted");
   c.visit("undo");
@@ -248,6 +248,8 @@ test("pressing twice, or from an old page, gets a plain answer and changes nothi
 
   c.clock.t = Date.parse("2026-11-14T15:00:00Z");
   assert.throws(() => c.visit("cancel", c.service.bookingList()[0].id), /day is over/);
+  assert.deepEqual(c.service.calendar().calledOff.map((b) => b.canUndo), [false], "nobody told them, so it stays for some days");
+  c.clock.t = Date.parse("2026-11-21T15:00:00Z");
   assert.deepEqual(c.service.calendar().calledOff, []);
 });
 

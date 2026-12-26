@@ -88,18 +88,20 @@ A message can hold two things. "2 please. do you need me to be home?" books opti
 - A stop sent by text message covers every request made with that number, and later web forms with it are not texted until that phone writes again. A stop typed on the web covers only that request, because anyone can type someone else's number.
 - A stop that could not be saved or confirmed counts from the first time. When it is sent again it gets its confirmation, once.
 - The stop check runs before the message-count cap and before long messages are cut (`src/leads.js`).
-- **After an unsubscribe** nothing is sent back, but the message is saved in the transcript. If it is a sure emergency, or the lead (or, on a live business, another request with the same number) holds an upcoming visit, the owner still gets a hand-off event.
+- **START** (also unstop, "text me again") from a phone that said STOP lifts it, for every request with that number: "You'll get our messages again. Reply STOP to end them. How can `<business>` help?" Typed on the web it does nothing, because it proves nothing.
+- **After an unsubscribe** nothing else is sent back, but the message is saved in the transcript. If it is a sure emergency, or the lead (or, on a live business, another request with the same number) holds an upcoming visit, the owner still gets a hand-off event.
 
 ## R4. Wrong number and "who is this"
 
 - "Wrong number" never unsubscribes and never closes the lead.
 - Short and clear ("wrong number", "you have the wrong number", "wrong person", "i never contacted you", "i didn't request this", "this isn't Pat"): "Sorry about that. If you didn't contact `<business>`, reply STOP and we won't message you again." No menu, no status change.
-- A customer correcting their own details ("I put the wrong number on the form, my cell is …", "wrong address, it's 12 Oak St") is kept as a detail and passed on: hand-off kind `person`, reply that the correction has been passed on.
+- A customer correcting their own details ("I put the wrong number on the form, my cell is …", "wrong address, it's 12 Oak St", "that's my old number", "use this number instead") is kept as a detail and passed on: hand-off kind `person`, reply that the correction has been passed on, also on the form. Any other number they write in the chat is passed on the same way. A reply never names a number as theirs when they just gave another one.
 - "Who is this?" gets the introduction that exists today. No menu is needed.
 
 ## R5. Closing a lead needs a clear no
 
 - Close (`not_a_fit`, polite goodbye with the phone number) only on a short message, about eight words or fewer, that plainly declines: not interested, no thanks (as the whole message), never mind, we went with someone else, found someone, already got it fixed, we're all set, changed my mind.
+- "Never mind, I'll call around" and "we don't need it any more, we are moving" are a clear no too.
 - Never close on a back-story: "we had it fixed last year but it's leaking again", "already got a quote from someone else, want a second", "no thanks on those times".
 - A closed lead that writes again (anything but a clear stop or a plain thanks) is reopened and handled normally. "Ok thanks" gets "You're welcome." and it stays closed.
 
@@ -115,6 +117,9 @@ Judge the customer's own words. Past and what-if stories are not live emergencie
   - a tree or limb on or through the roof or house; a hole in the roof; the roof blew off, peeled back, is wide open or caved in; shingles blowing off right now;
   - flooding now; leaking bad, real bad, everywhere, a lot, right now, all over, won't stop, can't get it to stop;
   - the word emergency, when not negated and not a question about services;
+  - the roof open to the sky (rafters or daylight through a hole, a skylight broken or a tarp gone while it rains, half the roof gone); water in a light, or on or over a breaker box or an electric panel; dripping on a bed, a crib, a TV;
+  - the same with nothing said about what: "coming thru the light", "dripping in the bedroom";
+  - a question that says it is so: "is it safe to stay if the ceiling is sagging". "If it starts sagging" is a what-if;
   - fire, smoke, sparks, a gas smell, a power line or live wire down. Here the reply says to get out and call 911 first.
 - **Maybe** → no `emergency` hand-off and no "That sounds urgent". The reply starts with the call line ("If water is coming in right now, call `<phone>`." or the file's `emergencyNote`) and then carries on as normal (menu, answer, booking):
   - a leak with tonight, asap, before the rain, storm coming, urgent;
@@ -134,7 +139,7 @@ Judge the customer's own words. Past and what-if stories are not live emergencie
 
 ## R7. Complaints
 
-- Hand-off kind `upset` (apology, "I'll have someone from `<business>` call you", no menu) when the complaint is about this business: you, y'all, your crew, your guy, your company with no-show, never called back, never showed, ripped off, terrible, refund, money back, charged twice, complaint, sue, lawyer, BBB, report you; abuse aimed at the business that is not a go-away stop.
+- Hand-off kind `upset` (apology, "I'll have someone from `<business>` call you", no menu) when the complaint is about this business: you, y'all, your crew, your guy, your company with no-show, never called back, never showed, ripped off, terrible, refund, money back, charged twice, complaint, sue, lawyer, BBB, report you, a bill that isn't what you said, a repair of yours that leaks again, "make it right"; abuse aimed at the business that is not a go-away stop.
 - Not a complaint: "the last roofer never showed", "my insurance is ripping me off", "my tenant complained about a leak", "I have power of attorney", "are you BBB accredited?".
 
 ## R8. After a hand-off
@@ -144,7 +149,7 @@ While the lead has an open hand-off of kind emergency, person, upset or reschedu
 - A follow-up that is not a clear stop, a pure pick or a yes: save it, reply "Thanks, I've passed that on too. If it's urgent, call `<phone>`." and no menu.
 - "I called and nobody answered", "still waiting", "hello?": the same reply, and the owner is told again (a new `lead.needs_human` event with the reason "still waiting").
 - "ok" or "thanks": a short "You're welcome." No menu, no "Which time works best?".
-- A clear request for a visit time ("can someone come tuesday") from someone without a visit gets times, and the owner is told.
+- A clear request for a visit time ("can someone come tuesday") from someone without a visit gets times, and the owner is told. Not when what is open is a change to a visit: they hold one already.
 - After two days a new message is read as a new message. "Nobody called" is still passed on. A change to a visit that is still coming up holds until the visit is over. The hand-off stays on the owner's list either way.
 - Each different thing the customer wrote is its own line on the owner's list, so "running late" never hides "cancel it". Only "still waiting" adds no line. A full list drops follow-ups before the request that opened the hand-off.
 - Once the owner has marked everything as handled, new messages are read as new. But "still waiting", "I never got a call" and the like put the customer back on his list with a new hand-off of the same kind (a call, if it was only a question) and get the same reply. After a handled emergency so does "it's still leaking" or "leaking again". Anything else the assistant can't read ("yall forgot about me", "missed your call", "hello?") also goes back on the list, as "wrote again after you marked this handled", but doesn't hold up the conversation. A plain thanks doesn't.
@@ -160,11 +165,11 @@ While the lead has an open hand-off of kind emergency, person, upset or reschedu
 
 - One alert per customer turn, about the most important thing in it: emergency, change to a visit, needs the owner, visit booked, new request, new address for a visit. The limits are the ones for alert texts. An emergency is told before the answer goes out to the customer.
 - An alert holds a cleaned first name, the service if it is on the business's own list, the kind of news, and the day and time of a visit. Never a phone number, an address, the customer's words or an id.
-- Later, once each: a customer without a visit and without a hand-off who hasn't answered for ten minutes; a hand-off that still waits after two hours of opening hours (days off don't count, also when they are over). "Hasn't answered" isn't said about someone who writes in another request with the same number, or who holds a visit; a visit that was called off doesn't count once they wrote again. More than five new requests in ten minutes become one alert. Emergencies are never held back for that.
+- Later, once each: a customer without a visit and without a hand-off who hasn't answered for ten minutes; a hand-off that still waits after two hours of opening hours (days off don't count, also when they are over), or for an emergency after two hours by the clock, but not between 10 PM and 7 AM; a visit he cancelled and whose customer nobody told, after two opening hours and from 7 AM on its own day at the latest. "Hasn't answered" isn't said about someone who writes in another request with the same number, or who holds a visit; a visit that was called off doesn't count once they wrote again. More than five new requests in ten minutes become one alert. Emergencies are never held back for that.
 - Requests from before the alerts were switched on are no news. What still waits on the owner's list from before is told in one alert for all of them.
 - Each piece of news is marked in the data file once an alert about it was taken by the alert service. What has no mark is told later, for a day: emergencies first, the rest in one alert. A new request with an open hand-off is never told as a plain new request.
 - "It didn't arrive" doesn't stop alerts that are on. Only a new channel or "Turn off" does.
-- When the day's alerts run short, demos stop first, then new requests and reminders, then the rest. Emergencies of live businesses are always sent.
+- When the day's alerts run short, demos stop first, then new requests and reminders, then the rest. Emergencies of live businesses are always sent. When one business has very many and the shared part is used up, its emergencies after the first 30 come together, every half hour, so that the others keep theirs.
 - These later alerts go to the app only, never by text message.
 
 ## R9. A person, a bot
@@ -180,9 +185,10 @@ While the lead has an open hand-off of kind emergency, person, upset or reschedu
 - Never give topic A's sentence for a question about B.
 - "Do you do X?" → "Yes, we do `<service>`" only when X maps to a listed service and the question has no other condition (a town outside the service area, a deadline, a building type). Otherwise pass it on. "Can you do my roof by friday?" is about when the work is finished: pass it on, and never answer it with visit times alone. Financing for replacements is not an answer about repairs.
 - "Do you come to `<town>`?" → yes when the town is in the service area. Otherwise give the service area and pass it on.
+- "Soonest", "earliest" and "first available" always show the first open times, whatever was offered before.
 - Timing: "how soon", "when can someone come", "what's your availability", "earliest" → the menu (with the `howSoon` sentence when on file). "How long will it take", "when do I pay", "how late do yall work" are not availability questions.
 - A price is given only for the service named. When the words fit several services, it is the one on their request; otherwise the question is passed on, unless they all have the same price.
-- Job seekers and sellers ("are you hiring", "looking for work", "I can get you more leads") → pass on (kind `other`), no menu, never visit times.
+- Job seekers and sellers ("are you hiring", "looking for work", "I can get you more leads") → pass on (kind `other`), no menu, never visit times, also in the messages after it until they ask about a roof.
 - A question never gets "Thanks, I've added that to your request."
 
 ## R11. After a booking
@@ -190,16 +196,19 @@ While the lead has an open hand-off of kind emergency, person, upset or reschedu
 The lead holds an upcoming visit.
 
 - **Address.** Saved only when it is a real address:
-  - a number, one to five words, then a street word (st, street, rd, road, dr, drive, ave, avenue, ln, lane, ct, court, cir, circle, blvd, hwy, highway, way, pl, place, trl, trail, pkwy, loop, ter, terrace), with an optional unit, town, state, zip;
+  - a number, one to five words, then a street word (st, street, rd, road, dr, drive, ave, avenue, ln, lane, ct, court, cir, circle, blvd, hwy, highway, way, pl, place, trl, trail, pkwy, loop, ter, terrace), with an optional unit, town, state, zip. The unit may also stand after the town;
   - a PO box, a rural route, "corner of X and Y";
   - or, right after the assistant asked for the address, a whole message of a house number (two to six digits) and one to four words, with no time, measure or verb words (minutes, hours, days, years, story, feet, inches, squares, late, early, am, pm, is, was, running, meant, need).
 - An address inside a question about someone else's address is not saved.
 - Days, times and ordinary words after the street are not part of the address: "415 Oak Dr tuesday works" is an address and a day.
 - A different address while the visit already has one does not move the visit. It is noted and passed on, and the reply says which address the visit is for. "Actually it's …", "I meant …" and "wrong address" do replace it, and the reply says the new one. So does the same address typed more fully; typed shorter, it changes nothing. Another house number, street, highway number, side (N, S) or unit is a different address.
-- **A change** → hand-off kind `reschedule`, reply that someone will call to sort it out, the visit stays booked meanwhile: meant, the other one, different time, wrong time, can't make it, can't come, won't be able, something came up, need to move/change/reschedule/cancel, push it back, running late, take me off the schedule, cancel my appointment, call it off, no need to come, found somebody, that day is no good, have to work, a funeral or doctor that day, running behind. Late with money or papers ("10 minutes late on the payment") is not a change; it goes in the visit notes. The money itself must be what is late: "got the paperwork, running behind" is a change. A number sent after booking ("2", "actually 3") is a change request, never a second booking.
+- **A change** → hand-off kind `reschedule`, reply that someone will call to sort it out, the visit stays booked meanwhile: meant, the other one, different time, wrong time, can't make it, can't come, won't be able, something came up, need to move/change/reschedule/cancel, push it back, running late, take me off the schedule, cancel my appointment, call it off, no need to come, found somebody, that day is no good, have to work, a funeral or doctor that day, running behind. Late with money or papers ("10 minutes late on the payment") is not a change; it goes in the visit notes. The money itself must be what is late: "got the paperwork, running behind" is a change. So are "change of plans", "make it 8", "a day later" and "another day would be better". "It leaked again a day later" is not.
+- **The same from someone who holds no visit here** ("cancel my appointment", "can't make it to my appointment monday"), also as the first message or on the form: he may have booked by phone. Hand-off kind `reschedule`, "someone will call you to sort it out", and no times.
+- "It's getting worse" with nothing urgent in it goes to the owner (kind `other`), not only into the notes. A number sent after booking ("2", "actually 3") is a change request, never a second booking.
 - A question → R10, with no menu.
 - "thanks" or "ok" → a short see-you.
 - Anything else is added to the visit notes. No new menu.
+- While a business is set back to a demo, a customer from before that is booked nothing: the request goes on the owner's list, and the reply says to call.
 
 ### A visit the business called off
 
@@ -217,6 +226,8 @@ The lead holds an upcoming visit.
 ## R12. Days and times
 
 - "Next `<weekday>`" means that weekday in the following calendar week. "This tuesday" or "tuesday" means the coming one.
+- An hour may stand alone with manners around it ("10 works", "8 is fine") or beside a day ("fri 12"). A number of things ("about 6 shingles") is no hour.
+- "The last one on tuesday" is the last of that day, not of the menu.
 - A day or time the customer rules out is not offered back: "any day but tuesday", "not mornings", "except wednesday", "can't do monday".
 - "This morning", "today", "tomorrow", "friday afternoon" filter the menu. If nothing is open then, say so and show the next openings. This also works when it is the form message.
 - A bare hour: 8 to 11 is AM, 12 to 7 is PM. "7 in the morning" is AM.

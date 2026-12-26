@@ -14,7 +14,7 @@ import { actionOf, arrivedFields, backupFields, dayOffFields, deleteFields, hand
 import { authorize, changeOwnerLink, isProduction, ownerLink } from "./auth.js";
 import { DAY_MS, TEN_MINUTES, rateLimiter, visitorLimiter } from "./limits.js";
 import { errorTrail } from "./log.js";
-import { openSlots } from "./tools.js";
+import { leadName, openSlots } from "./tools.js";
 import { normalizePhone, twilioConfigured, validateTwilioSignature } from "./sms.js";
 import { createSetupChecker, isShortPassword } from "./setup.js";
 
@@ -32,6 +32,7 @@ const EMPTY_TWIML = '<?xml version="1.0" encoding="UTF-8"?><Response></Response>
 const SECURITY_HEADERS = {
   "x-content-type-options": "nosniff",
   "referrer-policy": "no-referrer",
+  "cross-origin-opener-policy": "same-origin", // a page that opened ours can't steer it
   "x-frame-options": "DENY",
   "permissions-policy": "camera=(), microphone=(), geolocation=()",
   // One strict policy for every page: nothing but our own files, so no script or style inside the HTML.
@@ -82,8 +83,11 @@ function visitorOf(req, env) {
   return { key, block: key.endsWith("::/64") ? key.split(":").slice(0, 3).join(":") : null };
 }
 
-// Posts events (new lead, booking, needs human) to a webhook: Zapier, Make, n8n, Slack, etc.
-export async function webhookNotify(event) {
+// Posts events (new lead, booking, needs human) to a webhook: Zapier, Make, n8n, Slack, etc. A request goes by the name
+// the lists use, there and in the log: whoever has its id can open the customer's chat.
+export async function webhookNotify({ ...event }) {
+  if (event.lead) event.lead = { ...event.lead, id: leadName(event.lead.id) };
+  if (event.booking) event.booking = { ...event.booking, leadId: leadName(event.booking.leadId) };
   console.log(`[event] ${event.type} ${event.lead?.id ?? ""}`.trim()); // no customer details in the log
   const url = process.env.NOTIFY_WEBHOOK_URL;
   if (!url) return;

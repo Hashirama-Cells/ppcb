@@ -45,10 +45,12 @@ export const needsYou = (lead) => (lead.handoffs ? openHandoffs(lead).length > 0
 export const isOnlyBlock = (lead) => lead.onlyBlock === true && !lead.transcript.length;
 
 // The words the dashboard shows for a lead. More than one can be true.
-export function statusWords(lead, hasVisit) {
+// isUntold: a visit of theirs was cancelled and nobody told them.
+export function statusWords(lead, hasVisit, isUntold = false) {
   const words = [
     hasVisit && "Booked",
     needsYou(lead) && "Needs you",
+    isUntold && "Cancelled, not told yet",
     lead.status === "opted_out" && "Unsubscribed",
     lead.status === "not_a_fit" && "Closed",
   ].filter(Boolean);
@@ -132,7 +134,7 @@ const closedNow = (lead, reason) => ({ messages: messageCount(lead), reason });
 
 // Runs one action against the store. Returns a string on success,
 // or {error: true, text} when the action isn't allowed.
-// ctx.visits: how many visits the person writing may still hold today (see leads.js), or nothing.
+// ctx.visits: for somebody on the web, {spent(), add()}. spent() says why no further visit is booked now (see leads.js).
 export function runTool(name, input, ctx) {
   const { store, business, lead, now, events } = ctx;
   const text = (v, max) => String(v ?? "").slice(0, max).toWellFormed();
@@ -157,8 +159,14 @@ export function runTool(name, input, ctx) {
     if (!open.includes(input.slot)) {
       return { error: true, text: `Slot "${input.slot}" is not open. If it was offered before, tell the customer that time is gone. Call get_available_slots and offer times from that list.` };
     }
-    if (ctx.visits?.spent()) {
-      flagNeedsYou(ctx, "other", `wants to come in on ${formatSlot(input.slot)}. Not booked, because several visits came from the same connection today: call to confirm`);
+    // A customer from before the business was set back to a demo. A visit booked now would be a trial, and nobody would come.
+    if (business.demo === true && lead.demo === false) {
+      flagNeedsYou(ctx, "other", `wants to come in on ${formatSlot(input.slot)}. Not booked, because the assistant is paused: call them`);
+      return { error: true, passedOn: true, paused: true, text: `Visits can't be booked here right now. Tell them it has been passed on, and to call ${business.phone}.` };
+    }
+    const why = ctx.visits?.spent();
+    if (why) {
+      flagNeedsYou(ctx, "other", `wants to come in on ${formatSlot(input.slot)}. Not booked, because ${why}: call to confirm`);
       return { error: true, passedOn: true, text: "This time could not be booked here. Tell them it has been passed on, and that someone will call to confirm it." };
     }
     ctx.visits?.add();

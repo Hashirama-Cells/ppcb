@@ -141,11 +141,19 @@ test("http: wrong keys run out, for one visitor, and never lock the owner out", 
     const status = async (given, ip, route = admin(roofer, "leads")) => (await ask(route, { key: given, headers: from(ip) })).status;
     for (let i = 0; i < 3; i++) assert.equal(await status(`guess${i}`, "203.0.113.9"), 401);
     assert.equal(await status("guess3", "203.0.113.9"), 429);
-    assert.equal(await status(ADMIN, "203.0.113.9", "/api/admin/businesses"), 429, "a right guess after that isn't confirmed");
+    assert.equal(await status(ADMIN, "203.0.113.9", "/api/admin/businesses"), 200, "nor the operator, whose password is too long to guess");
     assert.equal(await status(key, "203.0.113.9"), 200, "the owner on the same network gets in");
     assert.equal(await status(ADMIN, "203.0.113.10", "/api/admin/businesses"), 200, "another visitor is not affected");
     for (let i = 0; i < 5; i++) assert.equal(await status(null, "203.0.113.11"), 401, "asking without a key is no guess");
     assert.equal(await status(ADMIN, "203.0.113.11", "/api/admin/businesses"), 200);
+  });
+});
+
+test("http: a short password isn't confirmed once the wrong tries are used up", async () => {
+  await withServer({ env: { ADMIN_TOKEN: "short-password" }, limits: { wrongKeysPerIp: 2 } }, async ({ ask }) => {
+    const status = async (key) => (await ask("/api/admin/businesses", { key })).status;
+    assert.deepEqual([await status("short-password"), await status("a"), await status("b"), await status("short-password")], [200, 401, 401, 429]);
+    assert.equal((await ask("/index.html")).headers.get("cross-origin-opener-policy"), "same-origin");
   });
 });
 

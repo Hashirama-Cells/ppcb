@@ -95,17 +95,11 @@ The real roofer's answers, the attorney's look at the agreement, and how they wa
 ## Notes for later days
 
 - Speed: `npm test` already runs the whole phrase table on every roofing business. To see failing rows, run `phrase-report.js --business <id>` for each business side by side instead of `--all`. Run `npm test` by itself: its speed test can fail on a busy machine.
-- Left from day 1, for day 7. All of these were the same before day 1:
-  - "it leaks when it rains STOP" on one line, and "stop" on a line above "the leak is fixed", don't unsubscribe and don't mention "reply STOP".
-  - "the house after the bus / stop" across a line break does unsubscribe.
-  - "2 but i will not be home" gets the times again instead of a confirm prompt.
-- New in day 1, for day 7: "people pouring in by the window" raises a false alarm.
 - Left from day 2, for day 7:
   - Owner page tried only in Chromium, not in Safari on an iPhone.
   - A handled request can be put back only until the next tap or reload.
   - An opened owner link stays in that browser's history. Replace the link when a phone changes hands.
 - Left from day 3, for day 7:
-  - "Nobody is waiting for you right now" also shows when a cancelled customer still has to be called. That card is under Upcoming visits.
   - Holiday names ("are you open Thanksgiving") go to the owner as a question. They aren't read as dates.
   - The "called off" sentence is English only.
   - The date fields are untested on an iPhone.

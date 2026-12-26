@@ -6,6 +6,7 @@ import { ConflictError, ValidationError } from "./leads.js";
 
 export const isProduction = (env) => env.NODE_ENV === "production" || Boolean(env.RENDER);
 
+export const LONG_PASSWORD = 20; // characters
 const sha256 = (v) => crypto.createHash("sha256").update(String(v)).digest();
 const sameHash = (hash, hex) => {
   const saved = Buffer.from(String(hex || ""), "hex");
@@ -22,8 +23,11 @@ export function authorize(req, businessId, env, store, guesses = null) {
     // Looked at before the limit: a 32-byte key can't be guessed, and this way a stranger on the
     // same network who uses up the tries never locks the owner out.
     if (businessId && store?.businessId === businessId && sameHash(sha256(given), store.settings().ownerKey?.hash)) return { role: "owner" };
+    // The same goes for a long password. A short one could be guessed, so there the limit comes first.
+    const isRight = Boolean(env.ADMIN_TOKEN) && crypto.timingSafeEqual(sha256(given), sha256(env.ADMIN_TOKEN));
+    if (isRight && env.ADMIN_TOKEN.length >= LONG_PASSWORD) return { role: "operator" };
     if (guesses?.spent()) return { refused: [429, "Too many wrong tries. Please wait 10 minutes."] };
-    if (env.ADMIN_TOKEN && crypto.timingSafeEqual(sha256(given), sha256(env.ADMIN_TOKEN))) return { role: "operator" };
+    if (isRight) return { role: "operator" };
     guesses?.add();
     return { refused: !env.ADMIN_TOKEN && !businessId ? notSetUp : wrong };
   }
@@ -41,14 +45,14 @@ export function ownerLink(store) {
 // "replace" or "remove". A new key is in this answer and never shown again.
 export function changeOwnerLink(store, action, now = new Date()) {
   if (action === "remove") {
-    store.updateSettings({ ownerKey: undefined });
+    store.allOrNothing(() => store.updateSettings({ ownerKey: undefined }));
     console.log(`[security] owner link removed: ${store.businessId}`);
     return ownerLink(store);
   }
   if (!["create", "replace"].includes(action)) throw new ValidationError('"action" must be "create", "replace" or "remove".');
   if (action === "create" && ownerLink(store).exists) throw new ConflictError("There is already a link. Replace it to get a new one.");
   const key = crypto.randomBytes(32).toString("base64url");
-  store.updateSettings({ ownerKey: { hash: sha256(key).toString("hex"), createdAt: now.toISOString() } });
+  store.allOrNothing(() => store.updateSettings({ ownerKey: { hash: sha256(key).toString("hex"), createdAt: now.toISOString() } }));
   console.log(`[security] owner link ${action}d: ${store.businessId}`);
   return { ...ownerLink(store), key };
 }

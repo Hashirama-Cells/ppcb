@@ -4,9 +4,10 @@
 //   - "claude":  Claude writes the replies and books through tools.
 //   - "scripted": a deterministic fallback so demos and tests run without an API key.
 import Anthropic from "@anthropic-ai/sdk";
-import { comingDaysOff, runTool, flagNeedsYou } from "./tools.js";
+import { comingDaysOff, runTool, flagNeedsYou, leadName, upcomingBookingFor } from "./tools.js";
 import { formatSlot, formatStretch } from "./scheduling.js";
-import { ScriptedAgent } from "./scripted.js";
+import { ScriptedAgent, bookedWords, saveAddress } from "./scripted.js";
+import { findAddress, phonesIn } from "./reading.js";
 import { describeError, withoutKeys } from "./log.js";
 
 export { ScriptedAgent };
@@ -106,12 +107,14 @@ Message: ${lead.message || "(none)"}
 Write the first text message to this customer now.`;
 }
 
-// The reply without the sentences that hold a link of the model's own. Links from the business's file stay.
-function withoutLinks(reply, business) {
+// The reply without the sentences that hold a link or a phone number of the model's own. Those from the business's file
+// stay, and a number the customer has or wrote.
+function withoutLinks(reply, { business, lead }) {
   const known = JSON.stringify(business).toLowerCase();
   const isLink = (word) => LINK.test(word) && !known.includes(word.toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, ""));
   const text = reply.replace(/\p{Cf}/gu, "").replace(MISSING_SPACE, ". "); // without characters nobody sees
-  const hasLink = (part) => part.split(/\s+/).some(isLink);
+  const numbers = new Set(phonesIn([JSON.stringify(business), lead.phoneE164, ...lead.transcript.filter((x) => x.role === "lead").map((x) => x.text)].join("\n")));
+  const hasLink = (part) => part.split(/\s+/).some(isLink) || phonesIn(part).some((n) => !numbers.has(n));
   return hasLink(text) ? text.split(/(?<=[.!?])\s+|\n+/).filter((part) => !hasLink(part)).join(" ") : text;
 }
 
@@ -124,6 +127,12 @@ function withTime(reply, { events = [] }) {
   if (new RegExp(`${time}${slot.endsWith("12:00") ? "|\\bnoon\\b" : ""}`, "i").test(reply)) return reply;
   return `You're booked for ${formatSlot(slot)}. ${reply}`.trim();
 }
+
+// For a visit that the model booked in this turn before it stopped: what the customer hears, or null.
+const bookedNow = (ctx) => {
+  const booking = (ctx.events || []).find((e) => e.type === "booking.created")?.booking;
+  return booking ? bookedWords(ctx, booking) : null;
+};
 
 export class ClaudeAgent {
   constructor({ client } = {}) {
@@ -153,8 +162,10 @@ export class ClaudeAgent {
       if (response.stop_reason === "refusal") {
         flagNeedsYou(ctx, "ai_declined", "model declined");
         messages.length = startLen; // drop this turn so the history stays valid
+        const booked = bookedNow(ctx);
+        if (booked) messages.push({ role: "user", content: userText }, { role: "assistant", content: booked });
         store.updateLead(lead.id, { apiMessages: messages });
-        return `Thanks! A member of our team will reach out shortly. You can also call ${business.phone}.`;
+        return booked || `Thanks! A member of our team will reach out shortly. You can also call ${business.phone}.`;
       }
 
       messages.push({ role: "assistant", content: response.content });
@@ -174,7 +185,7 @@ export class ClaudeAgent {
     }
 
     store.updateLead(lead.id, { apiMessages: messages });
-    reply = withTime(withoutLinks(reply.slice(0, REPLY_CHARS).toWellFormed(), business), ctx);
+    reply = withTime(withoutLinks(reply.slice(0, REPLY_CHARS).toWellFormed(), ctx), ctx);
     return reply || `Thanks for reaching out! A team member will follow up shortly, or call ${business.phone}.`;
   }
 }
@@ -190,19 +201,32 @@ export class FallbackAgent {
   async respond(ctx, userText) {
     const { lead, store } = ctx;
     // A tap on one of the backup's own buttons needs no reading; after that, enough for today (see leads.js).
-    if (ctx.choice || ctx.aiSpent?.()) return this.backup.respond(ctx, userText);
+    if (ctx.choice || ctx.aiSpent?.()) return this.#fromBackup(ctx, userText);
     const saved = lead.apiMessages.length;
+    const wasAsked = /\baddress\b/i.test(lead.transcript.findLast((x) => x.role === "agent")?.text || "");
     try {
       const reply = await this.primary.respond(ctx, userText);
+      // The model has no tool for the address of a visit that is booked already.
+      const visit = upcomingBookingFor(ctx, { leadId: lead.id });
+      const found = visit && !visit.address && !userText.startsWith("[Form") && findAddress(userText, { asked: wasAsked });
+      if (found) saveAddress(ctx, visit, found.address);
       // The backup's open question and menu are history now: a later "yes" answers something else.
       if (lead.pendingSlot || lead.offeredSlots?.length) store.updateLead(lead.id, { pendingSlot: null, offeredSlots: [] });
       return reply;
     } catch (err) {
-      console.error(`[agent] AI reply failed for lead ${lead.id}, sending scripted reply instead: ${describeError(err)}`);
+      console.error(`[agent] AI reply failed for request ${leadName(lead.id)}, sending scripted reply instead: ${describeError(err)}`);
       lead.apiMessages.length = Math.min(saved, lead.apiMessages.length); // keep the Claude history valid for next time
       store.updateLead(lead.id, { apiMessages: lead.apiMessages, aiError: withoutKeys(err.message) });
-      return this.backup.respond(ctx, userText);
+      return this.#fromBackup(ctx, userText);
     }
+  }
+
+  // The model reads later what was said and booked without it. For a request over a limit it is never asked again.
+  async #fromBackup(ctx, userText) {
+    const { lead, store } = ctx;
+    const reply = bookedNow(ctx) || await this.backup.respond(ctx, userText);
+    if (!lead.extra) store.updateLead(lead.id, { apiMessages: [...lead.apiMessages, { role: "user", content: userText }, { role: "assistant", content: reply }] });
+    return reply;
   }
 }
 

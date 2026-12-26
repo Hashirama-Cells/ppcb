@@ -2,10 +2,10 @@
 import crypto from "node:crypto";
 import { formSubmissionText } from "./agent.js";
 import { choicesFor } from "./choices.js";
-import { PhoneAlerts, importance, isOverdue, isQuiet, isRecent, lookAtPage, manyAlert, moreFrom, newRequestAlert, newsKey, quietAlert, reminderAlert, requestsAlert, turnAlert, untold, untoldRequests } from "./alerts.js";
+import { PhoneAlerts, calledOffAlert, importance, isCallDue, isOverdue, isQuiet, isRecent, lookAtPage, manyAlert, moreFrom, newRequestAlert, newsKey, quietAlert, reminderAlert, requestsAlert, turnAlert, untold, untoldRequests } from "./alerts.js";
 import { describeError } from "./log.js";
 import { comingDaysOff, countsHere, flagNeedsYou, handoffName, isActiveBooking, isOnlyBlock, leadName, messageCount, needsYou, openHandoffs, raisedAgain, runTool, statusWords, upcomingBookingFor, visitElsewhere } from "./tools.js";
-import { isClearStop, isThanks, normalize, sameWholeAddress, urgency, urgentAdvice, urgentWords } from "./reading.js";
+import { bare, isClearStop, isThanks, normalize, sameWholeAddress, urgency, urgentAdvice, urgentWords } from "./reading.js";
 import { normalizePhone, sendSms, smsAllowed, twilioConfigured, ownerAlertText, whoAlert } from "./sms.js";
 import { DAY_MS, TEN_MINUTES, rateLimiter, visitorLimiter } from "./limits.js";
 import { DAY_KEYS, addDays, formatSlot, localParts, worksOn } from "./scheduling.js";
@@ -20,6 +20,7 @@ export const DEFAULT_LIMITS = {
   leadsPerVisitorPerDay: null, // from one web address: a fifth of leadsPerDay unless set; raise it when a lead service sends all of them from its own
   extraLeadsPerDay: 300, // of each kind, over those limits; after that only new visitors and emergencies are kept
   visitsPerVisitorPerDay: 5, // times one web visitor can take; the owner confirms further ones
+  webVisitsPerDay: 15, // the same for all of them together, or strangers could fill the calendar with invented numbers
   aiRepliesPerDay: 1000, // after that the assistant without AI answers
   aiRepliesPerVisitorPerDay: 100,
   alertsPerHour: 20, // texts to the owner, apart from first emergencies and news about visits
@@ -48,6 +49,8 @@ const REQUEST_ALERTS = 40; // told one by one
 const REMINDERS = { emergency: 5, other: 20 }; // of each kind; emergencies past that go together
 const FEW_REQUESTS = 5; // new requests in ten minutes that are told one by one
 const LISTED = 100; // the newest requests, and as many that wait for the owner, are shown at first
+const VISITOR_TEXT = { part: 200, parts: 200 }; // characters of one visitor's messages kept in full each day, counted in parts
+const KEPT_CHARS = 100; // of each message after that
 const HOUR_MS = 60 * 60 * 1000;
 const READ_CHARS = 2000; // of a very long message, this much of each end is read for stops and emergencies
 const SHOWN = ["name", "phone", "phoneE164", "email", "address", "service", "message", "source", "status", "statusReason", "createdAt"];
@@ -87,6 +90,7 @@ export class LeadService {
     this.visitorLeadsKept = visitorLimiter({ limit: Math.max(VISITOR_KEPT, 3 * leadsPerVisitorPerDay), windowMs: DAY_MS });
     this.firstForms = visitorLimiter({ limit: FIRST_FORMS, windowMs: DAY_MS });
     this.visits = visitorLimiter({ limit: visitsPerVisitorPerDay, windowMs: DAY_MS });
+    this.visitorText = visitorLimiter({ limit: VISITOR_TEXT.parts, windowMs: DAY_MS });
     this.ai = rateLimiter({ limit: aiRepliesPerDay, windowMs: DAY_MS });
     this.visitorAi = visitorLimiter({ limit: aiRepliesPerVisitorPerDay, windowMs: DAY_MS });
     this.alerts = {
@@ -245,7 +249,7 @@ export class LeadService {
     const keys = news.map(newsKey);
     for (const key of keys) this.ringing.add(key);
     const ring = async () => {
-      if (!await this.phoneAlerts.send(alert)) return;
+      if (!await this.phoneAlerts.send(alert, { share })) return;
       await this.store.saveTogether(async () => {
         this.#mark(news);
         if (!this.#owed().length) this.phoneAlerts.works();
@@ -374,6 +378,11 @@ export class LeadService {
     const isOff = (day) => daysOff.some((d) => d.from <= day && day <= d.to);
     const isLate = (h) => isOverdue(h, business, now, isOff);
     const isOwed = new Set(names(all));
+    // Visits he cancelled, and nobody told the customer.
+    const toCall = this.#toCall().filter((b) => !b.remindedAt && this.store.getLead(b.leadId) && isCallDue(b, business, now, isOff))
+      .map((booking) => [{ lead: this.store.getLead(booking.leadId), what: "remindedAt", booking }]).filter((news) => !isRinging(news));
+    this.#tellTogether("called off", toCall, { alert: (lists) => calledOffAlert(names(lists), business) });
+
     const reminders = (list, isPart) => list.filter((l) => !isOwed.has(l))
       .map((lead) => openHandoffs(lead).filter((h) => !h.remindedAt && isPart(h)).map((handoff) => ({ lead, what: "remindedAt", handoff })))
       .filter((news) => news.length && !isRinging(news));
@@ -448,7 +457,7 @@ export class LeadService {
     const result = await (isForm ? this.store.saved() : Promise.resolve()).then(send)
       .catch((err) => ({ sent: false, reason: describeError(err) }));
     if (result.sent) return true;
-    console.error(`reply to lead ${lead.id} not texted: ${result.reason}`);
+    console.error(`reply to request ${leadName(lead.id)} not texted: ${result.reason}`);
     if (isForm) this.store.updateLead(lead.id, { texted: null }); // so the next form may be texted
     // They heard nothing, so a person has to reach out. Someone who said stop needs no more from us.
     if (lead.status !== "opted_out") this.#noAnswer(turn, `our text to them could not be sent (${result.reason})`);
@@ -611,6 +620,14 @@ export class LeadService {
     return this.agent.respond(ctx, userText);
   }
 
+  // Why the owner has to confirm the next visit somebody books on the web, or null.
+  #noMoreVisits(visitor) {
+    if (this.visits.spent(visitor)) return "several visits came from the same connection today";
+    const since = this.now() - DAY_MS;
+    const today = this.#visits().filter((b) => Date.parse(b.createdAt) >= since && !this.store.getLead(b.leadId)?.phoneProven);
+    return today.length >= this.limits.webVisitsPerDay ? "unusually many visits were booked on the website today" : null;
+  }
+
   // Stops are honoured here, before any assistant sees the message.
   // What is typed on the web is answered on the web; only a form's first answer is also texted.
   async #turn(turn, userText, { ownWords = userText, isForm = false, visitor = null, choice = null } = {}) {
@@ -620,7 +637,7 @@ export class LeadService {
     const pass = () => { for (const e of events.splice(0)) this.#emit(e, turn); };
     const ctx = { ...this.ctx(lead, events), choice };
     ctx.aiSpent = () => Boolean(lead.extra) || Boolean(visitor && !this.visitorAi(visitor)) || !this.ai("");
-    if (visitor && this.business.demo !== true) ctx.visits = { spent: () => this.visits.spent(visitor), add: () => this.visits(visitor) };
+    if (visitor && this.business.demo !== true) ctx.visits = { spent: () => this.#noMoreVisits(visitor), add: () => this.visits(visitor) };
     const stop = this.#isStop(lead, ownWords); // read first: "cancel" may be about the visit that was called off
     const reply = await this.#respond(turn, { isForm, stop }, async (calledOff) => {
       ctx.calledOff = calledOff;
@@ -678,6 +695,8 @@ export class LeadService {
     const sentBefore = key && [...this.#leads(), ...[...this.aside.values()].map((a) => a.lead)].find((l) => l.key === key || l.transcript[0]?.key === key);
     return this.#once(key, sentBefore, async () => {
       if (isOver) this.#tooManyFromHere();
+      // Their page was opened before the business was set back to a demo, so it doesn't say that this is one.
+      if (fields.fromCustomerPage && this.business.demo === true) throw new ConflictError(`Requests can't be sent here right now. Please call ${this.business.phone}.`);
       if (!fields.phone && !fields.email) throw new ValidationError("phone or email is required");
       const isCalm = !this.#urgency(ends(fields.message));
       return fields.isBot && isCalm ? this.#setAside(fields, key) : this.#newRequest(fields, { visitor, key });
@@ -720,6 +739,7 @@ export class LeadService {
     const said = ends(fields.message);
     const advice = this.#urgency(said) === "sure" ? urgentAdvice(normalize(said), this.business) : "";
     const { extra, isFull } = this.#overLimit(normalizePhone(fields.phone), { visitor, advice });
+    if (extra === "visitor" && !advice) fields = { ...fields, message: said.slice(0, SHORT_CHARS) }; // the tenth form of one sender holds no more than that
     if (isFull && advice && said.length > SHORT_CHARS) {
       const { words } = urgentWords(said, this.business.niche, SHORT_CHARS);
       if (this.#urgency(words) === "sure") fields = { ...fields, message: words };
@@ -791,6 +811,14 @@ export class LeadService {
     return mine;
   }
 
+  // One sender could fill the file with long messages, and every business shares it. All of each is still read and answered.
+  #hasWrittenMuch(visitor, chars) {
+    if (this.business.demo === true) return false; // trials have their own limit (see trimTrials in store.js)
+    let isOver = false;
+    for (let n = 0; n < chars && !isOver; n += VISITOR_TEXT.part) isOver = !this.visitorText(visitor);
+    return isOver;
+  }
+
   // The message goes into the conversation at once. Answers {entry, answer}: what was added, and what writes
   // the reply. A stop doesn't wait for its turn, and is marked as soon as answer() is called.
   // A text stays open until its own answer has gone out, or the owner has it on his list.
@@ -801,8 +829,10 @@ export class LeadService {
     if (!clean) throw new ValidationError("text is required");
     const before = messageCount(lead);
     const tooMany = before >= this.limits.messagesPerLead;
-    const late = lead.status === "opted_out" || (tooMany && !this.#isStop(lead, full));
-    const entry = { role: "lead", text: clean, at: new Date().toISOString(), ...(late && { late }), ...(byText && { open: true }) };
+    const isBack = byText && lead.status === "opted_out" && WANTS_BACK.test(bare(normalize(full)));
+    const late = !isBack && (lead.status === "opted_out" || (tooMany && !this.#isStop(lead, full)));
+    const isLong = visitor && clean.length > KEPT_CHARS && this.#urgency(full) !== "sure" && this.#hasWrittenMuch(visitor, clean.length);
+    const entry = { role: "lead", text: isLong ? `${clean.slice(0, KEPT_CHARS).toWellFormed()}...` : clean, at: new Date().toISOString(), ...(late && { late }), ...(byText && { open: true }) };
     if (byText) turn.entry = entry;
     lead.transcript.push(entry);
     lead.messageCount = before + 1;
@@ -810,7 +840,7 @@ export class LeadService {
     const old = late && lead.transcript.filter((t) => t.late).at(-LATE_KEPT - 1);
     if (old) lead.transcript.splice(lead.transcript.indexOf(old), 1);
     this.store.save();
-    const answer = () => this.#answer(turn, { full, clean, tooMany, late, visitor, choice }).then((result) => {
+    const answer = () => this.#answer(turn, { full, clean, tooMany, late, isBack, visitor, choice }).then((result) => {
       if (turn.key && result.reply === null) entry.key = turn.key; // no answer is the answer
       return { ...result, choices: turn.choices };
     }).finally(() => {
@@ -822,10 +852,14 @@ export class LeadService {
     return { entry, answer: () => (stop ? answer() : this.#inTurn(lead, answer)) };
   }
 
-  async #answer(turn, { full, clean, tooMany, late, visitor, choice }) {
+  async #answer(turn, { full, clean, tooMany, late, isBack, visitor, choice }) {
     const { lead } = turn;
     const byText = Boolean(turn.entry);
     turn.before = new Set(this.#notAlerted(lead).map(newsKey)); // others may have been answered while this one waited
+    if (lead.status === "opted_out" && isBack) {
+      for (const l of this.#leads().filter((x) => x.phoneE164 === lead.phoneE164 && x.status === "opted_out")) this.store.updateLead(l.id, { status: "contacted", statusReason: null, stopUnsaid: undefined });
+      return { lead, reply: await this.#respond(turn, {}, () => `You'll get our messages again. Reply STOP to end them. How can ${this.business.name.replace(/\.$/, "")} help?`) };
+    }
     if (lead.status === "opted_out") {
       // The first time it could not be saved or confirmed, so it was sent again.
       if (byText && lead.stopUnsaid && this.#isStop(lead, full)) {
@@ -984,18 +1018,23 @@ export class LeadService {
     return localParts(this.now(), this.business.timezone || "UTC").date;
   }
 
+  // Visits he cancelled whose customer hasn't heard of it, also for some days after they would have been.
+  #toCall() {
+    const from = addDays(this.#today(), -NEWS_DAYS);
+    const all = this.store.listBookings().filter((b) => countsHere(this.business, b));
+    return all.filter((b) => b.cancelledAt && !b.toldAt && !b.calledAt && b.slot.slice(0, 10) >= from)
+      .filter((b) => !all.some((v) => v.createdAt > b.createdAt && this.#sameAgain(v, b))); // the newest one says it all
+  }
+
   // What the owner's page needs for days off, and the cancelled visits he still has to call about.
   calendar() {
     const today = this.#today();
-    const all = this.store.listBookings().filter((b) => countsHere(this.business, b));
     return {
       today,
       lastDay: addDays(today, OFF_AHEAD),
       closedDays: DAY_KEYS.filter((d) => !this.business.hours?.[d]),
       daysOff: comingDaysOff(this.ctx(null, [])),
-      calledOff: all
-        .filter((b) => b.cancelledAt && !b.toldAt && !b.calledAt && b.slot.slice(0, 10) >= today)
-        .filter((b) => !all.some((v) => v.createdAt > b.createdAt && this.#sameAgain(v, b))) // the newest one says it all
+      calledOff: this.#toCall()
         .map((b) => ({ id: b.id, leadId: leadName(b.leadId), slot: b.slot, service: b.service, address: b.address, canUndo: !this.#whyNoUndo(b) })),
     };
   }
@@ -1025,14 +1064,15 @@ export class LeadService {
       list = [...list.filter((d) => !overlaps(d)), whole].sort((a, b) => a.from.localeCompare(b.from));
       if (list.filter(isComing).length > OFF_ENTRIES) throw new ValidationError("Your list of days off is full. Remove one first.");
     }
-    this.store.updateSettings({ daysOff: list });
+    this.store.allOrNothing(() => this.store.updateSettings({ daysOff: list }));
     return this.calendar();
   }
 
   // The owner cancels a visit or takes that back ("undo"), says he has called the customer about it or
   // takes that back ("uncalled").
   // Whoever comes second, or from an old page, gets a plain answer and changes nothing.
-  changeVisit({ id, action }) {
+  changeVisit(change) { return this.store.allOrNothing(() => this.#changeVisit(change)); }
+  #changeVisit({ id, action }) {
     const visit = this.store.listBookings().find((b) => b.id === id && countsHere(this.business, b));
     if (!visit) throw new NotFoundError("That visit isn't there any more.");
     if (action === "cancel") {
@@ -1065,7 +1105,8 @@ export class LeadService {
   // The owner dealt with these hand-offs, or takes that back (undo). Only the ones named, so something
   // that came in after his page was loaded stays open. Doing it twice changes nothing.
   // leadId: as in the lists. seen: when the newest customer message on his screen was written.
-  handled({ leadId, handoffs: names, seen, undo = false }) {
+  handled(change) { return this.store.allOrNothing(() => this.#handled(change)); }
+  #handled({ leadId, handoffs: names, seen, undo = false }) {
     const lead = this.#leads().find((l) => leadName(l.id) === leadId);
     if (!lead) throw new NotFoundError("request not found");
     const changed = [];
@@ -1099,7 +1140,8 @@ export class LeadService {
   about() {
     const { name, timezone, demo, ownerPhone } = this.business;
     const leads = this.#requests();
-    return { name, timezone, demo: demo === true, textAlerts: Boolean(this.smsEnabled && normalizePhone(ownerPhone)), all: { requests: leads.length, needs: leads.filter((l) => openHandoffs(l).length).length } };
+    const isPaused = demo === true && leads.some((l) => l.demo === false); // it was live before
+    return { name, timezone, demo: demo === true, ...(isPaused && { isPaused }), textAlerts: Boolean(this.smsEnabled && normalizePhone(ownerPhone)), all: { requests: leads.length, needs: leads.filter((l) => openHandoffs(l).length).length } };
   }
 
   // The leads as the dashboard and the owner's page show them. Only what is listed here: a lead also
@@ -1112,14 +1154,16 @@ export class LeadService {
     const rank = (l) => (openHandoffs(l, "emergency").length ? 0 : 3) + (l.phoneProven ? 0 : l.extra === "visitor" ? 2 : 1); // from a real phone first
     const waiting = leads.filter((l) => openHandoffs(l).length).map((l) => [rank(l), l]).sort(([a], [b]) => a - b).map(([, l]) => l);
     const today = this.#today();
-    const coming = this.store.listBookings().filter((b) => b.slot.slice(0, 10) >= today).map((b) => b.leadId);
+    const notTold = new Set(this.#toCall().map((b) => b.leadId));
+    const coming = [...notTold, ...this.store.listBookings().filter((b) => b.slot.slice(0, 10) >= today).map((b) => b.leadId)];
     const listed = new Set([...leads.slice(0, limit), ...waiting.slice(0, limit)].map((l) => l.id).concat(coming));
     return leads.filter((l) => listed.has(l.id)).map((l) => ({
       id: leadName(l.id),
       ...Object.fromEntries(SHOWN.map((key) => [key, l[key]])),
       transcript: l.transcript.map(({ role, text, at }) => ({ role, text, at })),
       needs: openHandoffs(l).map((h) => ({ name: handoffName(h), kind: h.kind, reason: h.reason, at: h.at, again: h.again })),
-      statusWords: statusWords(l, visits.has(l.id)),
+      statusWords: statusWords(l, visits.has(l.id), notTold.has(l.id)).map((w) => (w === "Replied" && !l.handoffs?.length ? "No visit yet" : w)), // whom "6 customers haven't answered" is about
+      isTrial: l.demo === true,
       waitingFor: openHandoffs(l).map((h) => h.reason),
       continuedByText: byText.has(l.id),
       manyFromSender: l.extra === "visitor", // sorted after the others on the owner's page
@@ -1135,10 +1179,11 @@ export class LeadService {
     const total = new Set(leads.map(customer)).size;
     const withVisit = new Set(this.#visits().map((b) => b.leadId));
     const booked = new Set(leads.filter((l) => withVisit.has(l.id)).map(customer)).size;
+    const notTold = new Set(this.#toCall().map((b) => b.leadId));
     return {
       leads: total,
       booked,
-      needsHuman: new Set(leads.filter(needsYou).map(customer)).size,
+      needsHuman: new Set(leads.filter((l) => needsYou(l) || notTold.has(l.id)).map(customer)).size,
       bookingRate: total ? booked / total : 0,
       avgFirstResponseMs: times.length ? Math.round(times.reduce((a, b) => a + b, 0) / times.length) : null,
     };
@@ -1162,6 +1207,9 @@ function ends(text) {
   const all = customersOwn(String(text || "")).trim();
   return all.length <= 2 * READ_CHARS ? all : `${all.slice(0, READ_CHARS)}\n${all.slice(-READ_CHARS)}`;
 }
+
+// From a phone that said STOP before: START is what the phone companies know, too.
+const WANTS_BACK = /^(?:(?:please|yes|ok) )*(?:start|unstop|resubscribe|subscribe)(?: (?:again|please|texts?|messages))*$|^(?:(?:please|yes|ok|you can) )*(?:text|message) me again(?: please)?$/;
 
 // "[Office note]" and "[Form submission]" start the messages this program writes itself. In what a
 // customer types they lose the bracket that makes them count.

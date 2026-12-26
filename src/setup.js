@@ -5,7 +5,7 @@ import path from "node:path";
 import Anthropic from "@anthropic-ai/sdk";
 import { alertServer } from "./alerts.js";
 import { MODEL, detectMode } from "./agent.js";
-import { isProduction, ownerLink } from "./auth.js";
+import { LONG_PASSWORD, isProduction, ownerLink } from "./auth.js";
 import { phoneSetting, publicUrl } from "./config.js";
 import { DAY_MS } from "./limits.js";
 import { describeError } from "./log.js";
@@ -16,7 +16,7 @@ const warn = (label, detail) => ({ label, status: "warn", detail });
 const bad = (label, detail) => ({ label, status: "error", detail });
 const off = (label, detail) => ({ label, status: "off", detail });
 
-export const isShortPassword = (env) => String(env.ADMIN_TOKEN || "").length < 20;
+export const isShortPassword = (env) => String(env.ADMIN_TOKEN || "").length < LONG_PASSWORD;
 function checkPassword(env) {
   const label = "Dashboard password";
   if (!env.ADMIN_TOKEN) return warn(label, "Not set. On your own computer LeadBot makes up a new one at every start and shows it there. Online, set ADMIN_TOKEN.");
@@ -77,6 +77,19 @@ function checkStorage(env, dataFile, lastFailed) {
     return warn(label, "Saving works, but not on Render's disk, so leads are lost when the app restarts. Set DATA_FILE=/data/db.json and add a disk.");
   }
   return ok(label, "Leads and bookings are being saved.");
+}
+
+// The whole file is kept in the memory, and a small server has little of it.
+const MB = 1_000_000;
+const FILE_MB = { full: 60, filling: 25 };
+function sizeLine(dataFile) {
+  const label = "Size of the data file";
+  let size = 0;
+  try { size = Math.round(fs.statSync(dataFile).size / MB); } catch { return []; } // nothing saved yet
+  const what = "Download a backup, then delete old requests or businesses that ended.";
+  if (size >= FILE_MB.full) return [bad(label, `${size} MB. LeadBot is slow by now and may soon not start again. ${what}`)];
+  if (size >= FILE_MB.filling) return [warn(label, `${size} MB. From ${FILE_MB.full} MB on LeadBot gets slow. ${what}`)];
+  return [];
 }
 
 // Only shown when the business meant to be the default isn't running.
@@ -146,7 +159,7 @@ function backupLine(services, lastBackup) {
 
 export function createSetupChecker({ env = process.env, services, skipped = [], warnings = [], defaults = {}, dataFile, lastBackup = null, fetch: doFetch = fetch, makeAnthropic = () => new Anthropic(), cacheMs = 5 * 60 * 1000 }) {
   let cached = null;
-  const withFresh = (result) => ({ ...result, checks: [...result.checks, ...backupLine(services, lastBackup)], businesses: businessLines({ services, skipped, warnings, env }) });
+  const withFresh = (result) => ({ ...result, checks: [...result.checks, ...sizeLine(dataFile), ...backupLine(services, lastBackup)], businesses: businessLines({ services, skipped, warnings, env }) });
   // Only what asks other services is kept for a while.
   return async ({ refresh = false } = {}) => {
     if (cached && !refresh && Date.now() - cached.at < cacheMs) return withFresh(cached.result);

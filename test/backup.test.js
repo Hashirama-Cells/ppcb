@@ -185,8 +185,13 @@ test("deleting a customer takes everything under that number, in that business o
   for (const name of ["", "Ann", undefined]) assert.equal((await a.customer({ ...what, action: "delete", name, check: seen.check })).status, 400);
   assert.equal((await a.customer({ ...what, action: "delete", name: MARIA.name })).status, 409, "without having looked");
   await a.svc.message(lead.id, "one more thing");
-  assert.equal((await a.customer({ ...what, action: "delete", name: MARIA.name, check: seen.check })).status, 409, "something new came in");
-  assert.equal(a.svc.leadList().length, 3);
+  assert.equal((await a.customer({ ...what, action: "show" })).data.check, seen.check, "somebody who keeps writing doesn't hold it up");
+  await a.svc.message(lead.id, "please call me");
+  const later = (await a.customer({ ...what, action: "show" })).data;
+  assert.equal((await a.customer({ ...what, action: "delete", name: MARIA.name, check: seen.check })).status, 409, "needs him now");
+  await a.svc.intake({ ...MARIA, message: "and one more" });
+  assert.equal((await a.customer({ ...what, action: "delete", name: MARIA.name, check: later.check })).status, 409, "something new came in");
+  assert.equal(a.svc.leadList().length, 4);
   assert.equal((await a.deleteCustomer(lead, " maria  LOPEZ ")).status, 200);
   assert.deepEqual([a.svc.leadList().map((l) => l.name), a.svc.bookingList(), a.other.leadList().length], [["Ann"], [], 1]);
   assert.ok(!a.svc.store.bookedSlots().has(visit.slot));

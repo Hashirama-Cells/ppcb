@@ -312,11 +312,13 @@ function drawNeeds(leads) {
   const list = leads.filter((l) => l.needs.length)
     .sort((a, b) => isUrgent(b) - isUrgent(a) || Boolean(a.manyFromSender) - Boolean(b.manyFromSender) || waitingSince(a).localeCompare(waitingSince(b)));
   const { needs: left } = data.left;
+  const toCall = data.calendar.calledOff.length;
   $("needs").replaceChildren(
     el("h2", {}, list.length ? `Needs you (${list.length + left})` : "Needs you"),
     ...(left ? [el("p", { class: "banner" }, `${left} more are waiting for you than this page shows. These are the most urgent and newest ones.`), el("p", { class: "actions" }, loadMore("needs-more"))] : []),
     ...each(list, needCard),
-    ...(list.length ? [] : [el("p", { class: "card muted" }, "Nobody is waiting for you right now.")]));
+    ...(list.length ? [] : [el("p", { class: "card muted" }, toCall === 0 ? "Nobody is waiting for you right now."
+      : `${toCall === 1 ? "One customer doesn't" : `${toCall} customers don't`} know yet that you cancelled their visit. Please call them. See "Upcoming visits" below.`)]));
 }
 
 // Asks the server for more of them.
@@ -338,6 +340,9 @@ function drawVisits(leads, bookings, calendar) {
     ...(list.length ? [] : [el("p", { class: "card muted" }, "No visits booked yet.")]));
 }
 
+// Made while the business is paused. The other visits in the list are real.
+const trialNote = ({ demo }) => demo && data.about.isPaused && el("p", { class: "muted" }, "Trial: booked during the break.");
+
 function visitCard(b, lead, calendar) {
   const address = b.address || lead?.address;
   const ask = (id) => {
@@ -349,6 +354,7 @@ function visitCard(b, lead, calendar) {
   return el("article", { class: "card", "data-spot": `visit-${b.id}` },
     el("p", { class: "when" }, slotWords(b.slot)),
     whoAndWhat(lead, b),
+    trialNote(b),
     el("p", { class: address ? "" : "muted" }, address || "No address yet. Ask for it when you call."),
     isOff(b.slot.slice(0, 10), calendar) && el("p", { class: "warn" }, "You blocked this day, but this visit is still on. Call them if it can't go ahead."),
     el("p", { class: "actions" },
@@ -372,7 +378,7 @@ function cancelledCard(b, lead) {
     el("p", { class: "when" }, `Cancelled: ${slotWords(b.slot)}`),
     whoAndWhat(lead, b),
     address && el("p", {}, address),
-    el("p", { class: "warn" }, el("strong", {}, "Call them, they haven't been told."),
+    el("p", { class: "warn" }, el("strong", {}, b.slot.slice(0, 10) < ymd(new Date()) ? "They were never told. Please call them." : "Call them, they haven't been told."),
       lead?.status === "opted_out" ? " They asked for no more messages, so only a call can tell them." : " If they write to us first, the assistant tells them."),
     el("p", { class: "actions" }, callOr(lead), button("called", "I told them")),
     b.canUndo && el("p", { class: "actions apart" }, button("undo", "Undo: put this visit back")));
@@ -410,7 +416,7 @@ function alertWords({ about, alerts }) {
 
 function drawBanner({ about, alerts }) {
   const isBad = isFailing(alerts) || (alerts.state === "on" && Boolean(alerts.missingAt));
-  $("alerts").textContent = `${about.demo ? "This is a demo: these requests come from people trying it out. " : ""}${alertWords({ about, alerts })}`;
+  $("alerts").textContent = `${about.isPaused ? "LeadBot is paused. The requests and visits from before the break are real; the ones marked Trial are not. " : about.demo ? "This is a demo: these requests come from people trying it out. " : ""}${alertWords({ about, alerts })}`;
   $("alerts").classList.toggle("bad", isBad || (alerts.state !== "on" && !about.demo));
   $("alerts-go").hidden = !isBad && !isOtherPhone(alerts) && alerts.state !== "unconfirmed";
   $("go-alerts").textContent = isBad ? "Look at phone alerts" : "Set up phone alerts";
@@ -643,7 +649,7 @@ function drawRequests(leads) {
   const isLoaded = !data.left.requests || shown + PAGE <= limit;
   $("requests").replaceChildren(el("h2", {}, "All requests"), ...each(leads.slice(0, shown), (lead) => {
     const id = `all-${lead.id}`;
-    const row = conversation(lead, id, el("span", {}, el("strong", {}, nameOf(lead)), " ", lead.statusWords.flatMap((w) => [pill(w), " "]), el("br"),
+    const row = conversation(lead, id, el("span", {}, el("strong", {}, nameOf(lead)), " ", [...lead.statusWords, ...(lead.isTrial && data.about.isPaused ? ["Trial"] : [])].flatMap((w) => [pill(w), " "]), el("br"),
       el("span", { class: "muted" }, [lead.service, when(lead.createdAt)].filter(Boolean).join(" · "))));
     row.append(el("p", { class: "actions" }, callButton(lead) || ""));
     return el("article", { class: "card request", "data-spot": id }, row);

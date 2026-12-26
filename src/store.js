@@ -55,6 +55,7 @@ export class Store {
     this.together = 0; // requests from customers being worked on right now
     this.writing = null; // the write they are waiting for
     this.saves = 0; // how many worked
+    this.undo = null; // what puts everything back, inside allOrNothing
     this.restUntil = 0; // after a long write others get their turn first
     if (file && fs.existsSync(file)) this.data = readData(file);
     if (this.data.backup?.note) { // started from a downloaded copy, which others may have too
@@ -65,7 +66,7 @@ export class Store {
 
   // At once, except inside saveTogether.
   save() {
-    if (!this.file) return;
+    if (!this.file || this.undo) return;
     if (!this.together) return this.#write();
     this.writing ??= new Promise((done, failed) => setTimeout(() => {
       this.writing = null;
@@ -111,6 +112,25 @@ export class Store {
     }
   }
 
+  // What the owner or the operator changes is on the disk when he reads that it worked. When it can't be saved, nothing
+  // was changed: a visit he couldn't cancel isn't shown as cancelled.
+  allOrNothing(work) {
+    const undo = (this.undo = []);
+    try {
+      const result = work();
+      if (undo.length && this.file) this.#write();
+      return result;
+    } catch (err) {
+      for (const putBack of undo.reverse()) putBack();
+      throw err;
+    } finally { this.undo = null; }
+  }
+  #patch(record, patch) {
+    const old = Object.fromEntries(Object.keys(patch).map((key) => [key, record[key]]));
+    this.undo?.push(() => Object.assign(record, old));
+    return Object.assign(record, patch);
+  }
+
   // When the last whole backup was made that arrived. A restored one says it about itself.
   lastBackup() {
     const { madeAt, of } = this.data.backup || {};
@@ -143,7 +163,7 @@ export class Store {
   updateLead(id, patch) {
     const lead = this.getLead(id);
     if (!lead) return null;
-    Object.assign(lead, patch);
+    this.#patch(lead, patch);
     this.save();
     return lead;
   }
@@ -157,6 +177,7 @@ export class Store {
       save: () => store.save(),
       saved: () => store.saved(),
       saveTogether: (work) => store.saveTogether(work),
+      allOrNothing: (work) => store.allOrNothing(work),
       saveFailed: () => store.saveFailed,
       saves: () => store.saves,
       updateLead: (id, patch) => (this.getLeadFor(businessId, id) ? store.updateLead(id, patch) : null),
@@ -166,7 +187,9 @@ export class Store {
       // link and its days off.
       settings: () => (Object.hasOwn(store.data.settings, businessId) && store.data.settings[businessId]) || {},
       updateSettings(patch) {
-        store.data.settings[businessId] = { ...this.settings(), ...patch };
+        const old = store.data.settings;
+        store.undo?.push(() => { store.data.settings = old; });
+        store.data.settings = { ...old, [businessId]: { ...this.settings(), ...patch } };
         store.save();
       },
 
@@ -267,7 +290,7 @@ export class Store {
       updateBooking(id, patch) {
         const booking = store.data.bookings.find((b) => b.id === id && mine(b));
         if (!booking) return null;
-        Object.assign(booking, patch);
+        store.#patch(booking, patch);
         store.save();
         return booking;
       },

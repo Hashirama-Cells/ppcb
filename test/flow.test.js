@@ -145,7 +145,8 @@ test("if Claude fails, the customer still gets a scripted reply", async () => {
   const { service } = setup(new FallbackAgent(new ClaudeAgent({ client })));
   const { lead, reply } = await service.intake({ name: "Kim", phone: "555", service: "Leak repair" });
   assert.match(reply, /^Hi Kim, this is Riley/);
-  assert.equal(lead.apiMessages.length, 0);
+  assert.deepEqual(lead.apiMessages.map((m) => m.role), ["user", "assistant"]); // what was said meanwhile, for when it works again
+  assert.equal(lead.apiMessages[1].content, reply);
   assert.match(lead.aiError, /invalid x-api-key/);
   const r2 = await service.message(lead.id, "1");
   assert.match(r2.reply, /You're booked/);

@@ -38,7 +38,8 @@ export function leadFields(body) {
   if (consent !== undefined && !["string", "boolean"].includes(typeof consent)) throw new ValidationError('"smsConsent" must be true or false.');
   fields.smsConsent = consent === true || consent === "true" || consent === "on";
   const isBot = typeof given(body, TRAP) === "string" && body[TRAP].trim() !== "";
-  return { ...fields, ...requestId(body), ...(isBot && { isBot }) };
+  const fromCustomerPage = given(body, "fromCustomerPage") === true;
+  return { ...fields, ...requestId(body), ...(isBot && { isBot }), ...(fromCustomerPage && { fromCustomerPage }) };
 }
 
 export function messageText(body) {

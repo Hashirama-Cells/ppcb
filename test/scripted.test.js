@@ -107,7 +107,7 @@ test("uses the address from the form, or from a text before booking", async () =
 
 test("handles a person request, cancelling, not interested and wrong number", async () => {
   const a = await chat(roofer);
-  assert.match(await a.say("Can I just talk to someone?"), /I've asked someone from Blue Ribbon .* to call you at 9105550123/);
+  assert.match(await a.say("Can I just talk to someone?"), /I've asked someone from Blue Ribbon .* to call you at \(910\) 555-0123/);
   assert.equal(a.lead.status, "needs_human");
   const b = await chat(roofer);
   await b.say("1");

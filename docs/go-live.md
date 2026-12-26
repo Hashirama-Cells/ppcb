@@ -102,7 +102,7 @@ This is how every client starts.
 
 **Doesn't work:** nobody gets a text, neither the customer nor he. The customer reads the answers only on that page, on that phone, for about a day. If a customer closes the page, only a call reaches them. A request from his old website form or a lead ad reaches him, but that customer sees no answer.
 
-**Tell him:** "Your customers write on your page and get an answer there. Your phone rings. If someone doesn't pick a time, please call them. The app can be late, so look at your page once or twice a day. In an emergency people are told to call you."
+**Tell him:** "Your customers write on your page and get an answer there. Your phone rings. If someone doesn't pick a time, please call them. The app can be late, so look at your page once or twice a day. In an emergency people are told to call you. If you cancel a visit, call them, then press 'I told them'."
 
 ## Texting later
 
@@ -121,10 +121,10 @@ Only if he wants it and you have the time. The phone companies must approve his 
 3. Look at the visits that are still coming up. He keeps them himself.
 4. Tell the assistant to set `"demo": true` for `<id>` and push it. **It worked when** the checklist says "Demo" at his name.
 
-His data stays. During the break **no alert comes for new requests**, and whatever people send counts as a trial: it leaves the lists when he is live again.
+His data stays. During the break **no alert comes for new requests**, and whatever new people send counts as a trial: it leaves the lists when he is live again. Customers from before the break can't book on a page they still have open. They are told to call him, and what they ask for is on his list when he goes on.
 
 **To start again:**
-1. Look at "Leads" on the dashboard while he is still a demo. If a real customer wrote during the break, give him the name and number now, then delete that request: it leaves the lists in the next step.
+1. Look at "Leads" and "Bookings" on the dashboard while he is still a demo. If a real customer wrote or booked during the break, give him the name, the number and the time now, then delete that request: it leaves the lists in the next step, with its visit.
 2. Tell the assistant to set `"demo": false` and push it.
 3. Do step 7 again, with a new test on his phone. The checklist stays red until he presses **It arrived and made a sound**. Then do steps 8 to 10.
 4. Turn the payments on again in Stripe, or send him the monthly link if you cancelled it. The link goes back on his website.
@@ -147,3 +147,5 @@ The agreement gives you 30 days for the copy and the deleting (steps 4, 6 and 8)
 ## If something is lost
 
 There is no button to put a backup back. The README says what is possible ([Backup, restoring and deleting](../README.md#backup-restoring-and-deleting)). Tell your coding assistant first, and don't delete anything meanwhile.
+
+If LeadBot itself ever goes back to a version from before owner links, their phones forget the links. Once the newer version runs again, press **Replace the link** for every client and send the new ones.

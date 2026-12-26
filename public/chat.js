@@ -94,7 +94,7 @@ export function startChat(business) {
     if (path !== "/leads") reveal(own);
     let answer;
     try {
-      answer = await call(`/api/b/${business.id}/leads${state.leadId ? `/${state.leadId}` : ""}${path === "/leads" ? "" : path}`, { body: { ...body, requestId: id }, wait: WAIT_MS });
+      answer = await call(`/api/b/${business.id}/leads${state.leadId ? `/${state.leadId}` : ""}${path === "/leads" ? "" : path}`, { body: { ...body, requestId: id, ...(isLive && path === "/leads" && { fromCustomerPage: true }) }, wait: WAIT_MS });
     } catch (err) {
       if (mine !== round) return;
       isBusy = false;

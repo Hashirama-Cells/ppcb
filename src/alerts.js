@@ -7,7 +7,7 @@ import { publicUrl } from "./config.js";
 import { ConflictError, TooManyRequestsError, ValidationError } from "./leads.js";
 import { DAY_MS, TEN_MINUTES, rateLimiter } from "./limits.js";
 import { firstName } from "./reading.js";
-import { formatSlot, openMinutes } from "./scheduling.js";
+import { formatSlot, localParts, openMinutes } from "./scheduling.js";
 import { isActiveBooking, openHandoffs } from "./tools.js";
 
 const WAIT_MS = 8000;
@@ -37,18 +37,26 @@ function ownerPage(env, id) {
 // emergencies of live businesses stop earlier: demos first, then new requests and reminders ("later"), then the others.
 const DAY_ROOM = { demo: 75, later: 110, other: 150 };
 const DEMO_ROOM = 30; // for one demo
+// What one business sends takes little from the others: past the first ones, once the shared room is used up, its
+// emergencies ring together (see #tellTogether in leads.js), and each of the others still has a few of its own.
+const OWN_ROOM = { emergency: 30, other: 10 };
+const TOGETHER_MS = 30 * 60_000;
 const REFUSED_MS = 30 * 60_000; // after "too many" only those emergencies are tried for a while
 export function alertRoom() {
-  let sent = []; // {at, id}
+  let sent = []; // {id, at, share}
   let refusedAt = -Infinity;
   return {
-    add: (id, at) => { sent.push({ id, at }); },
+    add: (id, at, share = "other") => { sent.push({ id, at, share }); },
     refused: (at) => { refusedAt = at; },
     has({ id, demo }, share, at) {
       sent = sent.filter((s) => at - s.at < DAY_MS);
-      if (demo !== true && share === "emergency") return true;
+      const own = sent.filter((s) => s.id === id);
+      if (demo !== true && share === "emergency") {
+        const urgent = own.filter((s) => s.share === share);
+        return sent.length < DAY_ROOM.other || urgent.length < OWN_ROOM.emergency || at - urgent.at(-1).at >= TOGETHER_MS;
+      }
       if (at - refusedAt < REFUSED_MS) return false;
-      return demo === true ? sent.length < DAY_ROOM.demo && sent.filter((s) => s.id === id).length < DEMO_ROOM : sent.length < DAY_ROOM[share];
+      return demo === true ? sent.length < DAY_ROOM.demo && own.length < DEMO_ROOM : sent.length < DAY_ROOM[share] || own.filter((s) => s.share !== "emergency").length < OWN_ROOM.other;
     },
   };
 }
@@ -91,10 +99,14 @@ export const manyAlert = (leads) => write(`News from ${leads.length} customers`,
 // Several customers in one alert, or the one there is by name.
 export const requestsAlert = (leads, business) => (leads.length === 1
   ? newRequestAlert(leads[0], business, "Please look at your page")
-  : write(`${leads.length} more new requests`, "They came in quickly, so this is one alert for all of them. Please look at your page.", 3, "inbox_tray"));
+  : write(`${leads.length} more new requests`, "This is one alert for all of them. Please look at your page.", 3, "inbox_tray"));
 export const quietAlert = (leads, business) => (leads.length === 1
   ? write(`${who(leads[0])} hasn't answered`, sentence(service(business, leads[0].service), "No visit is booked yet. A quick call may help"), 3, "hourglass")
   : write(`${leads.length} customers haven't answered`, "They have no visit yet. A quick call may help.", 3, "hourglass"));
+// A visit he cancelled, and the customer still counts on it.
+export const calledOffAlert = (leads, business) => (leads.length === 1
+  ? write(`${who(leads[0])} doesn't know yet`, sentence(service(business, leads[0].service), "You cancelled this visit. Call them, then press \"I told them\" on your page"), 4, "calendar")
+  : write(`${leads.length} customers don't know yet`, "You cancelled their visits. Please call them. They are on your page.", 4, "calendar"));
 export function reminderAlert(leads, business) {
   const urgent = leads.some((l) => openHandoffs(l, "emergency").length);
   const priority = urgent ? 5 : 4;
@@ -136,9 +148,22 @@ export const isQuiet = (lead, now, since) => {
     && last.at >= since && age(last.at, now) >= TEN_MINUTES && age(last.at, now) < DAY_MS;
 };
 
-// What still waits for the owner after two hours in which he works. Not right after a late alert about it.
-export const isOverdue = ({ at, alerted }, business, now, isOff) => !(age(alerted, now) < AFTER_ALERT_MS)
-  && age(at, now) >= REMIND_MINUTES * 60_000 && openMinutes(business, new Date(at), now, isOff, REMIND_MINUTES) >= REMIND_MINUTES;
+// What still waits for the owner after two hours in which he works. Not right after a late alert about it. An
+// emergency doesn't wait until he is open again, only for the morning.
+const NIGHT = { from: "22:00", to: "07:00" };
+export function isOverdue({ at, alerted, kind }, business, now, isOff) {
+  if (age(alerted, now) < AFTER_ALERT_MS || age(at, now) < REMIND_MINUTES * 60_000) return false;
+  const { time } = localParts(now, business.timezone || "UTC");
+  if (kind === "emergency" && time >= NIGHT.to && time < NIGHT.from) return true;
+  return openMinutes(business, new Date(at), now, isOff, REMIND_MINUTES) >= REMIND_MINUTES;
+}
+
+// A cancelled visit whose customer nobody told: like anything that waits, but on its own day from early on.
+export function isCallDue({ slot, cancelledAt }, business, now, isOff) {
+  const { date, time } = localParts(now, business.timezone || "UTC");
+  const isToday = slot.slice(0, 10) === date && time >= NIGHT.to && age(cancelledAt, now) >= AFTER_ALERT_MS / 2;
+  return slot.slice(0, 10) >= date && (isToday || isOverdue({ at: cancelledAt }, business, now, isOff));
+}
 
 // ---- the channel of one business
 
@@ -228,14 +253,14 @@ export class PhoneAlerts {
         this.#save({ tested: { ...said, at: this.now().toISOString() } });
         this.works();
       }
-    } else if (action === "missing") this.#save({ tested: undefined, missing: said });
-    else if (this.#test) this.#save({ tested: undefined, missing: undefined, confirmed: { ...said, at: this.since || said.at } });
+    } else if (action === "missing") this.store.allOrNothing(() => this.#save({ tested: undefined, missing: said }));
+    else if (this.#test) this.store.allOrNothing(() => this.#save({ tested: undefined, missing: undefined, confirmed: { ...said, at: this.since || said.at } }));
     else if (!this.since || this.#missing) throw new ConflictError("Please send a new test alert first.");
     return this.state();
   }
 
   // Answers whether ntfy took it. That is no proof that the phone rang.
-  async send(alert, { tries = 2 } = {}) {
+  async send(alert, { tries = 2, share = "other" } = {}) {
     const { topic } = this.#saved;
     if (!topic) return false;
     let status = 0;
@@ -246,7 +271,7 @@ export class PhoneAlerts {
     }
     const now = this.now().getTime();
     if (status === 200) {
-      this.room.add(this.business.id, now);
+      this.room.add(this.business.id, now, share);
       this.sentAt = this.now().toISOString();
       this.failures = this.restsUntil = 0;
       return true;

@@ -4,7 +4,7 @@ import { ConflictError, NotFoundError, ValidationError } from "./leads.js";
 import { formatSlot, localParts } from "./scheduling.js";
 import { normalizePhone } from "./sms.js";
 import { EVERYTHING, withNewIds } from "./store.js";
-import { countsHere, isActiveBooking, isOnlyBlock, leadName, messageCount } from "./tools.js";
+import { countsHere, isActiveBooking, isOnlyBlock, leadName, openHandoffs } from "./tools.js";
 
 // What would open something: the owner's link and the alert channel. Both are made again after a restore.
 const LEFT_OUT = ["ownerKey", "phoneAlerts"];
@@ -65,11 +65,12 @@ function blocksFor(leads, now) {
   }));
 }
 
-// What is shown before anything goes. check: changes when something new comes in, so nobody deletes what he hasn't seen.
+// What is shown before anything goes. check: changes with a new request or visit, and when one starts to need him, so
+// nobody deletes what he hasn't seen. One more message doesn't change it, or somebody who keeps writing could go on forever.
 function whatGoes({ leads, bookings, settings = {} }, { type, blocks, now, timezone = "UTC" }) {
   const today = localParts(now, timezone).date;
   const requests = leads.filter((l) => !isOnlyBlock(l)).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const state = [leads.map((l) => [l.id, messageCount(l), l.transcript.length]), bookings.map((b) => [b.id, b.cancelledAt]), type];
+  const state = [leads.map((l) => [l.id, l.name, openHandoffs(l).length > 0]), bookings.map((b) => [b.id, b.cancelledAt]), type];
   return {
     type,
     requests: requests.map(({ name, service, createdAt }) => ({ name, service, createdAt })),
