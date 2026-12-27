@@ -1,10 +1,10 @@
-# LeadBot
+# Oakwhistle
 
-LeadBot answers a local service business's new leads within seconds, replies to common questions in words the owner approved, and books them into an open appointment slot. Emergencies, upset customers and anything it can't handle are passed to the owner.
+Oakwhistle answers a local service business's new leads within seconds, replies to common questions in words the owner approved, and books them into an open appointment slot. Emergencies, upset customers and anything it can't handle are passed to the owner.
 
 It answers on a web page that each business gets for its customers. The owner has a page of his own, and his phone rings through a free alert app. It also answers by text message once a business has its own approved text number ([section 4](#4-real-text-messages-twilio)).
 
-You sell it to businesses like plumbers, HVAC companies, roofers and cleaners for a setup fee plus a monthly fee. One LeadBot server can run many businesses. See [`docs/sales-playbook.md`](docs/sales-playbook.md) for how to find and sign customers, [`docs/onboarding-questions.md`](docs/onboarding-questions.md) for what to ask a new one, and [`docs/go-live.md`](docs/go-live.md) for every step until he is live, from a phone.
+You sell it to businesses like plumbers, HVAC companies, roofers and cleaners for a setup fee plus a monthly fee. One Oakwhistle server can run many businesses. See [`docs/sales-playbook.md`](docs/sales-playbook.md) for how to find and sign customers, [`docs/onboarding-questions.md`](docs/onboarding-questions.md) for what to ask a new one, and [`docs/go-live.md`](docs/go-live.md) for every step until he is live, from a phone.
 
 **Contents:** [Try it](#1-try-it-on-your-computer) · [Add a business](#2-add-a-business-or-make-a-prospects-demo) · [Put it online](#3-put-it-online-render) · [Real text messages](#4-real-text-messages-twilio) · [Keeping it safe](#5-keeping-it-safe) · [Backup and deleting](#backup-restoring-and-deleting) · [Settings](#settings) · [Connecting lead sources](#connecting-lead-sources)
 
@@ -20,7 +20,7 @@ npm start
 The terminal lists a demo link for each business. Open:
 
 - `http://localhost:3000/demo.html?b=summit-plumbing`: pretend to be a customer. Fill in the form, then reply in the conversation box.
-- `http://localhost:3000/dashboard.html`: your dashboard. Its password is printed where you started LeadBot, and changes at every start unless you set `ADMIN_TOKEN`. It shows everything (leads, who needs a call, bookings, booking rate, reply speed). Use the dropdown to switch businesses, and make the owner of each one a private link ([section 2](#2-add-a-business-or-make-a-prospects-demo)).
+- `http://localhost:3000/dashboard.html`: your dashboard. Its password is printed where you started Oakwhistle, and changes at every start unless you set `ADMIN_TOKEN`. It shows everything (leads, who needs a call, bookings, booking rate, reply speed). Use the dropdown to switch businesses, and make the owner of each one a private link ([section 2](#2-add-a-business-or-make-a-prospects-demo)).
 - `http://localhost:3000/`: a sales page you can show prospects.
 
 Without an API key it runs in **scripted mode**, a rule-based assistant with no AI. It offers three times and books the one picked, answers questions the business file covers, and passes on everything else. Its rules are in [`docs/assistant-rules.md`](docs/assistant-rules.md): when it isn't sure, it asks or passes the message on, and never guesses.
@@ -44,7 +44,7 @@ This creates `config/businesses/peak-roofing.json` and prints the demo link (`/d
 
 1. Open the file and check the services, prices, opening hours and service area against their website. The templates say "quoted on site" or "ask us for a quote" rather than guessing prices or promising anything free.
 2. Fill in `"answers"` with sentences the owner approves, such as `"financing": "We offer financing."`. Leave one as `""` and the assistant passes that question on to the owner. **The assistant only states facts from this file.**
-3. Restart LeadBot. Once it's online, commit and push the file, and Render redeploys automatically.
+3. Restart Oakwhistle. Once it's online, commit and push the file, and Render redeploys automatically.
 
 New businesses start with `"demo": true`. Their demo page says clearly that it's a demo not run by them, and it never sends real texts. When they become a paying client (their trial leads and visits then stop counting), change it to `"demo": false`. The customer page and phone alerts then work without anything else. Texting needs two phone numbers, set **on the server, not in the file** (in Render: the Environment tab). A file in this project can be read by anyone who can see the project, and stays in its history. For `peak-roofing` the settings are:
 - `SMS_NUMBER_PEAK_ROOFING`: the Twilio number that texts their leads (see section 4).
@@ -61,7 +61,7 @@ New businesses start with `"demo": true`. Their demo page says clearly that it's
 
 **Days off and cancelled visits.** On his page the owner blocks a day, or a stretch of days, up to a year ahead. No customer is offered or can book a time then, and one who asks about that day is told the business is off. Days he never works (from `"hours"` in the business file) need no block. A visit that was already booked on a blocked day stays: the page names it, so he can call. "Open again" opens all of it, or only the days he picks.
 
-Cancelling a visit frees its time, and the customer can book again. **LeadBot sends the customer nothing about it.** The page says so and keeps the Call button in view until he presses "I told them" (which he can take back), or until the customer writes: the assistant's next reply then starts with the news. If that reply can't be sent, the reminder to call stays. "Undo" works while the time is still free and the customer hasn't been told.
+Cancelling a visit frees its time, and the customer can book again. **Oakwhistle sends the customer nothing about it.** The page says so and keeps the Call button in view until he presses "I told them" (which he can take back), or until the customer writes: the assistant's next reply then starts with the news. If that reply can't be sent, the reminder to call stays. "Undo" works while the time is still free and the customer hasn't been told.
 
 **Alerts on the owner's phone.** They come through [ntfy](https://ntfy.sh), a free app. On the dashboard, pick the business and press **Set up phone alerts**. That makes a private channel with a long random name. The owner then opens his page and follows four steps under "Phone alerts": get the app, add the channel, let it ring, and send a test. Alerts are on only after he presses **It arrived and made a sound**, within half an hour of the test. Do it together, on his phone. If he presses **It didn't arrive**, alerts that were on keep coming, because another phone may work, but his page and the checklist turn red until a new test arrives.
 
@@ -69,9 +69,9 @@ Cancelling a visit frees its time, and the customer can book again. **LeadBot se
 - Later he gets one alert if a customer hasn't answered for ten minutes and has no visit, and one reminder if something on his list still waits after two hours of his opening hours. For an emergency the two hours count around the clock, but nothing rings between 10 PM and 7 AM. A cancelled visit he hasn't called about is reminded of too, on the day of the visit at the latest. More than five new requests in ten minutes become one alert. A new emergency always gets its own; after five reminders about emergencies in a day the others come together. What was already waiting when alerts were switched on is told in one alert.
 - An alert holds a first name, the service, what kind of news it is and the time of a visit. No phone number, no address and none of the customer's words. Tapping it opens his page.
 - An alert counts as sent once ntfy has taken it. One that failed, or that a restart cut off, is sent later, for up to a day. In rare cases he gets the same one twice.
-- **Alerts can be late or fail**, for example when the phone is off or has no internet. ntfy promises nothing about being up, and its free server takes 250 alerts a day from one address, which all businesses on your server share. LeadBot keeps the last 100 for emergencies of live businesses: demos stop first (at 75 in all, 30 for one demo), then new requests and reminders (at 110), then everything else (at 150). Each live business has 10 of its own even then. One with very many emergencies gets them together every half hour once the others' part begins, after 30 one by one. The dashboard and his page say so when that happens. That is why customers with an emergency are also given the phone number, and why he should still look at his page.
+- **Alerts can be late or fail**, for example when the phone is off or has no internet. ntfy promises nothing about being up, and its free server takes 250 alerts a day from one address, which all businesses on your server share. Oakwhistle keeps the last 100 for emergencies of live businesses: demos stop first (at 75 in all, 30 for one demo), then new requests and reminders (at 110), then everything else (at 150). Each live business has 10 of its own even then. One with very many emergencies gets them together every half hour once the others' part begins, after 30 one by one. The dashboard and his page say so when that happens. That is why customers with an emergency are also given the phone number, and why he should still look at his page.
 - The setup checklist is red while a live business has no owner link or no confirmed alerts, when the last one could not be sent, or when he said that a test didn't arrive.
-- Whoever knows the channel's name can read the alerts, send fake ones and make real ones disappear from the phone. LeadBot never acts on an alert, and the name is only shown on his page. If it gets around, press **New channel**; he then does the steps again.
+- Whoever knows the channel's name can read the alerts, send fake ones and make real ones disappear from the phone. Oakwhistle never acts on an alert, and the name is only shown on his page. If it gets around, press **New channel**; he then does the steps again.
 - A business that was paused (`"demo": true` for a while) needs a new test on the owner's phone when it goes on.
 - A demo sends no alerts unless you set them up for it. That is how you show them to a prospect on your own phone. When the demo becomes a live business, the owner has to confirm them on his.
 
@@ -104,7 +104,7 @@ There's also a `Dockerfile` if you'd rather host it elsewhere (Railway, Fly.io, 
 5. In Twilio, open the number's settings. Under **Messaging → A message comes in**, choose **Webhook**, enter `https://YOUR-APP.onrender.com/api/sms/inbound`, method **HTTP POST**. Save.
 6. Test it by texting the number from your own phone. You should get a reply within a few seconds.
 
-How LeadBot behaves once SMS is on:
+How Oakwhistle behaves once SMS is on:
 
 - **Form leads are only texted if they ticked the consent box.** The customer page and the demo form have the standard wording; copy it onto the client's own form if he has one. Leads without consent are marked "needs human" and the owner is alerted to call them.
 - **Anyone who texts the number first counts as opted in.** They get a reply and become a lead.
@@ -130,11 +130,11 @@ How LeadBot behaves once SMS is on:
 | One request arrives twice (a double tap, a bad connection, a reload) | The page gives each thing it sends a random id, and a repeat gets the first answer again. The id counts only together with the very same words, so it opens nothing |
 | "SMS pumping" fraud with expensive foreign numbers | Only US and Canadian numbers are texted, not other +1 countries or 900 lines, unless you set `SMS_ALLOWED_COUNTRY_CODES` |
 | Fake incoming texts | Every incoming text must carry Twilio's signature, and one that arrives twice is answered once; none are accepted until `TWILIO_AUTH_TOKEN` is set |
-| A stranger learns the name of an alert channel | The name is 160 random bits, is never logged, and is shown only on the owner's page. An alert holds no phone number, address or customer's words, and nothing in LeadBot is done because of one |
-| A customer's text gets no answer because something broke | It goes on the owner's "Needs you" list with an alert, as an emergency if the words are urgent. After a restart LeadBot looks for texts of the last day that were left without an answer, also when it had answered an earlier text of the same person |
+| A stranger learns the name of an alert channel | The name is 160 random bits, is never logged, and is shown only on the owner's page. An alert holds no phone number, address or customer's words, and nothing in Oakwhistle is done because of one |
+| A customer's text gets no answer because something broke | It goes on the owner's "Needs you" list with an alert, as an emergency if the words are urgent. After a restart Oakwhistle looks for texts of the last day that were left without an answer, also when it had answered an earlier text of the same person |
 | Strangers reading your leads | The dashboard never opens without a password. Online that is `ADMIN_TOKEN`, and without one it stays closed. The password and the owners' keys are never read from a web address, and a visitor gets 10 wrong tries per 10 minutes. The right one still works after that if it has 20 characters or more, so nobody can lock you out |
-| One client reading another's leads | Each owner link holds a random key for that one business. LeadBot keeps only a fingerprint (hash) of the key, so a copy of the data file opens nothing |
-| A customer types code into the form | The dashboard and the owner's page add customer text as plain text, and every page tells the browser to run nothing but LeadBot's own files |
+| One client reading another's leads | Each owner link holds a random key for that one business. Oakwhistle keeps only a fingerprint (hash) of the key, so a copy of the data file opens nothing |
+| A customer types code into the form | The dashboard and the owner's page add customer text as plain text, and every page tells the browser to run nothing but Oakwhistle's own files |
 | Someone types a customer's number to read that customer's texts | Texts are kept in a conversation of their own, which no web page can open. The dashboard shows which form it continues |
 | A customer tells the AI to "ignore your rules" | The AI can only offer and book real slots (one per customer) or flag the lead; it's told to ignore instructions in customer messages, and a web address or phone number it makes up is taken out of its answer |
 | A flood on a demo slows down your clients | Each demo keeps only its newest trial requests, up to half a megabyte (some hundred conversations), and requests that come in together are saved together. Requests of a live business are never removed |
@@ -144,7 +144,7 @@ How LeadBot behaves once SMS is on:
 
 A customer who already holds a visit and sends another request (same phone number) can't book a second one. Every message goes to the owner as "Needs you". The form gets its normal answer, and later messages are answered "Thanks, I've passed that on". That never says when the visit is, because anyone can type someone else's number, but it differs from the answer others get.
 
-You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay": 300 }`; the names are at the top of `src/leads.js`. If a lead service such as Zapier sends all of a client's leads, they come from a few web addresses, so raise `leadsPerVisitorPerDay` for that client; his alert texts then follow it. The counts per visitor, for alerts and for AI start again when LeadBot restarts.
+You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay": 300 }`; the names are at the top of `src/leads.js`. If a lead service such as Zapier sends all of a client's leads, they come from a few web addresses, so raise `leadsPerVisitorPerDay` for that client; his alert texts then follow it. The counts per visitor, for alerts and for AI start again when Oakwhistle restarts.
 
 **Your part:**
 
@@ -158,14 +158,14 @@ You can change a business's limits in its file, e.g. `"limits": { "leadsPerDay":
 
 ### Backup, restoring and deleting
 
-**Backup.** **Download backup** on the dashboard makes one file with everything LeadBot has saved for all businesses. Do it once a week. **Download only this business** makes a file with the part of one business, which is what a client may ask for; trial requests from before he was live are left out. Both hold customers' names, numbers, addresses and messages, so a lost file is bad enough. But it opens nothing: owner links and alert channels are left out, and requests get other ids than the ones that open a customer's chat. A backup counts as made only when the whole file has arrived in the browser. Files in `config/` and the settings in Render are not in it either.
+**Backup.** **Download backup** on the dashboard makes one file with everything Oakwhistle has saved for all businesses. Do it once a week. **Download only this business** makes a file with the part of one business, which is what a client may ask for; trial requests from before he was live are left out. Both hold customers' names, numbers, addresses and messages, so a lost file is bad enough. But it opens nothing: owner links and alert channels are left out, and requests get other ids than the ones that open a customer's chat. A backup counts as made only when the whole file has arrived in the browser. Files in `config/` and the settings in Render are not in it either.
 
 **Restoring.** There is no button for it. Two ways exist:
 
 1. **Render's own copies.** Render's manual says that it copies the disk once a day, keeps each copy for at least seven days, and lets you put one back on the service's **Disk** page. That replaces the whole disk: everything newer is lost. Download a backup first. This is the way that works from a phone.
-2. **Your own file.** It is a complete data file. Somebody with a computer puts it on the disk under a new name, such as `/data/restored.json`, and sets `DATA_FILE` to that. LeadBot then starts from it. Never write over the file LeadBot is using: it saves its own version again. Afterwards, make every owner link and alert channel again; the checklist shows them in red. Customers who had a conversation open can't go on with it and have to start over.
+2. **Your own file.** It is a complete data file. Somebody with a computer puts it on the disk under a new name, such as `/data/restored.json`, and sets `DATA_FILE` to that. Oakwhistle then starts from it. Never write over the file Oakwhistle is using: it saves its own version again. Afterwards, make every owner link and alert channel again; the checklist shows them in red. Customers who had a conversation open can't go on with it and have to start over.
 
-The second way is tested with a second LeadBot, but neither was ever done on Render. Either way, everything since the copy was made is lost, or is as it was then:
+The second way is tested with a second Oakwhistle, but neither was ever done on Render. Either way, everything since the copy was made is lost, or is as it was then:
 
 - Requests, visits, cancelled visits and days off. A visit cancelled since then is back in the list, and a day blocked since then is offered again.
 - Who said STOP. Before texting goes on, look in Twilio for numbers that sent STOP since then.
@@ -186,18 +186,18 @@ The second way is tested with a second LeadBot, but neither was ever done on Ren
 | `ANTHROPIC_API_KEY` | Turns on AI replies. Without it, scripted mode. |
 | `LEADBOT_MODE` | Force `claude` or `scripted`. |
 | `LEADBOT_MODEL` | Which AI model to use (the default is in `src/agent.js`). |
-| `ADMIN_TOKEN` | Password for the dashboard, typed on the page. **Always set this when online.** On your own computer LeadBot makes one up at every start and prints it. |
+| `ADMIN_TOKEN` | Password for the dashboard, typed on the page. **Always set this when online.** On your own computer Oakwhistle makes one up at every start and prints it. |
 | `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` | Turn on real texting. |
 | `PUBLIC_URL` | Your public address, e.g. `https://leads.example.com`. Optional on Render. |
-| `SMS_ALLOWED_COUNTRY_CODES` | Country codes LeadBot may text, comma-separated (default `1`, US/Canada). List another +1 area by itself, such as `1,1876`. |
+| `SMS_ALLOWED_COUNTRY_CODES` | Country codes Oakwhistle may text, comma-separated (default `1`, US/Canada). List another +1 area by itself, such as `1,1876`. |
 | `OWNER_PHONE_<BUSINESS>`, `SMS_NUMBER_<BUSINESS>` | A client's phone numbers, named after its file in capitals with `_` for `-`: `OWNER_PHONE_PEAK_ROOFING`. |
 | `TRUST_PROXY` | Set to `true` behind a hosting proxy so rate limits see real visitor addresses (on Render it is on by itself). `false` switches it off. It reads the last address in `X-Forwarded-For`, the only one a visitor can't make up; behind two or more proxies, set their number instead, such as `2`. If you put Cloudflare in front of another host, use `cloudflare`. |
 | `CONTACT_NAME`, `CONTACT_EMAIL`, `CONTACT_PHONE` | How to reach you, shown on the home page, `/privacy.html` and `/refunds.html`. Public, so use an address and a number meant for that. |
-| `NOTIFY_WEBHOOK_URL` | Every event (new lead, booking, needs a person, opted out) is POSTed here as JSON. Use it for Zapier, Make, n8n or Slack. Use the final `https` address: LeadBot doesn't follow redirects. |
+| `NOTIFY_WEBHOOK_URL` | Every event (new lead, booking, needs a person, opted out) is POSTed here as JSON. Use it for Zapier, Make, n8n or Slack. Use the final `https` address: Oakwhistle doesn't follow redirects. |
 | `NTFY_URL` | The ntfy server for phone alerts (default `https://ntfy.sh`). Must be `https`, except on this computer. After changing it, the steps on each owner's phone have to be done again, and until then alerts count as off. On your own server set `upstream-base-url: "https://ntfy.sh"` in its settings, or iPhones get alerts hours late. |
 | `DEFAULT_BUSINESS` | Which business `/demo.html` shows with no `?b=`. Defaults to the first alphabetically. If its file is broken, the setup checklist says so and its older records are kept for it. |
 | `PORT` | Web port (default 3000). |
-| `DATA_FILE` | Where leads, bookings, days off, the fingerprints of owner links and the names of alert channels are saved (default `data/db.json`). Keep it private. If this file is damaged, LeadBot won't start, and it leaves the file as it is. |
+| `DATA_FILE` | Where leads, bookings, days off, the fingerprints of owner links and the names of alert channels are saved (default `data/db.json`). Keep it private. If this file is damaged, Oakwhistle won't start, and it leaves the file as it is. |
 | `BUSINESSES_DIR` / `BUSINESS_CONFIG` | Load businesses from another folder, or just one file. |
 
 ## Connecting lead sources
@@ -242,8 +242,8 @@ The AI, Twilio and alert parts are tested against fakes, so the tests need no ke
 
 ## Not built yet
 
-- **Booking into the client's own calendar or CRM** (Google Calendar, Jobber, Housecall Pro). Today LeadBot keeps its own slot list, and the owner sees bookings on his page and in his alerts. It can't see the owner's other appointments.
-- **Holidays.** LeadBot knows none. The owner blocks his days off on his page.
+- **Booking into the client's own calendar or CRM** (Google Calendar, Jobber, Housecall Pro). Today Oakwhistle keeps its own slot list, and the owner sees bookings on his page and in his alerts. It can't see the owner's other appointments.
+- **Holidays.** Oakwhistle knows none. The owner blocks his days off on his page.
 - **A button to put a backup back** ([what to do instead](#backup-restoring-and-deleting)).
 - **Moving a visit to another time from the owner's page.** He can cancel it, and the customer can book again.
 - **Missed-call text-back:** text people back when the owner misses their call. This is a good upsell.

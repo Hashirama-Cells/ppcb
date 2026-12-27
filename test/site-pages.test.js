@@ -1,4 +1,4 @@
-// LeadBot's own website: the home page, privacy and refunds, and how visitors reach whoever runs it.
+// Oakwhistle's own website: the home page, privacy and refunds, and how visitors reach whoever runs it.
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -88,11 +88,11 @@ test("the refund page and the agreement promise the same", () => {
     assert.match(text, /by email, text or phone/);
     assert.match(text, /within 14 days after/);
     assert.match(text, /second month/);
-    assert.match(text, /An appointment counts when a customer picks a time through LeadBot, also if it is changed or cancelled later/);
+    assert.match(text, /An appointment counts when a customer picks a time through Oakwhistle, also if it is changed or cancelled later/);
     assert.match(text, /ready for (?:your|the Client's) customers within 30 days after/);
     assert.match(text, /not cover the setup fee|doesn't cover the setup fee/);
   }
-  assert.match(read("docs/go-live.md"), /I am starting the setup of LeadBot/, "the message that ends the refund of the setup fee");
+  assert.match(read("docs/go-live.md"), /I am starting the setup of Oakwhistle/, "the message that ends the refund of the setup fee");
   assert.match(agreement, /setup fee is refunded in full if the Client cancels before the Provider has started/);
   assert.match(page, /cancel before we have started, you get all of it back/);
 });

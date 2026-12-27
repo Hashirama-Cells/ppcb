@@ -4,7 +4,7 @@ The software is the easy part. Money comes from talking to business owners. Real
 
 ## Your first week
 
-- [ ] Put LeadBot online (README section 3) so you have a link to send. Demos need no paid accounts: the assistant answers the questions covered in the business's file and passes on the rest.
+- [ ] Put Oakwhistle online (README section 3) so you have a link to send. Demos need no paid accounts: the assistant answers the questions covered in the business's file and passes on the rest.
 - [ ] Pick one niche and one area, e.g. roofers in your city.
 - [ ] List 30 businesses in a spreadsheet (section 2).
 - [ ] Look at 10 of their websites as a customer would: is there a form, does it say when they answer? Don't send made-up requests.
@@ -18,7 +18,7 @@ Pick **one** type of business so your pitch and demo fit it exactly. Good fits s
 | Niche | Typical job value | Why they care |
 |---|---|---|
 | Plumbers / HVAC | $200–$10,000 | Emergencies; the first company to answer wins |
-| Roofers | $8,000–$25,000 | One extra job pays for years of LeadBot |
+| Roofers | $8,000–$25,000 | One extra job pays for years of Oakwhistle |
 | Remodelers / contractors | $5,000+ | Slow to reply, lots of leads go cold |
 | House cleaners | $150 recurring | High lead volume |
 | Med spas / dentists | $300–$3,000 | Front desk misses after-hours leads |
@@ -73,7 +73,7 @@ The last two lines aren't decoration: US law asks for them in sales emails, also
 2. Ask: "Roughly what's one job worth to you?"
 3. Have them open their personal demo **on their own phone** and play the customer.
 4. Do the maths together: "If this saves you one extra job a month, that's $[job value] for $297."
-5. Say plainly what they get: a page like this one for their customers, with a link for their website or Google profile, alerts on their phone through a free app, and a page of their own with requests, visits and days off. Their current form, phone calls and Google messages stay as they are: LeadBot doesn't answer those. A button on their website leads to the new page instead. Their customers get no text messages at first. Texting can come later, once the phone carriers approve a number, which can take a few weeks.
+5. Say plainly what they get: a page like this one for their customers, with a link for their website or Google profile, alerts on their phone through a free app, and a page of their own with requests, visits and days off. Their current form, phone calls and Google messages stay as they are: Oakwhistle doesn't answer those. A button on their website leads to the new page instead. Their customers get no text messages at first. Texting can come later, once the phone carriers approve a number, which can take a few weeks.
 6. Offer the guarantee and ask: "Want me to start the setup this week?"
 
 If they ask, be straight about it: it's an automated assistant and says so. It keeps its own list of visits, doesn't connect to their calendar and knows no holidays: they block days off themselves. Alerts can be late or fail. It only states facts they've approved.
@@ -116,7 +116,7 @@ The whole way, tap by tap, is in [`go-live.md`](go-live.md). In short:
 
 ## 10. What not to do
 
-- Don't promise what isn't built: calendar or CRM sync, holidays that are blocked by themselves, missed-call replies. Don't promise texting before the number is approved, that every alert arrives, or that LeadBot is never down.
+- Don't promise what isn't built: calendar or CRM sync, holidays that are blocked by themselves, missed-call replies. Don't promise texting before the number is approved, that every alert arrives, or that Oakwhistle is never down.
 - Don't promise a number of jobs. Promise speed and follow-up, which you control.
 - Don't text people who didn't ask to be contacted. That's a legal risk under the TCPA, the US texting law, and it can get your number banned.
 - Don't spend weeks improving the code before you've talked to 20 businesses.

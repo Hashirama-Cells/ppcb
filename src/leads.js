@@ -149,12 +149,12 @@ export class LeadService {
     const newToPhone = Boolean(visitor && this.firstForms(visitor, phoneE164)) && samePhone < PHONE_MOST;
     const extra = manyFromVisitor ? "visitor" : samePhone >= leadsPerPhonePerDay ? "phone" : ordinary >= leadsPerDay ? "busy" : null;
     const isFull = Boolean(extra) && recent.filter((l) => l.extra === extra).length >= extraLeadsPerDay;
-    if (isFull && extra === "busy" && this.alerts.busy("full")) this.#tellOwner("Far more requests than usual", `Far more requests than usual today. We keep the first ones of every visitor and hundreds of emergencies; the rest get your phone number. Please look at your page. (${this.business.name} LeadBot)`);
+    if (isFull && extra === "busy" && this.alerts.busy("full")) this.#tellOwner("Far more requests than usual", `Far more requests than usual today. We keep the first ones of every visitor and hundreds of emergencies; the rest get your phone number. Please look at your page. (${this.business.name} Oakwhistle)`);
     const urgentToo = Boolean(advice) && recent.length < MOST_PER_DAY && recent.filter((l) => l.handoffs?.some((h) => h.kind === "emergency")).length < EMERGENCIES_KEPT;
     const full = !urgentToo && ((samePhone >= PHONE_ROOM * leadsPerPhonePerDay && !newToPhone) || (isFull && !(isFirst && recent.length < MOST_PER_DAY)));
-    if (full && advice && this.alerts.more("not kept")) this.#tellOwner("Many emergencies", `So many emergencies come in through the website that we can't keep them all. The rest are told to call you, so please watch your phone. (${this.business.name} LeadBot)`, 5);
+    if (full && advice && this.alerts.more("not kept")) this.#tellOwner("Many emergencies", `So many emergencies come in through the website that we can't keep them all. The rest are told to call you, so please watch your phone. (${this.business.name} Oakwhistle)`, 5);
     refuse(full);
-    if (extra === "busy" && this.alerts.busy("")) this.#tellOwner("A busy day", `More than ${leadsPerDay} requests today. New ones are still answered and on your page, but website customers get no text from us, so please look there. (${this.business.name} LeadBot)`);
+    if (extra === "busy" && this.alerts.busy("")) this.#tellOwner("A busy day", `More than ${leadsPerDay} requests today. New ones are still answered and on your page, but website customers get no text from us, so please look there. (${this.business.name} Oakwhistle)`);
     return { extra, isFull };
   }
 
@@ -362,7 +362,7 @@ export class LeadService {
 
     const visitOf = (lead) => upcomingBookingFor(this.ctx(lead, []), { leadId: lead.id });
 
-    // An alert that failed, or that LeadBot had no time to send before it stopped.
+    // An alert that failed, or that Oakwhistle had no time to send before it stopped.
     const all = this.#owed();
     const owed = all.filter((news) => !isRinging(news));
     this.#tellTogether("owed", owed, {
@@ -435,9 +435,9 @@ export class LeadService {
     const forLead = first || alerts.lead(id);
     if (!forLead && !alerts.more(id)) return null;
     if ((!sender || alerts.visitor(sender)) && alerts.hour("") && alerts.day("")) {
-      return forLead ? { text, about: "this" } : { text: `${whoAlert(event.lead)} wrote more. Please open your page. (${this.business.name} LeadBot)`, about: "them" };
+      return forLead ? { text, about: "this" } : { text: `${whoAlert(event.lead)} wrote more. Please open your page. (${this.business.name} Oakwhistle)`, about: "them" };
     }
-    return alerts.more(room) ? { text: `More customers wrote than we can text you about${room && ", emergencies too"}. Please open your page. (${this.business.name} LeadBot)`, about: "all" } : null;
+    return alerts.more(room) ? { text: `More customers wrote than we can text you about${room && ", emergencies too"}. Please open your page. (${this.business.name} Oakwhistle)`, about: "all" } : null;
   }
 
   // Answers whether the text went out.

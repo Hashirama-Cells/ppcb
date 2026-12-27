@@ -46,7 +46,7 @@ async function setup(t, { file = tmpFile(), businesses = [roofer, plumber], smsE
 // Without the names of requests and visits: in a copy they are others.
 const same = (lists) => JSON.parse(JSON.stringify(lists, (key, value) => (["id", "leadId", "continues"].includes(key) ? undefined : value)));
 
-test("a backup of everything starts a second LeadBot with the same records, and holds nothing that opens something", async (t) => {
+test("a backup of everything starts a second Oakwhistle with the same records, and holds nothing that opens something", async (t) => {
   const a = await setup(t);
   const { lead } = await a.svc.intake(MARIA);
   await a.svc.message(lead.id, "1");
@@ -75,7 +75,7 @@ test("a backup of everything starts a second LeadBot with the same records, and 
   assert.equal(b.store.lastBackup(), JSON.parse(text).backup.madeAt);
 });
 
-test("whoever finds a backup can't open a customer's chat, neither here nor on a LeadBot started from it", async (t) => {
+test("whoever finds a backup can't open a customer's chat, neither here nor on an Oakwhistle started from it", async (t) => {
   const a = await setup(t);
   const { lead } = await a.svc.intake(MARIA);
   a.store.data.leads.push({ ...lead, id: "a-text", phoneProven: true, continues: lead.id });

@@ -19,7 +19,7 @@ const off = (label, detail) => ({ label, status: "off", detail });
 export const isShortPassword = (env) => String(env.ADMIN_TOKEN || "").length < LONG_PASSWORD;
 function checkPassword(env) {
   const label = "Dashboard password";
-  if (!env.ADMIN_TOKEN) return warn(label, "Not set. On your own computer LeadBot makes up a new one at every start and shows it there. Online, set ADMIN_TOKEN.");
+  if (!env.ADMIN_TOKEN) return warn(label, "Not set. On your own computer Oakwhistle makes up a new one at every start and shows it there. Online, set ADMIN_TOKEN.");
   if (isProduction(env) && isShortPassword(env)) return bad(label, "Too short: it opens every business, and short ones can be guessed. Set ADMIN_TOKEN to at least 20 random characters.");
   return ok(label, "Set.");
 }
@@ -86,7 +86,7 @@ function checkContact(env) {
   const where = "in Render → Environment";
   const what = { CONTACT_EMAIL: "an email address", CONTACT_PHONE: "a full phone number" };
   if (wrong.length) return bad(label, `${wrong.map((key) => `${key} is not ${what[key]}`).join(", and ")}, so visitors don't see it. Correct it ${where}.`);
-  if (email && phone && !name) return warn(label, `Your pages don't say who runs LeadBot. Add CONTACT_NAME ${where}.`);
+  if (email && phone && !name) return warn(label, `Your pages don't say who runs Oakwhistle. Add CONTACT_NAME ${where}.`);
   if (email && phone) return ok(label, "Your email address and phone number are on the home, privacy and refund pages.");
   if (email || phone) return warn(label, `Only your ${email ? "email address" : "phone number"} is shown. Stripe asks for more than one way to reach you: add ${email ? "CONTACT_PHONE" : "CONTACT_EMAIL"} ${where}.`);
   return warn(label, `None yet. Before you take money, add CONTACT_NAME, CONTACT_EMAIL and CONTACT_PHONE ${where}. Everybody can read them on your website.`);
@@ -100,8 +100,8 @@ function sizeLine(dataFile) {
   let size = 0;
   try { size = Math.round(fs.statSync(dataFile).size / MB); } catch { return []; } // nothing saved yet
   const what = "Download a backup, then delete old requests or businesses that ended.";
-  if (size >= FILE_MB.full) return [bad(label, `${size} MB. LeadBot is slow by now and may soon not start again. ${what}`)];
-  if (size >= FILE_MB.filling) return [warn(label, `${size} MB. From ${FILE_MB.full} MB on LeadBot gets slow. ${what}`)];
+  if (size >= FILE_MB.full) return [bad(label, `${size} MB. Oakwhistle is slow by now and may soon not start again. ${what}`)];
+  if (size >= FILE_MB.filling) return [warn(label, `${size} MB. From ${FILE_MB.full} MB on Oakwhistle gets slow. ${what}`)];
   return [];
 }
 
@@ -149,7 +149,7 @@ function mainLine({ business: b }, env) {
   if (!hasNumber) return { ...ok(label, `${works} Texting is off: customers get no texts and read the answers on that page.`), ...page };
   if (!twilioConfigured(env)) return { ...warn(label, `${works} But no texts are sent: this business has a text number, and Twilio isn't connected.`), ...page };
   const owner = normalizePhone(b.ownerPhone) ? `the owner gets alert texts at ${b.ownerPhone}` : `the owner gets no alert texts (for those, set ${phoneSetting("OWNER_PHONE", b.id || "")})`;
-  return { ...ok(label, `${works} Customers are texted from ${b.smsNumber}, and ${owner}. LeadBot can't see whether the phone companies have approved the number.`), ...page };
+  return { ...ok(label, `${works} Customers are texted from ${b.smsNumber}, and ${owner}. Oakwhistle can't see whether the phone companies have approved the number.`), ...page };
 }
 
 function linkLine({ business, store }) {
@@ -157,7 +157,7 @@ function linkLine({ business, store }) {
   const label = `${business.name}: owner link`;
   const { exists, createdAt } = ownerLink(store);
   if (!exists) return [bad(label, 'Not made, so the owner can\'t see his requests. Pick this business at the top of this page, then press "Create a link".')];
-  return [ok(label, `Made ${dayOf(createdAt, business)}. LeadBot can't see whether the owner has it.`)];
+  return [ok(label, `Made ${dayOf(createdAt, business)}. Oakwhistle can't see whether the owner has it.`)];
 }
 
 const BACKUP_DAYS = 7;

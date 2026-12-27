@@ -146,7 +146,7 @@ test("the channel: random, kept over a restart, never logged, and on only once h
   assert.equal(phoneAlerts.state().state, "off");
   await assert.rejects(phoneAlerts.setUp("test"), /not set up/);
   const { topic, link } = phoneAlerts.changeChannel("create");
-  assert.match(topic, /^leadbot-[\w-]{27}$/); // 160 bits; ntfy takes 64 characters of these at most
+  assert.match(topic, /^oakwhistle-[\w-]{27}$/); // 160 bits; ntfy takes 64 characters of these at most
   assert.equal(link, `ntfy://${new URL(a.phone.url).host}/${topic}?display=Sample%20Roofing%20Co.&secure=false`);
   assert.throws(() => phoneAlerts.changeChannel("create"), /already/);
   await assert.rejects(phoneAlerts.setUp("confirm"), /test alert first/);
@@ -172,7 +172,7 @@ test("the channel: random, kept over a restart, never logged, and on only once h
   b.phone.answer = () => 500;
   b.svc.phoneAlerts.changeChannel("create");
   await b.svc.phoneAlerts.setUp("test");
-  assert.doesNotMatch(lines.join("\n"), /leadbot-/);
+  assert.doesNotMatch(lines.join("\n"), /oakwhistle-/);
 });
 
 test("a demo has no alerts unless it was given a channel, and going live asks again", async (t) => {
@@ -225,7 +225,7 @@ test("http: who may see and change the channel", async (t) => {
   assert.equal((await ask("/admin/alerts", key, "launch"))[0], 400);
   assert.equal((await ask("/admin/alerts", "operator", "test"))[0], 200);
   assert.equal((await ask("/admin/alerts", key, "confirm"))[1].state, "on");
-  for (const [route, who] of [["/business", null], ["/admin/about", key], ["/admin/leads", key], ["/admin/owner-link", "operator"]]) assert.doesNotMatch(JSON.stringify(await ask(route, who)), /leadbot-/, route);
+  for (const [route, who] of [["/business", null], ["/admin/about", key], ["/admin/leads", key], ["/admin/owner-link", "operator"]]) assert.doesNotMatch(JSON.stringify(await ask(route, who)), /oakwhistle-/, route);
   for (let i = 0; i < 12; i++) await ask("/admin/alerts", key, "test");
   assert.equal((await ask("/admin/alerts", key, "test"))[0], 429);
   assert.equal(phone.got.length, 10);
@@ -258,7 +258,7 @@ test("a slow or failing alert service never delays a customer, is tried twice an
   assert.equal(phone.titles().filter((x) => /Ann/.test(x)).length, 2);
   assert.equal(svc.phoneAlerts.state().failed, null);
   await form();
-  assert.doesNotMatch(lines.join("\n"), /leadbot-|9105550124/);
+  assert.doesNotMatch(lines.join("\n"), /oakwhistle-|9105550124/);
 });
 
 test("the checklist is red until a live business has confirmed alerts; a demo needs none", async (t) => {
@@ -345,7 +345,7 @@ test("many new requests become one summary, and an emergency is never part of it
   assert.deepEqual(a.phone.got.map((x) => [x.title, x.priority]).slice(1), [["Emergency, still waiting: Vera", 5], ["Emergency, still waiting: Rita", 5], ["Still waiting for you: Uma", 4]]);
 });
 
-test("a request LeadBot had no time to tell about is told after a restart; older ones aren't news", async (t) => {
+test("a request Oakwhistle had no time to tell about is told after a restart; older ones aren't news", async (t) => {
   const store = new Store(tmpFile());
   const early = await setup(t, { on: false, store });
   await early.form({ name: "Old" });
@@ -406,7 +406,7 @@ test("when the answer can't be saved the owner hears of an emergency at once, of
   assert.equal(phone.got.length, 2);
 });
 
-test("texts of the last day that LeadBot never got to answer are found at the next start", async (t) => {
+test("texts of the last day that Oakwhistle never got to answer are found at the next start", async (t) => {
   const a = await setup(t, { smsEnabled: true, store: new Store(tmpFile()) });
   const people = {};
   for (const [name, from] of Object.entries({ urgent: "+15550104001", plain: "+15550104002", stopped: "+15550104003", answered: "+15550104004", old: "+15550104005", lost: "+15550104006" })) people[name] = (await a.text("hello", from)).lead;
@@ -773,7 +773,7 @@ globalThis.fetch = async (url, o) => { if (!String(url).includes("twilio")) retu
     t.after(() => child.kill("SIGKILL"));
     let printed = "";
     for (const out of [child.stdout, child.stderr]) out.on("data", (d) => { printed += d; });
-    while (!/LeadBot on http/.test(printed) && child.exitCode === null) await wait(20);
+    while (!/Oakwhistle on http/.test(printed) && child.exitCode === null) await wait(20);
     return { port, child, printed: () => printed };
   };
   const silent = async (port, text) => { const s = net.connect(port, "127.0.0.1"); s.on("error", () => {}); await once(s, "connect"); if (text) s.write(text); return s; };

@@ -113,7 +113,7 @@ export function reminderAlert(leads, business) {
   if (leads.length > 1) return write(`${leads.length} customers still wait for you`, `${urgent ? "At least one is an emergency. " : ""}Please look at your page.`, priority, "bell");
   return write(`${urgent ? "Emergency, still waiting" : "Still waiting for you"}: ${who(leads[0])}`, sentence(service(business, leads[0].service), "Call them, then press Handled on your page"), priority, "bell");
 }
-const testAlert = () => write("Test alert", "Your phone gets LeadBot's alerts. Go back to your page and tell us that it arrived.", 5, "white_check_mark");
+const testAlert = () => write("Test alert", "Your phone gets Oakwhistle's alerts. Go back to your page and tell us that it arrived.", 5, "white_check_mark");
 
 // ---- what is due, read from the saved records. A small mark on each says that it was sent.
 
@@ -135,7 +135,7 @@ export function untold(lead, bookings) {
 // Of the last day, and from after alerts were switched on.
 export const isRecent = ({ at }, now, since) => at >= since && age(at, now) < DAY_MS;
 
-// New requests that came in too quickly to tell one by one, or that LeadBot stopped before it could tell.
+// New requests that came in too quickly to tell one by one, or that Oakwhistle stopped before it could tell.
 export function untoldRequests(leads, now, since) {
   const list = leads.filter((l) => !l.alerted?.request && !l.continues && l.status !== "opted_out" && !openHandoffs(l).length && isRecent({ at: l.createdAt }, now, since));
   return list.some((l) => age(l.createdAt, now) >= TEN_MINUTES) ? list : [];
@@ -231,7 +231,7 @@ export class PhoneAlerts {
     else if (action === "create" && topic) throw new ConflictError("There is already a channel. Replace it to get a new one.");
     else if (["create", "replace"].includes(action)) {
       // 160 random bits. ntfy keeps names that start with "up" for something else.
-      this.store.updateSettings({ phoneAlerts: { topic: `leadbot-${crypto.randomBytes(20).toString("base64url")}`, createdAt: this.now().toISOString(), server: this.server } });
+      this.store.updateSettings({ phoneAlerts: { topic: `oakwhistle-${crypto.randomBytes(20).toString("base64url")}`, createdAt: this.now().toISOString(), server: this.server } });
       this.sentAt = null;
     } else throw new ValidationError('"action" must be "create", "replace" or "remove".');
     console.log(`[security] phone alerts, ${action}: ${this.business.id}`);

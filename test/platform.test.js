@@ -294,7 +294,7 @@ test("a damaged data file stops start-up with one plain line and is left alone",
     assert.equal(run.status, 1, content);
     assert.equal(run.stderr.trim().split("\n").length, 1, run.stderr);
     assert.ok(run.stderr.includes(file));
-    assert.match(run.stderr, /LeadBot did not start/);
+    assert.match(run.stderr, /Oakwhistle did not start/);
     assert.equal(fs.readFileSync(file, "utf8"), content);
     assert.deepEqual(fs.readdirSync(dir), ["db.json"]);
   }
@@ -436,7 +436,7 @@ test("a hand-off that only the owner's note caused still counts as needing him",
 
 // ---- P15 and the pages
 
-test("new-client refuses to write a file LeadBot would skip, and says what is wrong", () => {
+test("new-client refuses to write a file Oakwhistle would skip, and says what is wrong", () => {
   const dir = tmpDir();
   const run = (...args) => spawnSync(process.execPath, [path.join(ROOT, "scripts", "new-client.js"), "--name", "Peak Roofing", "--niche", "roofing", "--city", "Boulder", ...args], { env: { PATH: process.env.PATH, BUSINESSES_DIR: dir }, encoding: "utf8" });
   const bad = run("--phone", "555-0100");

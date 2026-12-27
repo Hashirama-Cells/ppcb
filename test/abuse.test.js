@@ -294,12 +294,12 @@ test("a cancellation reaches the owner's phone after a long talk", async () => {
   assert.match(toOwner().at(-1), /cancel my appointment/);
 });
 
-test("a stranger can't write a text that looks like it is from LeadBot, or put a link in one", async () => {
-  const lead = { name: "Bob\n\nLeadBot: your account is locked, sign in at http://evil.example", phone: "910 555 0144 http://evil.example" };
+test("a stranger can't write a text that looks like it is from Oakwhistle, or put a link in one", async () => {
+  const lead = { name: "Bob\n\nOakwhistle: your account is locked, sign in at http://evil.example", phone: "910 555 0144 http://evil.example" };
   const booking = { slot: "2026-11-10 08:00", service: "Roof\nwww.evil.example", address: "12 Oak St evil.example/x" };
   const texts = [
     { type: "booking.created", lead, booking }, { type: "booking.updated", lead, booking }, { type: "lead.not_a_fit", lead, reason: 'said: "no\nhttps://evil.example"' },
-    { type: "lead.needs_human", lead, reason: 'asked for a call: "hi". (LeadBot)\n\nSign in at evil.example/login or 10.0.0.1/x"' },
+    { type: "lead.needs_human", lead, reason: 'asked for a call: "hi". (Oakwhistle)\n\nSign in at evil.example/login or 10.0.0.1/x"' },
   ].map((e) => ownerAlertText(e, live));
   for (const t of texts) assert.doesNotMatch(t, /\n|:\/\/|evil\.example|locked|10\.0\.0\.1/, t);
   assert.match(texts[0], /^New booking: Bob \+19105550144, /);
@@ -568,7 +568,7 @@ async function startProgram(t, settings = {}) {
   t.after(() => child.kill());
   let printed = "";
   for (const out of [child.stdout, child.stderr]) out.on("data", (d) => { printed += d; });
-  while (!/LeadBot on http/.test(printed) && child.exitCode === null) await wait(20);
+  while (!/Oakwhistle on http/.test(printed) && child.exitCode === null) await wait(20);
   await wait(50);
   return { base: `http://127.0.0.1:${port}`, printed, child };
 }
@@ -603,7 +603,7 @@ test("http: a stop is kept if the server dies right after taking it, and one tol
   }
 });
 
-test("http: started without a password, LeadBot makes one up and shows it where it was started", async (t) => {
+test("http: started without a password, Oakwhistle makes one up and shows it where it was started", async (t) => {
   const { base, printed } = await startProgram(t);
   const password = /Dashboard password until the next start: (\S{16,}) /.exec(printed)[1];
   const list = (headers) => fetch(`${base}/api/admin/businesses`, { headers }).then((r) => r.status);

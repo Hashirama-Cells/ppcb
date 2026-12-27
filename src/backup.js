@@ -1,4 +1,4 @@
-// A copy of what LeadBot has saved, and deleting for good. Only the operator can do either (see server.js).
+// A copy of what Oakwhistle has saved, and deleting for good. Only the operator can do either (see server.js).
 import crypto from "node:crypto";
 import { ConflictError, NotFoundError, ValidationError } from "./leads.js";
 import { formatSlot, localParts } from "./scheduling.js";
@@ -8,12 +8,12 @@ import { countsHere, isActiveBooking, isOnlyBlock, leadName, openHandoffs } from
 
 // What would open something: the owner's link and the alert channel. Both are made again after a restore.
 const LEFT_OUT = ["ownerKey", "phoneAlerts"];
-const NOTE = "Made by LeadBot. Holds customers' names, phone numbers, addresses and messages: keep it private. Owner links and phone alert channels are left out, so after a restore they must be made again.";
+const NOTE = "Made by Oakwhistle. Holds customers' names, phone numbers, addresses and messages: keep it private. Owner links and phone alert channels are left out, so after a restore they must be made again.";
 const LONGEST_NAME = 60; // to type
 
 // ---- the copy
 
-// Everything, in a file LeadBot can start from, or what belongs to one business. business: that one, if it is running.
+// Everything, in a file Oakwhistle can start from, or what belongs to one business. business: that one, if it is running.
 export function backupOf(store, businessId = null, business = null, now = new Date()) {
   const { leads, bookings, settings, ...rest } = store.data;
   const isIn = (id) => !businessId || id === businessId;
@@ -51,7 +51,7 @@ const phoneOf = (lead) => lead.phoneE164 || normalizePhone(lead.phone);
 const plain = (text) => String(text || "").normalize("NFKD").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
 const toType = (...names) => [...names, "delete"].map((n) => String(n || "").trim()).find((n) => plain(n) && n.length <= LONGEST_NAME);
 
-// A phone that said STOP stays blocked. LeadBot reads that from the newest conversation held from the phone itself, so
+// A phone that said STOP stays blocked. Oakwhistle reads that from the newest conversation held from the phone itself, so
 // an empty one with the number and nothing else takes its place. Older versions understand it too. Trials were never texted.
 function blocksFor(leads, now) {
   const newest = new Map();
@@ -87,7 +87,7 @@ function whatGoes({ leads, bookings, settings = {} }, { type, blocks, now, timez
 function remove(store, service, things, seen, { name, check }, { blocks, isTheirs }) {
   if (check !== seen.check) throw new ConflictError("Something changed since you opened this. Please look again.");
   if (plain(name) !== plain(seen.type)) throw new ValidationError("That is not the name. Nothing was deleted.");
-  if (service?.isAnswering(isTheirs)) throw new ConflictError("LeadBot is answering a message right now. Please try again in a minute.");
+  if (service?.isAnswering(isTheirs)) throw new ConflictError("Oakwhistle is answering a message right now. Please try again in a minute.");
   store.erase({ ...things, blocks });
   service?.forget(isTheirs);
 }

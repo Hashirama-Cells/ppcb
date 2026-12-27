@@ -21,12 +21,12 @@ The simplest setup: **Stripe Payment Links.** You make two links once, then text
 In Stripe, go to **Payment Links → New**.
 
 **Link 1: setup fee**
-- Product name: `LeadBot setup`
+- Product name: `Oakwhistle setup`
 - Price: `$750`, **one time**
 - Save, then copy the link.
 
 **Link 2: monthly service**
-- Product name: `LeadBot monthly service`
+- Product name: `Oakwhistle monthly service`
 - Price: `$297`, **recurring, monthly**
 - Save, then copy the link.
 
@@ -39,7 +39,7 @@ Change the prices to whatever you decide. For your first client or two, a lower 
 1. **Send the agreement** (`docs/service-agreement.md`). Copy the text into a private document, such as a Google Doc, and fill in the blanks there, never on GitHub. Have them sign and date it. A printed copy is fine, as is a free e-signature tool, or a reply email saying "I agree".
 2. **Send the setup link** and ask them to pay it before you start. That's normal and protects you.
 3. **Write that you are starting today** (the message is in [`go-live.md`](go-live.md), step 2). Until then the setup fee is refundable. Then **set them up**, step by step with [`go-live.md`](go-live.md). Your coding assistant makes the changes to files.
-4. **When it's live, send the monthly link.** Live means what the agreement says: the day LeadBot first answers one of their real customers. That is the first request in "Leads" on the dashboard after you deleted the test, and it can be later than the day the link goes on their website. The 30 days of the guarantee count from the same day. Stripe charges them every month after that until they cancel.
+4. **When it's live, send the monthly link.** Live means what the agreement says: the day Oakwhistle first answers one of their real customers. That is the first request in "Leads" on the dashboard after you deleted the test, and it can be later than the day the link goes on their website. The 30 days of the guarantee count from the same day. Stripe charges them every month after that until they cancel.
 
 ## 4. Running it
 

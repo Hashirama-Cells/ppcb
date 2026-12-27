@@ -204,14 +204,14 @@ async function download(business, target = null) {
   say("Making the file…");
   try {
     const copy = await call("/api/admin/backup", { key: password, body: { business: business || undefined }, wait: SLOW_MS });
-    const name = `leadbot-backup-${business ? `${business}-` : ""}${new Date().toLocaleDateString("en-CA")}.json`;
+    const name = `oakwhistle-backup-${business ? `${business}-` : ""}${new Date().toLocaleDateString("en-CA")}.json`;
     const link = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(copy)], { type: "application/json" })), download: name });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
     // Only now it counts as a backup: all of it is here.
     const isNoted = business || await call("/api/admin/backup-arrived", { key: password, body: { madeAt: copy.backup.madeAt } }).then(() => true, () => false);
     if (!business) { loadSetup(false); await loadData(); }
-    say(`Sent to your phone as "${name}". Check that it is in Downloads.${isNoted ? "" : " LeadBot couldn't note the date, so it will still ask you for a backup."}`);
+    say(`Sent to your phone as "${name}". Check that it is in Downloads.${isNoted ? "" : " Oakwhistle couldn't note the date, so it will still ask you for a backup."}`);
   } catch (e) {
     if (!business) await loadData();
     say(`That didn't work, so there is no new file: ${[0, 502].includes(e.status) ? "the connection was too slow or broke off. Try again on Wi-Fi." : e.message}`);

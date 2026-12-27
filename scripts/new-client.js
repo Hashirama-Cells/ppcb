@@ -21,7 +21,7 @@ const { values } = parseArgs({
 });
 
 if (values.help || !values.name) {
-  console.log(`Create a business for LeadBot.
+  console.log(`Create a business for Oakwhistle.
 
   npm run new-client -- --name "Peak Roofing" --niche roofing --phone "(555) 010-3300" --city Boulder --timezone America/Denver
 
@@ -48,7 +48,7 @@ Next:
   1. Open that file and check the services, prices, hours and service area against their website.
      Fill in "answers" with sentences the owner approves (warranty, financing and so on). Leave one as ""
      and the assistant passes that question on. It only says what's in this file.
-  2. Restart LeadBot (or redeploy) so it loads the new business.
+  2. Restart Oakwhistle (or redeploy) so it loads the new business.
   3. Demo link:      ${base}/demo.html?b=${id}
      Dashboard link: ${base}/dashboard.html?b=${id}
      The demo answers on the page and never texts anyone. For a paying client, see docs/go-live.md:

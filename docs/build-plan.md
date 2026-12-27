@@ -1,4 +1,4 @@
-# Build plan: get LeadBot ready for a first paying roofer, one piece a day
+# Build plan: get Oakwhistle ready for a first paying roofer, one piece a day
 
 ## Context
 

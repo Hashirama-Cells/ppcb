@@ -153,7 +153,7 @@ function sitePages(env) {
   const link = (href, text) => `<li><a href="${escapeHtml(href)}">${escapeHtml(text)}</a></li>`;
   const ways = [email && link(`mailto:${email}`, email), phone && link(`tel:${normalizePhone(phone)}`, phone)].filter(Boolean);
   const values = {
-    who: name ? ` LeadBot is run by ${escapeHtml(name.replace(/\.$/, ""))}.` : "",
+    who: name ? ` Oakwhistle is run by ${escapeHtml(name.replace(/\.$/, ""))}.` : "",
     contact: ways.length ? `<ul class="notes">${name ? `<li>${escapeHtml(name)}</li>` : ""}${ways.join("")}</ul>` : '<p class="banner">Our contact details will be here soon.</p>',
   };
   return new Map(SITE_PAGES.map((page) => [page, pages.get(page).toString().replace(/\{\{(\w+)\}\}/g, (_, key) => values[key])]));
@@ -456,7 +456,7 @@ function start() {
     process.exit();
   });
   server.listen(port, () => {
-    console.log(`LeadBot on http://localhost:${port}  (agent: ${detectMode()}, SMS: ${twilioConfigured() ? "on" : "off"})`);
+    console.log(`Oakwhistle on http://localhost:${port}  (agent: ${detectMode()}, SMS: ${twilioConfigured() ? "on" : "off"})`);
     for (const s of services.values()) console.log(`  ${s.business.name}: ${pageOf(s)}`);
     if (madeUp) console.log(`  Dashboard password until the next start: ${madeUp}  (set ADMIN_TOKEN to choose your own)`);
     for (const problem of settingsToCheck(env)) console.error(`  CHECK ${problem}`);

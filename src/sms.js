@@ -86,12 +86,12 @@ const plainReason = (reason) => plain(String(reason || "").replace(/(: ")([\s\S]
 export const whoAlert = (lead) => (lead ? `${firstName(lead) || "Someone"} ${normalizePhone(lead.phone) || String(lead.phone || "").replace(/\D/g, "").slice(0, 15)}`.trim() : "A lead");
 
 // Short one-line alerts to the business owner's phone. They come from the business's own number, so a
-// stranger must not be able to write one that looks like it is from LeadBot.
+// stranger must not be able to write one that looks like it is from Oakwhistle.
 export function ownerAlertText(event, business) {
   const who = whoAlert(event.lead);
   switch (event.type) {
     case "booking.created":
-      return `New booking: ${who}, ${plain(event.booking.service, 60)} at ${event.booking.slot}${event.booking.address ? `, ${plain(event.booking.address, 120)}` : ""}. (${business.name} LeadBot)`;
+      return `New booking: ${who}, ${plain(event.booking.service, 60)} at ${event.booking.slot}${event.booking.address ? `, ${plain(event.booking.address, 120)}` : ""}. (${business.name} Oakwhistle)`;
     case "booking.updated":
       return `Address for ${who}'s visit (${event.booking.slot}): ${plain(event.booking.address, 120)}`;
     case "lead.needs_human":

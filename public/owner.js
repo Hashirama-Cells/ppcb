@@ -127,7 +127,7 @@ async function refresh({ now = false } = {}) {
   }
 }
 
-// Only LeadBot's own "unauthorized" is about the key. Everything else (a mistake in the business's file,
+// Only Oakwhistle's own "unauthorized" is about the key. Everything else (a mistake in the business's file,
 // something between here and the server) passes, so the key is kept and tried again.
 const isRefusal = (err) => err.status === 401 && err.message === "unauthorized";
 function failed(err, used) {
@@ -141,7 +141,7 @@ function failed(err, used) {
   }
   // Its file was taken out for good, or has a mistake in it.
   const isGone = err.status === 404 && err.message === "unknown business";
-  const why = isGone ? "This page is switched off at the moment. If you didn't expect that, ask whoever sent you the link." : err.status ? "LeadBot has a problem right now." : "No connection.";
+  const why = isGone ? "This page is switched off at the moment. If you didn't expect that, ask whoever sent you the link." : err.status ? "Oakwhistle has a problem right now." : "No connection.";
   if (!data) {
     $("gate").textContent = `${why} Trying again by itself.`;
     return;
@@ -416,7 +416,7 @@ function alertWords({ about, alerts }) {
 
 function drawBanner({ about, alerts }) {
   const isBad = isFailing(alerts) || (alerts.state === "on" && Boolean(alerts.missingAt));
-  $("alerts").textContent = `${about.isPaused ? "LeadBot is paused. The requests and visits from before the break are real; the ones marked Trial are not. " : about.demo ? "This is a demo: these requests come from people trying it out. " : ""}${alertWords({ about, alerts })}`;
+  $("alerts").textContent = `${about.isPaused ? "Oakwhistle is paused. The requests and visits from before the break are real; the ones marked Trial are not. " : about.demo ? "This is a demo: these requests come from people trying it out. " : ""}${alertWords({ about, alerts })}`;
   $("alerts").classList.toggle("bad", isBad || (alerts.state !== "on" && !about.demo));
   $("alerts-go").hidden = !isBad && !isOtherPhone(alerts) && alerts.state !== "unconfirmed";
   $("go-alerts").textContent = isBad ? "Look at phone alerts" : "Set up phone alerts";
@@ -508,7 +508,7 @@ async function setUpAlerts(action) {
     if (key !== used) return;
     if (isRefusal(err)) return failed(err, used);
     isOld = err.status === 409;
-    words = [409, 429].includes(err.status) ? err.message : `${err.status ? "LeadBot has a problem right now" : "No connection"}. Please try again.`;
+    words = [409, 429].includes(err.status) ? err.message : `${err.status ? "Oakwhistle has a problem right now" : "No connection"}. Please try again.`;
   } finally {
     sending.delete("alerts");
   }
@@ -612,7 +612,7 @@ async function change(name, route, body, done, { undo, retry, sent = () => {} } 
     late = [404, 409].includes(err.status);
     const isAnswer = late || err.status === 400;
     undo = isAnswer ? null : retry;
-    words = () => (isAnswer ? err.message : `${err.status ? "LeadBot has a problem right now" : "No connection"}. That may not be saved: please check, and try again.`);
+    words = () => (isAnswer ? err.message : `${err.status ? "Oakwhistle has a problem right now" : "No connection"}. That may not be saved: please check, and try again.`);
   } finally {
     sending.delete(name);
     sent();
@@ -707,7 +707,7 @@ async function sendHandled(lead, handoffs, undo) {
   } catch (err) {
     if (key !== used) return;
     if (isRefusal(err)) return failed(err, used);
-    say = () => toast(`Not saved: ${err.status ? "LeadBot has a problem right now" : "no connection"}. Please try again.`, undo ? () => sendHandled(lead, handoffs, true) : null);
+    say = () => toast(`Not saved: ${err.status ? "Oakwhistle has a problem right now" : "no connection"}. Please try again.`, undo ? () => sendHandled(lead, handoffs, true) : null);
   } finally {
     sending.delete(lead.id);
     if (key === used && data) {

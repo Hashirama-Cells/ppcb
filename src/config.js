@@ -20,7 +20,7 @@ export const ANSWER_TOPICS = [
   "financing", "howSoon", "officeAddress", "emergencyTarping",
 ];
 
-// The settings stop LeadBot from starting. The message says what to fix.
+// The settings stop Oakwhistle from starting. The message says what to fix.
 export class ConfigError extends Error {}
 
 export function slugify(text) {
@@ -124,7 +124,7 @@ function phonesFromSettings(business, env) {
   return problem;
 }
 
-// How visitors of our own website reach whoever runs LeadBot. Set on the server, so that it isn't in a public project.
+// How visitors of our own website reach whoever runs Oakwhistle. Set on the server, so that it isn't in a public project.
 // wrong: the settings that hold something, but nothing we could show.
 export function contactOf(env = process.env) {
   const said = (key) => String(env[key] || "").trim();

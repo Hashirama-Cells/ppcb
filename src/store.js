@@ -8,13 +8,13 @@ import { isActiveBooking } from "./tools.js";
 // Reads the saved records. A file we can't read stops start-up: starting empty would sooner or
 // later save over a client's leads.
 function readData(file) {
-  const stop = (why) => new DataFileError(`The data file ${file} ${why}, so LeadBot did not start. Nothing was changed; restore a good copy, or move the file away to start empty.`);
+  const stop = (why) => new DataFileError(`The data file ${file} ${why}, so Oakwhistle did not start. Nothing was changed; restore a good copy, or move the file away to start empty.`);
   let raw;
   try { raw = fs.readFileSync(file, "utf8"); } catch (err) { throw stop(`could not be read (${err.code})`); }
   if (!raw.trim()) throw stop("is empty");
   let data;
   try { data = JSON.parse(raw); } catch { throw stop("is damaged (not valid JSON)"); }
-  if (!data || typeof data !== "object" || Array.isArray(data)) throw stop("does not hold LeadBot's records");
+  if (!data || typeof data !== "object" || Array.isArray(data)) throw stop("does not hold Oakwhistle's records");
   for (const list of ["leads", "bookings"]) {
     data[list] ??= [];
     if (!Array.isArray(data[list])) throw stop(`has a "${list}" entry that is not a list`);

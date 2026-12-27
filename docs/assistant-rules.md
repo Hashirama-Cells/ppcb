@@ -159,7 +159,7 @@ While the lead has an open hand-off of kind emergency, person, upset or reschedu
 
 - A customer's text that was saved, but whose answer could not be written, saved or sent, goes on the owner's list: hand-off kind `undelivered`, and also `emergency` when the words are a sure emergency (R6), whatever the assistant made of them. The owner is alerted. Each text counts by itself: an answer to an earlier text of the same person doesn't answer it.
 - If nothing could be saved at that moment, he is told once saving works again. He is told of an emergency at once, if the text or request itself was saved.
-- At the start and every half minute, LeadBot looks for texts of the last day that nobody answered and that are not on his list. Not for people who unsubscribed, and never twice for the same text.
+- At the start and every half minute, Oakwhistle looks for texts of the last day that nobody answered and that are not on his list. Not for people who unsubscribed, and never twice for the same text.
 
 ### Alerts on the owner's phone
 
