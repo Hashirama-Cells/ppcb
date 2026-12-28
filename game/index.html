@@ -6,101 +6,235 @@
 <title>Duskfly</title>
 <meta name="claude:search" content="A one-tap arcade game for phones. A firefly circles glowing paper lanterns above a fir forest at dusk; tap to let go and fly to the next lantern, climb through night, northern lights and dawn, and collect sparks to unlock other fireflies. Endless jumper, casual timing game.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grandstander:wght@500;700;900&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap">
 <style>
-:root{color-scheme:dark;--deep:#0b2a31;--leaf:#d8f56a;--ink:#f7f3df;--coral:#ff7d52;--safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px)}
+/* A night picture book: everything that is not the flight is cut from paper. paper.js cuts the pieces, here they get colours and places.
+   The light comes from the upper left, so every shadow is hard and falls down to the right. */
+:root{color-scheme:dark;--deep:#0b2a31;--leaf:#d8f56a;--ink:#f7f3df;--cream:#f3e6c8;--dark:#12303a;--coral:#ff7d52;--safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);--safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px)}
 *{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
-html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:var(--deep);color:var(--ink);font:500 17px/1.35 Grandstander,ui-rounded,"Trebuchet MS",system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:var(--deep);color:var(--ink);font:500 17px/1.3 Fredoka,ui-rounded,"Trebuchet MS",system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
 #view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
-#hud{position:fixed;inset:calc(var(--safe-t) + 14px) 16px auto;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
-#top{position:fixed;top:calc(var(--safe-t) + 46px);left:0;right:0;text-align:center;pointer-events:none}
-#score{font-weight:900;font-size:68px;line-height:1;text-shadow:0 4px 0 #0b2f36,0 0 22px #06202a99}
+button{font:inherit;font-weight:700;color:inherit;border:0;padding:0;background:none;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid #fff;outline-offset:4px;border-radius:12px}
+#shop button:focus-visible,#ad button:focus-visible{outline-color:#12303a}
+.said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.icon{width:24px;height:24px;flex:none;fill:currentColor;stroke:currentColor;stroke-width:0}
+.icon .wave{fill:none;stroke-width:2.6}.icon .off{fill:none;stroke-width:3}
+[aria-pressed=true] .off,[aria-pressed=false] .wave{display:none}
+.spark{width:26px;height:26px;flex:none}
+
+/* pieces of paper */
+[data-cut]{position:relative;isolation:isolate}
+.cut{position:absolute;inset:0;z-index:-1;width:100%;height:100%;overflow:visible;pointer-events:none}
+.cut .shade{fill:#03151b;opacity:.4;transform:translate(4px,6px)}
+.cut .side{fill:var(--side,#06202a);transform:translate(1.2px,2.6px)}
+.cut .rim{fill:var(--rim,#2b666a);transform:translate(-.9px,-1.1px)}
+.cut .face{fill:var(--face,#0f3b44)}
+.cut .under{transform:translate(2px,5px) rotate(.8deg);transform-origin:20% 100%;--side:#b9a67f}
+.cut .under .side{transform:none}
+/* letters cut from paper: thick ones for names and scores, flat ones on the buttons */
+.word{height:1.13em;overflow:visible;vertical-align:-.33em;margin-right:.2em}
+.word:last-child{margin-right:0}
+.word .top{fill:currentColor}.word .thick{fill:var(--back,#0b2f36);stroke:var(--back,#0b2f36);stroke-width:13;stroke-linejoin:round;transform:translate(3px,6px)}.word .fall{fill:#03151b;opacity:.4;transform:translate(12px,18px)}
+.flat .thick{fill:var(--rim);stroke:none;transform:translate(2.5px,3.5px)}.flat .fall{display:none}
+/* a dark edge all round, for words that stand in the open sky */
+#score .thick,#note .thick,#start .thick,#final .thick{stroke-width:24;transform:translate(2px,5px)}
+/* sparks that pile up */
+.pile{display:flex;margin:3px 0 0 -2px}.pile i{position:relative;flex:1;max-width:24px;aspect-ratio:1}.pile svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.paper{color:var(--dark);--face:var(--cream);--rim:#fffaf0;--side:#b9a67f;--empty:#d3c197}
+
+/* over the flight */
+#hud{position:fixed;inset:calc(var(--safe-t) + 12px) calc(var(--safe-r) + 14px) auto calc(var(--safe-l) + 14px);display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+.purse{display:inline-flex;align-items:center;gap:6px;min-height:42px;padding:2px 13px 0 9px;font-weight:900;font-size:20px;font-variant-numeric:tabular-nums}
+.purse .spark{margin-top:-2px}
+.round{display:grid;place-items:center;width:46px;height:46px;pointer-events:auto}
+.mote,.mote svg{position:fixed;left:0;top:0;pointer-events:none}.mote .spark{width:26px;height:26px}
+#top{position:fixed;top:calc(var(--safe-t) + 34px);left:0;right:0;text-align:center;pointer-events:none}
+#score{font-size:84px;line-height:1;color:#fff1d2;transform-origin:50% 60%}
 #score.best{color:var(--leaf)}
-#note{margin-top:4px;font-weight:700;font-size:15px;text-shadow:0 1px 0 #0b2f36,0 0 8px #06202a,0 0 8px #06202a;opacity:0;transition:opacity .4s}
+#note{margin-top:4px;font-size:24px;line-height:1.1;color:#fff1d2;opacity:0;transition:opacity .4s}
 #note.on{opacity:1;transition:opacity .15s}
-#note.loud{font-size:26px;font-weight:900;color:var(--leaf)}
-.pill{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 14px;border-radius:22px;background:#06202a99;font-weight:700;font-variant-numeric:tabular-nums}
-.pill i{width:12px;height:12px;border-radius:50%;background:var(--leaf);box-shadow:0 0 12px var(--leaf)}
-button{font:inherit;font-weight:700;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
-button:focus-visible{outline:3px solid #fff;outline-offset:3px}
-button.pill{pointer-events:auto;transition:transform .06s}
-#sound{width:44px;padding:0}#sound svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
-#sound[aria-pressed=true] .off,#sound[aria-pressed=false] .on{display:none}
-#home{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;text-align:center;padding:20px 20px calc(var(--safe-b) + 24px);transition:opacity .22s}
-#home>div:first-child{position:absolute;top:24vh;left:0;right:0;transform:translateY(-50%);transition:transform .35s cubic-bezier(.4,0,1,1)}
-#home.gone{opacity:0}#home.gone button{visibility:hidden}#home.gone>div:first-child{transform:translateY(calc(-50% - 60px)) scale(.9)}
-h1{margin:0;font-size:min(20vw,13vh,96px);line-height:.86;font-weight:900;color:#12383f}
-#best{margin:10px 0 0;font-weight:700;font-size:17px;color:#7a3a22}
-#start{position:absolute;top:47vh;left:0;right:0;margin:0;font-weight:900;font-size:27px;text-shadow:0 2px 0 #0b2f36,0 2px 14px #06202a}
+#note.loud{font-size:36px;color:var(--leaf)}
+
+/* the title */
+#home{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;text-align:center;padding:20px 20px calc(var(--safe-b) + 22px);transition:opacity .22s}
+#home>div:first-child{position:absolute;top:24.5vh;left:50%;width:min(560px,95vw,46vh);transform:translate(-50%,-48%);transform-origin:50% 90%;transition:transform .24s cubic-bezier(.4,0,1,1)}
+#home.gone{opacity:0}#home.gone button{visibility:hidden}#home.gone>div:first-child{transform:translate(-50%,-48%) scaleY(.12)}
+h1{margin:0;font-size:0}
+#logo svg{display:block;width:100%;overflow:visible}
+#logo .mat{fill:#0b2f36;stroke:#0b2f36;stroke-width:15;stroke-linejoin:round;transform:translate(2.5px,4px)}
+#logo .lt{fill:#fff1d2;transform:translate(-1.3px,-1.6px)}#logo .hole{fill:#3b1710}
+#logo .way{fill:none;stroke:#fff1d2;stroke-width:3;stroke-linecap:round;stroke-dasharray:.1 8.5}#logo .dim{stroke:#0b2f36;stroke-width:6.5}
+.stand{transform-box:fill-box;transform-origin:50% 100%}
+#home:not(.gone) .stand{animation:stand .5s cubic-bezier(.25,1.5,.45,1) backwards;animation-delay:calc(var(--i)*45ms)}
+@keyframes stand{from{transform:scaleY(0)}}
+#lamp{position:absolute;left:9.6%;top:15.5%;width:18%;aspect-ratio:1;background:radial-gradient(closest-side,#fffbe6d9,#fff0a880 45%,transparent);animation:lamp 3.4s ease-in-out infinite}
+@keyframes lamp{50%{opacity:.35}}
+#logo-fly{position:absolute;left:3%;top:55%;width:27%;height:23%;animation:float 2.6s ease-in-out infinite}
+@keyframes float{50%{transform:translate(4px,-7px) rotate(4deg)}}
+#best{position:absolute;left:50%;top:102%;margin:0;padding:5px 15px 3px;font-weight:700;font-size:17px;white-space:nowrap;transform:translate(-50%,-50%) rotate(-2deg)}
+#best:empty,#best[data-none]{display:none}
+#start{position:absolute;top:49.5vh;left:0;right:0;margin:0;font-size:40px;line-height:1.1;color:#fff1d2}
+#start>span{display:inline-block;animation:breathe 1.8s ease-in-out infinite}
+@keyframes breathe{50%{transform:scale(1.06)}}
 #home .row{margin-top:auto}
-#open-shop{min-height:50px;padding:0 20px;font-size:18px}#open-shop.ready{background:var(--leaf);color:#12303a}
-#start span{display:inline-block;animation:breathe 1.8s ease-in-out infinite}
-@keyframes breathe{50%{transform:scale(1.07)}}
-.sheet{position:fixed;inset:0;display:grid;place-items:center;padding:20px;background:linear-gradient(#04161d73,#04161dd9);overflow:auto;touch-action:pan-y;animation:dim .16s}
+#open-shop{display:flex;align-items:center;gap:12px;min-height:76px;padding:8px 18px 7px 10px;text-align:left;pointer-events:auto;transition:transform .06s}
+#open-shop canvas{width:74px;height:60px}
+#open-shop b{display:block;font-weight:900;font-size:20px;line-height:1.1}#open-shop small{display:block;font-size:15px;line-height:1.2}
+#open-shop .pile{width:148px}
+#open-shop.ready{--face:var(--leaf);--rim:#f4ffc0;--side:#7f9a28}
+
+/* pages */
+.sheet{position:fixed;inset:0;display:grid;place-items:center;padding:calc(var(--safe-t) + 14px) calc(var(--safe-r) + 14px) calc(var(--safe-b) + 14px) calc(var(--safe-l) + 14px);background:linear-gradient(#04161d80,#04161de0);overflow:auto;touch-action:pan-y;animation:dim .16s}
 @keyframes dim{from{opacity:0}}
-.card{width:min(360px,100%);padding:22px 20px 20px;border-radius:28px;background:linear-gradient(#1c575b,#113d44);text-align:center;box-shadow:0 18px 50px #0009,inset 0 2px 0 #ffffff24;animation:rise .3s cubic-bezier(.2,1.3,.4,1)}
-@keyframes rise{from{transform:translateY(40px) scale(.96)}}
-.card h2{margin:0;font-size:30px;line-height:1.1;font-weight:900}
-.card p{margin:4px 0 0}
-.stack{display:grid;gap:13px;margin-top:18px}
-.btn{min-height:56px;padding:6px 14px;border-radius:18px;background:#2a7073;font-size:18px;line-height:1.2;box-shadow:0 5px 0 #0a2c33;transition:transform .06s,box-shadow .06s}
-.btn:active,.pill:active{transform:translateY(4px)}.btn:active{box-shadow:0 1px 0 #0a2c33}
-.btn.main{min-height:68px;background:var(--leaf);color:#12303a;font-size:25px;font-weight:900;box-shadow:0 5px 0 #8fac2f}
-.btn.gift{background:var(--coral);color:#33110a;box-shadow:0 5px 0 #b34a28}
-.btn small{display:block;font-size:14px;font-weight:500}
-.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:8px}.three .btn{padding:6px 2px;font-size:min(15px,4.1vw);white-space:nowrap}
-#end{align-items:end;align-items:safe end;padding-bottom:calc(var(--safe-b) + clamp(12px,8vh,70px))}
-#end h2{font-size:23px;font-weight:700}#end.record h2{display:inline-block;padding:4px 18px 6px;border-radius:10px;background:var(--coral);color:#33110a;font-weight:900;font-size:26px;transform:rotate(-3deg)}
-#final{font-size:104px;font-weight:900;line-height:1;margin:4px 0;color:var(--leaf);text-shadow:0 5px 0 #0a2c33;font-variant-numeric:tabular-nums}
-#why{font-size:15px;opacity:.85}
-#next{margin-top:14px;font-size:15px;text-align:left}#next span{display:flex;align-items:center;gap:8px}#next i{width:14px;height:14px;border-radius:50%}
-.bar{height:10px;margin-top:6px;border-radius:5px;background:#0a2c33;overflow:hidden}.bar u{display:block;height:100%;border-radius:5px;background:var(--leaf)}
-#unlock{width:100%;min-height:50px;margin-top:14px;background:#f7f3df;color:#12303a;box-shadow:0 5px 0 #a9a38a}
-#flies{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 10px;margin-top:16px}
-#flies button{padding:8px 4px 10px;border-radius:18px;background:#0b2f36;font-size:15px;line-height:1.25;box-shadow:0 4px 0 #07222880}
-#flies canvas{display:block;width:72px;height:56px;margin:0 auto 4px}
-#flies b{display:inline-flex;align-items:center;gap:5px;min-height:24px;padding:1px 9px;border-radius:12px;font-weight:700}
-#flies b::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--leaf)}#flies b.word::before{display:none}
-#flies .can{background:#1f5d61}#flies .can b{background:var(--leaf);color:#12303a}#flies .can b::before{background:#5f7a12}
-#flies .bar{height:4px;margin:5px 14px 0;background:#2a7073}
-#flies button[aria-pressed=true]{background:#2a7073;box-shadow:inset 0 0 0 3px var(--leaf),0 4px 0 #07222880}
-#ad .card{background:#f7f3df;color:#12303a}
-#ad-left{font-size:64px;font-weight:900;line-height:1.1;margin-top:10px}
-#ad .btn{background:#d9d3b8;color:#12303a;margin-top:14px;width:100%;box-shadow:0 5px 0 #a9a38a}
-@media(max-height:700px){.card{padding:16px 18px}.stack{margin-top:12px;gap:11px}.btn{min-height:50px}.btn.main{min-height:60px}#end h2{font-size:20px}#final{font-size:62px;margin:0}#next,#unlock{margin-top:8px}#score{font-size:52px}#flies canvas{height:46px;width:59px}#shop h2{font-size:25px}}
-@media(max-height:460px){#score{font-size:40px}#top{top:14px}
-#end .card{width:min(680px,100%);display:grid;grid-template-columns:1fr 1fr;column-gap:22px;align-items:center}#end .stack{margin:0}
-#shop .card{width:min(720px,100%)}#flies{grid-template-columns:repeat(6,minmax(0,1fr));margin-top:8px}#shop .stack{grid-template-columns:1fr 1fr}#shop .stack:has([hidden]){grid-template-columns:1fr}}
-@media(prefers-reduced-motion:reduce){#start span,.sheet,.card{animation:none}#home,#home>div:first-child{transition:none}}
+.page{width:min(376px,100%);translate:-2px;--in:9px;--face:var(--cream);--rim:#fffaf0;--side:#b9a67f;animation:leaf .36s cubic-bezier(.2,1.25,.4,1);transform-origin:0 100%}
+@keyframes leaf{from{transform:translate(18px,70px) rotate(5deg)}}
+.scene{position:absolute;inset:var(--in);width:calc(100% - 2*var(--in));height:calc(100% - 2*var(--in))}
+.page h2,.page p{margin:0;position:relative}
+.ground{position:relative;display:grid;gap:11px;padding:6px calc(var(--in) + 13px) calc(var(--in) + 12px)}
+.btn{position:relative;display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:52px;padding:5px 14px 3px;font-size:18px;line-height:1.15;transition:transform .06s}
+.btn:active,.round:active,#open-shop:active,.quiet button:active{transform:translate(1px,3px)}
+.btn:active .side,.round:active .side,.quiet button:active .side{transform:none}.btn:active .shade,.round:active .shade,.quiet button:active .shade{opacity:0}
+.btn.main{gap:0;min-height:74px;color:var(--dark);font-size:34px;--face:var(--leaf);--rim:#f6ffc9;--side:#7f9a28}
+.btn.main .side{transform:translate(2px,6px)}.btn.main .shade{transform:translate(6px,11px)}.btn.main:active .side{transform:translate(1px,3px)}
+/* An ad is a ticket, smaller than the main button and never next to it. */
+.btn.gift{justify-self:center;width:auto;max-width:100%;min-height:52px;padding:5px 24px 3px 16px;font-size:17px;text-align:left;white-space:nowrap;color:#33160c;--face:#ffbe8c;--rim:#ffe6cf;--side:#a4582f}
+.btn.gift>i{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:#5e2412;color:#ffe6cf}.btn.gift .icon{width:19px;height:19px}
+.btn.gift>span{display:block}.btn.gift small{display:block;font-size:15px;font-weight:500}
+.quiet{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:9px;margin-top:13px}
+.quiet button{display:grid;justify-items:center;align-content:center;gap:1px;min-height:50px;padding:5px 2px 2px;font-size:14px;line-height:1.15;--face:#17474f;--rim:#3d7f80;--side:#051c23}
+.quiet .cut .shade{transform:translate(2.5px,4px)}
+.quiet .icon{width:22px;height:22px}
+.quiet button[aria-pressed=false]{color:#ffb59a;--face:#0a2a32;--rim:#24535a}
+.quiet button[aria-pressed=false] .icon{fill:#8fb0b0;stroke:#ff8a63}
+
+/* the page after a flight: how high you climbed */
+#end,#paused{grid-template-rows:minmax(0,1fr);align-items:end;padding-bottom:calc(var(--safe-b) + clamp(12px,4vh,64px))}
+#end .page{display:grid;grid-template-rows:minmax(0,1fr) auto;height:min(89%,640px)}
+.tale{position:relative;padding:calc(var(--in) + 14px) 0 0 calc(var(--in) + 15px);color:#fff1d2}
+#stamp{position:relative;width:max-content;isolation:isolate}#stamp .cut{display:none}
+#headline{font-size:32px;line-height:1.05;white-space:nowrap}#headline.long{font-size:28px}
+#final{width:max-content;height:.8em;margin:7px 0 8px -5px;font-size:132px;line-height:.9;white-space:nowrap;transform-origin:50% 60%}
+#final.long{font-size:104px}#final.wide{font-size:80px}
+#said{width:49%;font-size:16px;line-height:1.25}#said p:first-child{font-weight:700;font-size:18px;white-space:nowrap}
+.record #stamp{z-index:1;margin:-3px 0 0 -4px;padding:8px 26px 4px 24px;transform:rotate(-4deg);--face:var(--leaf);--rim:#f6ffc9;--side:#7f9a28}.record #stamp .cut{display:block}
+.record #headline{font-size:28px;color:var(--dark)}.record #headline .thick,.record #headline .fall{display:none}
+.record #final{margin:14px 0 24px 26px;font-size:118px;color:var(--leaf)}.record #final.long{font-size:88px;margin:14px 0 26px 14px}.record #final.wide{font-size:72px}
+#next{display:grid;grid-template-columns:62px 1fr;column-gap:11px;align-items:center;min-height:56px;--empty:#235a60}
+#next canvas{width:62px;height:52px}
+#next b{font-size:19px;font-weight:900;line-height:1.1}#next i.plus{display:inline-block;margin:0 0 0 3px;padding:1px 8px 0;font-style:normal;font-weight:900;font-size:15px;line-height:1.25;color:var(--dark);background:var(--leaf);clip-path:polygon(3% 6%,98% 0,100% 94%,0 100%);transform:rotate(-3deg)}
+#next-text{float:right;font-size:15px;line-height:1.5}
+#next.joy #next-text{float:none;display:block}#next .pile{clear:both;margin-top:1px}
+#unlock{min-height:56px;font-size:20px;font-weight:900}#unlock canvas{width:54px;height:44px;margin:-4px 0}
+#offer.alone{margin-bottom:26px}
+#scraps{position:fixed;inset:0;overflow:hidden;pointer-events:none}#scraps i{position:absolute;left:0;top:0}
+
+/* a rest */
+#paused .page{display:grid}
+#paused .tale{height:clamp(150px,34vh,270px)}#paused h2{font-size:42px;line-height:1}#paused .tale p{width:max-content;margin-top:8px;font-size:18px}
+
+/* the collector's page */
+#shop .page{padding:19px 20px 20px}
+#shop h2{font-size:34px;line-height:1;--back:#cdb98f}
+.head{display:flex;justify-content:space-between;align-items:center}
+.count{display:flex;align-items:center;gap:4px;font-weight:900;font-size:21px;font-variant-numeric:tabular-nums}
+#shop .word .thick{stroke-width:0;transform:translate(3px,5px)}#shop .word .fall,#ad .word .fall{display:none}#ad .word .thick{stroke-width:0;transform:translate(3px,5px)}
+#hero{display:block;width:100%;height:clamp(70px,calc(100vh - 602px),270px);margin:9px 0 8px}
+.label{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#hero-name{font-size:31px;line-height:1}
+#shop-text{font-size:16px;line-height:1.25}
+#hero-bar{width:140px;margin:0}#hero-bar.none{display:none}
+#flies{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:9px -4px 0}
+#flies button{display:grid;justify-items:center;align-content:start;padding:4px 4px 5px;font-size:15px;line-height:1.15;transition:transform .06s}
+#flies button:active{transform:translateY(2px)}
+#flies canvas{width:100%;height:clamp(38px,7.6vh,70px)}
+#flies strong{margin-top:4px;font-size:17px;font-weight:900}
+#flies b{display:inline-flex;align-items:center;gap:2px;min-height:18px;font-weight:700}#flies b .spark{width:18px;height:18px;margin-top:-2px}
+#flies b.mine{color:#33505a}
+#flies u{display:block;width:78%;height:7px;margin-top:2px;background:#c9b586;clip-path:polygon(0 12%,30% 0,72% 8%,100% 0,99% 88%,66% 100%,24% 92%,1% 100%)}#flies u i{display:block;height:100%;background:#2f706e;transform-origin:0 0}
+#flies .can b{padding:0 8px;background:var(--leaf);clip-path:polygon(0 6%,98% 0,100% 94%,2% 100%)}
+/* the one that flies stands on dark paper, the one you look at has a line round its window */
+#flies button[aria-pressed=true]{background:#2f706e;color:#fff;clip-path:polygon(1% 1%,52% 0,99% 2%,100% 60%,98.5% 99%,40% 100%,0 98.5%,1% 50%)}#flies button[aria-pressed=true] b.mine{color:#fff}
+#flies .front canvas{outline:3px solid #a63c18;outline-offset:0;border-radius:11px}#flies .front[aria-pressed=true] canvas{outline-color:#fff1d2}
+#flies button:focus-visible{clip-path:none;outline-offset:1px}
+.pair{display:grid;gap:26px;margin-top:12px}.pair:has([hidden]){margin-top:18px}
+#close-shop{color:#fff1d2;min-height:60px;--face:#17474f;--rim:#4b8a8a;--side:#071f26}
+
+/* the stand-in for an ad */
+#ad .page{width:min(330px,100%);padding:26px 24px 24px;text-align:center;color:var(--dark);--face:#fbf4e2}
+#ad h2{font-size:34px;line-height:1;--back:#cdb98f}#ad p{margin-top:8px;text-wrap:balance}
+/* ads.js writes a plain digit; the moon behind it and its edge are made here */
+#ad-left{display:grid;place-items:center;width:108px;height:104px;margin:16px auto 8px;padding-top:14px;font-weight:900;font-size:76px;line-height:1;text-shadow:3px 4px 0 #cda37a;background:#ffe6c4;clip-path:polygon(50% 0,67% 3%,82% 11%,93% 25%,99% 41%,99% 58%,94% 75%,84% 88%,69% 97%,51% 100%,33% 97%,17% 89%,6% 75%,1% 59%,1% 41%,7% 24%,18% 11%,33% 3%)}
+#ad .btn{margin-top:20px;--face:#e6d8b4;--rim:#fffaf0;--side:#a8966e}
+
+@media(max-width:374px){.page{--in:6px}.sheet{padding-inline:10px 12px}#said{font-size:15px}#said p:first-child{font-size:17px}}
+@media(max-height:700px){.ground{gap:8px;padding-bottom:calc(var(--in) + 9px)}.btn.main{min-height:62px;font-size:32px}.btn.gift{min-height:48px;margin-bottom:2px}.btn.gift small{font-size:14px}.quiet{margin-top:15px;gap:8px}.quiet button{min-height:48px}
+#home>div:first-child{top:27vh}#start{top:53vh;font-size:35px}#score{font-size:68px}#top{top:calc(var(--safe-t) + 22px)}
+.tale{padding-top:calc(var(--in) + 11px)}#headline{font-size:28px}#headline.long{font-size:25px}#final{font-size:98px;margin-bottom:6px}#final.long{font-size:80px}#final.wide{font-size:62px}
+.record #headline{font-size:24px}.record #final{font-size:84px;margin:10px 0 18px 20px}.record #final.long{font-size:66px;margin:10px 0 20px 10px}.record #final.wide{font-size:54px}
+#next{min-height:48px;grid-template-columns:54px 1fr}#next canvas{width:54px;height:44px}#unlock{min-height:48px}
+#shop .page{padding:14px 16px 15px}#shop h2{font-size:29px}#hero{height:clamp(66px,calc(100vh - 500px),150px);margin:6px 0 5px}#hero-name{font-size:27px}#hero-bar{width:124px}#flies{gap:3px;margin-top:4px}#flies button{padding:3px 4px 4px}#flies strong{font-size:16px;margin-top:3px}#shop-text{font-size:15px}#close-shop{min-height:50px}.pair{gap:24px;margin-top:7px}}
+@media(max-height:600px){#end .page{height:min(95%,640px)}}
+@media(max-height:460px){#top{top:calc(var(--safe-t) + 6px)}#score{font-size:58px}#note{font-size:21px}#note.loud{font-size:28px}
+#home>div:first-child{top:26vh;width:min(320px,56vh)}#best{left:112%;top:84%}#start{top:52vh;font-size:31px}#home .row{position:absolute;left:calc(var(--safe-l) + 18px);bottom:calc(var(--safe-b) + 16px)}
+#end,#paused{align-items:center;padding-block:10px}
+#end .page,#paused .page{width:min(740px,100%);grid-template-columns:minmax(0,1fr) minmax(0,322px);grid-template-rows:minmax(0,1fr);height:min(100%,356px)}
+#end .tale,#paused .tale{height:auto}#end .ground,#paused .ground{align-content:center;padding:18px 24px 16px 14px}#final{font-size:112px}#final.long{font-size:92px}.record #final{font-size:100px}.record #final.long{font-size:80px}
+#shop .page{width:min(760px,100%);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:22px}#shop .show{display:flex;flex-direction:column}#hero{flex:1;height:auto;min-height:110px}#flies{margin-top:-2px}#flies canvas{height:46px}
+.pair{grid-template-columns:minmax(0,1fr) 128px;gap:32px;align-items:center;margin-top:10px}.pair:has([hidden]){grid-template-columns:128px;justify-content:end}.pair .btn.gift{margin:0;justify-self:start}
+#ad .page{width:min(460px,100%);padding-block:16px}#ad p{margin-top:3px}#ad-left{width:78px;height:75px;padding-top:9px;font-size:54px;margin-block:8px 2px}#ad .btn{margin-top:10px}}
+@media(max-width:340px){.record #final.long{font-size:62px}.btn.gift{padding-inline:13px 18px;gap:8px;font-size:16px}.quiet button{font-size:13px}#headline.long{font-size:23px}#start{font-size:33px}#said p:first-child{font-size:16px}#next b{font-size:18px}#next-text{font-size:14px;line-height:1.5}}
+@media(min-width:700px) and (min-height:760px){.page{width:560px;--in:12px}#end .page{height:min(89%,860px)}.ground{gap:16px;padding:8px 34px 32px}.btn{font-size:23px}.btn.main{min-height:98px;font-size:46px}.btn.gift{min-height:68px;font-size:22px}.btn.gift small{font-size:18px}.btn.gift>i{width:44px;height:44px}.btn.gift .icon{width:25px;height:25px}
+.quiet{gap:14px;margin-top:16px}.quiet button{min-height:66px;font-size:18px}.quiet .icon{width:28px;height:28px}
+.tale{padding:34px 0 0 38px}#headline,#headline.long{font-size:44px}#final{font-size:190px;margin-block:12px 14px}#final.long{font-size:158px}#final.wide{font-size:124px}#said{font-size:22px}#said p:first-child{font-size:25px}
+.record #stamp{padding:12px 38px 6px 34px}.record #headline{font-size:40px}.record #final{font-size:172px;margin:22px 0 38px 24px}.record #final.long{font-size:136px;margin-bottom:44px}
+#next{grid-template-columns:96px 1fr;column-gap:16px}#next canvas{width:96px;height:80px}#next b{font-size:27px}#next i.plus{font-size:21px}#next-text{font-size:21px}#next .pile{margin-top:4px}.pile i{max-width:36px}#unlock{min-height:80px;font-size:28px}#unlock canvas{width:84px;height:66px}
+#paused .tale{height:340px}#paused h2{font-size:62px}#paused .tale p{font-size:25px}
+#shop .page{padding:30px 32px 32px}#shop h2{font-size:48px}.count{font-size:29px}.count .spark{width:36px;height:36px}#hero{height:clamp(120px,calc(100vh - 800px),330px);margin-block:14px 12px}#hero-name{font-size:42px}#hero-bar{width:230px}#shop-text{font-size:21px}#flies{gap:12px;margin-top:14px}#flies strong{font-size:22px}#flies button{font-size:19px}#flies b .spark{width:24px;height:24px}#flies canvas{height:84px}#flies u{height:9px}#close-shop{min-height:80px}
+#start{font-size:58px}#best{font-size:23px;padding:8px 20px 5px}#open-shop{min-height:102px;gap:17px;padding:11px 26px 10px 14px}#open-shop canvas{width:104px;height:80px}#open-shop b{font-size:28px}#open-shop small{font-size:20px}#open-shop .pile{width:215px}
+#score{font-size:124px}#note{font-size:34px}#note.loud{font-size:50px}.purse{min-height:54px;font-size:26px;padding-inline:13px 18px}.purse .spark{width:34px;height:34px}.round{width:60px;height:60px}.round .icon{width:31px;height:31px}#ad .page{width:430px;font-size:20px}}
+@media(prefers-reduced-motion:reduce){#start>span,.sheet,.page,.stand,#lamp,#logo-fly{animation:none!important}#home,#home>div:first-child{transition:none}}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<path id="i-none" fill="var(--empty,#235a60)" d="M14 2l2.300 5.700L21.500 4.600l-2.200 5.800 6 1.700-5.400 3.200 3.400 5.300-5.900-1.100-1 6.200-3.900-4.700L8 25l.200-6.200-6-.600 4.500-4.200L2.800 9.200l6 .600z"/>
+<g id="i-spark"><path fill="#12303a" stroke="#12303a" stroke-width="3" stroke-linejoin="round" d="M14.500 1.300l2.400 6 5.600-3.200-2.400 6.200 6.400 1.700-5.800 3.300 3.600 5.600-6.200-1.200-1 6.600-4.200-5-4.900 4.400.2-6.600-6.400-.6 4.800-4.400L2.500 8.700l6.300.8z"/><path fill="#d8f56a" d="M14 .8l2.4 6L22 3.600l-2.400 6.200 6.400 1.700-5.800 3.300 3.600 5.600-6.200-1.200-1 6.600-4.200-5L8 25.200l.2-6.600-6.400-.6 4.800-4.400L2.400 8.400l6.400.6z"/><path fill="#fbffe0" d="M13.800 8.200l4 1.600 1.600 4-2 3.800-4.200 1-3.600-2.400-.4-4.400z"/></g>
+<path id="i-pause" d="M5.200 4l5-.4.3 16.800-5 .2zM13.800 3.700l5 .2-.2 16.600-5-.2z"/>
+<path id="i-play" d="M6 3.400l14.200 8.400L6.400 21z"/>
+<path id="i-home" d="M12.100 2.400l10 9-2.700.3-.6 9.500-4.900.2-.3-6.300-3.500.1-.2 6.200-4.900-.3-.3-9.200-2.900-.2z"/>
+</defs></svg>
 <canvas id="view" role="img" aria-label="A firefly circling lanterns above a forest. Tap or press space to fly."></canvas>
-<div id="hud"><span class="pill"><i></i><span id="sparks">0</span></span><button class="pill" id="sound" aria-pressed="true" aria-label="Sound"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="currentColor"/><path class="on" d="M15.5 9.2a4 4 0 0 1 0 5.6M18 6.5a8 8 0 0 1 0 11"/><path class="off" d="M16 9.5l5 5M21 9.5l-5 5"/></svg></button></div>
+<div id="hud"><span class="purse" id="purse" data-cut="chip"><svg class="spark" id="purse-spark" viewBox="0 0 28 28" aria-hidden="true"><use href="#i-spark"/></svg><span id="sparks">0</span></span><button class="round" id="sound" data-cut="disc" aria-pressed="true" aria-label="Sound"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.800l4.600-.300L13 3.800l.400 16.400-6.200-4.600-4.700-.200z"/><path class="wave" d="M16.400 8.600l1.600 3.300-1.500 3.500M19.400 5.600l2.600 6.200-2.400 6.600"/><path class="off" d="M16 8.800l6 6.600M22 8.600l-6 6.800"/></svg></button><button class="round" id="pause" data-cut="disc" aria-label="Pause" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pause"/></svg></button></div>
 <div id="top" hidden><div id="score">0</div><div id="note" role="status"></div></div>
 <div id="home">
-  <div><h1>Dusk<br>fly</h1><p id="best"></p></div>
-  <p id="start"><span>Tap to fly</span></p>
-  <div class="row"><button class="pill" id="open-shop">Fireflies</button></div>
+  <div><h1><span class="said">Duskfly</span><span id="logo"></span></h1><i id="lamp"></i><canvas id="logo-fly" aria-hidden="true"></canvas><p id="best" class="paper" data-cut="chip"><span></span></p></div>
+  <p id="start"><span id="start-text"></span></p>
+  <div class="row"><button id="open-shop" class="paper" data-cut="chip"><canvas id="tag-fly" aria-hidden="true"></canvas><span><b id="tag-name"></b> <small id="tag-more"></small><span class="pile" id="tag-bar" aria-hidden="true"></span></span></button></div>
 </div>
-<div id="paused" class="sheet" hidden><div class="card" role="dialog" aria-label="Paused"><h2>Paused</h2><div class="stack"><button class="btn main" id="resume">Keep playing</button><div class="three"><button class="btn" data-switch="sound"></button><button class="btn" data-switch="buzz"></button></div></div></div></div>
-<div id="end" class="sheet" hidden><div class="card" role="dialog" aria-labelledby="headline">
-  <div><h2 id="headline"></h2><div id="final"></div><p id="end-best"></p><p id="why"></p>
-    <div id="next"><span><i></i><em id="next-text" style="font-style:normal"></em></span><div class="bar"><u></u></div></div>
-    <button class="btn" id="unlock"></button></div>
-  <div class="stack">
-    <button class="btn gift" id="offer"><span></span><small></small></button>
-    <button class="btn main" id="again">Play again</button>
-    <div class="three"><button class="btn" id="to-home">Home</button><button class="btn" data-switch="sound"></button><button class="btn" data-switch="buzz"></button></div>
-  </div></div></div>
-<div id="shop" class="sheet" hidden><div class="card" role="dialog" aria-labelledby="shop-title">
-  <h2 id="shop-title">Fireflies</h2><p id="shop-text"></p><div id="flies"></div>
-  <div class="stack"><button class="btn gift" id="earn"><span>Get 10 sparks</span><small>Watch an ad</small></button><button class="btn main" id="close-shop">Done</button></div></div></div>
-<div id="ad" class="sheet" hidden><div class="card" role="dialog" aria-label="Ad"><h2>Test ad</h2><p id="ad-text"></p><div id="ad-left"></div><p>This one is a stand-in and pays nothing.</p><button class="btn" id="ad-leave">Skip, no reward</button></div></div>
+<div id="paused" class="sheet" hidden><div class="page" data-cut="page" role="dialog" aria-label="Paused"><canvas class="scene" id="rest" aria-hidden="true"></canvas>
+  <div class="tale"><h2 id="paused-title"></h2><p id="paused-text"></p></div>
+  <div class="ground"><button class="btn main flat" id="resume" data-cut="slab" data-say="Keep playing"></button><div class="quiet"><button id="quit" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></button><button data-switch="sound" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.800l4.600-.300L13 3.800l.400 16.400-6.200-4.600-4.700-.200z"/><path class="wave" d="M16.400 8.600l1.600 3.300-1.500 3.500M19.400 5.600l2.600 6.200-2.400 6.600"/><path class="off" d="M16 8.800l6 6.600M22 8.600l-6 6.800"/></svg><span></span></button><button data-switch="buzz" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M8 2.500l8.200-.300.900 1.100.200 17.300-1 1-8.300.200-1-1L6.900 3.600zM9 5l.100 11.600 6-.200L15 4.800zM11 18.200l.100 1.700 2-.100-.100-1.700z"/><path class="wave" d="M4 8.200Q2.400 12 4.100 15.800M1.500 6.200Q-.800 12 1.600 17.800M20.200 8.200Q21.800 12 20.300 15.800M22.600 6.200Q24.900 12 22.700 17.800"/><path class="off" d="M2.500 3.500l19 17.400"/></svg><span></span></button></div></div></div></div>
+<div id="end" class="sheet" hidden><div class="page" data-cut="page" role="dialog" aria-labelledby="headline"><canvas class="scene" id="climb" role="img" aria-label="How high you climbed"></canvas>
+  <div class="tale"><div id="stamp" data-cut="ribbon"><h2 id="headline"></h2></div><div id="final"></div><div id="said"><p><span id="end-best"></span> <span id="points"></span></p><p id="reached"></p><p id="why"></p></div></div>
+  <div class="ground">
+    <button class="btn gift" id="offer" data-cut="ticket"><i><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg></i><span><b></b><small></small></span></button>
+    <div id="next"><canvas aria-hidden="true"></canvas><div><b id="next-name"></b> <i class="plus" id="next-plus"></i><span id="next-text"></span><div class="pile" id="next-bar" aria-hidden="true"></div></div></div>
+    <button class="btn paper" id="unlock" data-cut="slab"><canvas aria-hidden="true"></canvas><span></span></button>
+    <button class="btn main flat" id="again" data-cut="slab" data-say="Play again"></button>
+    <div class="quiet"><button id="to-home" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></button><button data-switch="sound" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.800l4.600-.300L13 3.800l.400 16.400-6.200-4.600-4.700-.200z"/><path class="wave" d="M16.400 8.600l1.600 3.300-1.500 3.500M19.400 5.600l2.600 6.200-2.400 6.600"/><path class="off" d="M16 8.800l6 6.600M22 8.600l-6 6.800"/></svg><span></span></button><button data-switch="buzz" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M8 2.500l8.200-.300.900 1.100.200 17.300-1 1-8.300.200-1-1L6.900 3.600zM9 5l.100 11.600 6-.200L15 4.800zM11 18.200l.100 1.700 2-.100-.100-1.700z"/><path class="wave" d="M4 8.200Q2.400 12 4.100 15.800M1.500 6.200Q-.800 12 1.600 17.800M20.200 8.200Q21.800 12 20.300 15.800M22.600 6.200Q24.900 12 22.700 17.800"/><path class="off" d="M2.500 3.500l19 17.400"/></svg><span></span></button></div>
+  </div></div><div id="scraps" aria-hidden="true"></div></div>
+<div id="shop" class="sheet" hidden><div class="page paper" data-cut="page" role="dialog" aria-labelledby="shop-title">
+  <div class="show"><div class="head"><h2 id="shop-title"></h2><span class="count"><svg class="spark" viewBox="0 0 28 28" aria-hidden="true"><use href="#i-spark"/></svg><span id="shop-sparks"></span><span class="said"> sparks</span></span></div><canvas id="hero" aria-hidden="true"></canvas>
+    <div class="label"><div id="hero-name"></div><div class="pile" id="hero-bar" aria-hidden="true"></div></div><p id="shop-text" role="status"></p></div>
+  <div><div id="flies"></div>
+    <div class="pair"><button class="btn gift" id="earn" data-cut="ticket"><i><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg></i><span><b>Get 10 sparks</b><small>Watch an ad</small></span></button><button class="btn main flat" id="close-shop" data-cut="slab" data-say="Done"></button></div></div></div></div>
+<div id="ad" class="sheet" hidden><div class="page" data-cut="slip" role="dialog" aria-label="Ad"><h2 id="ad-title"></h2><p id="ad-text"></p><div id="ad-left"></div><p>This one is a stand-in and pays nothing.</p><button class="btn" id="ad-leave" data-cut="chip">Skip, no reward</button></div></div>
 <script src="core.js"></script>
 <script src="sound.js"></script>
 <script src="art.js"></script>
+<script src="paper.js"></script>
 <script src="ads.js"></script>
 <script src="game.js"></script>
 </body>
