@@ -22,17 +22,17 @@ In Stripe, go to **Payment Links → New**.
 
 **Link 1: setup fee**
 - Product name: `Oakwhistle setup`
-- Price: `$750`, **one time**
+- Price: `$250`, **one time**
 - Save, then copy the link.
 
 **Link 2: monthly service**
 - Product name: `Oakwhistle monthly service`
-- Price: `$297`, **recurring, monthly**
+- Price: `$99`, **recurring, monthly**
 - Save, then copy the link.
 
 Keep both links in your notes. You'll use the same two links for every client.
 
-Change the prices to whatever you decide. For your first client or two, a lower setup fee in exchange for a testimonial is a good trade (see the sales playbook).
+These are starter prices for your first 3 clients. If you raise them later, make two new links for new clients and change the home page and the agreement. The first 3 keep their price.
 
 ## 3. When someone says yes
 
@@ -44,7 +44,7 @@ Change the prices to whatever you decide. For your first client or two, a lower 
 ## 4. Running it
 
 - **See payments:** Stripe dashboard → Payments. After the first payout, money normally reaches your bank in about 2 business days.
-- **Fees:** 2.9% + 30¢ for each card payment, and another 0.7% for the monthly subscription: about $22 of $750 and $11 of $297. When you refund, Stripe doesn't give its fee back. Your very first payout takes 7 to 14 days. Check stripe.com/pricing for the current rates.
+- **Fees:** 2.9% + 30¢ for each card payment, and another 0.7% for the monthly subscription: about $7.55 of $250 and $3.86 of $99. When you refund, Stripe doesn't give its fee back. Your very first payout takes 7 to 14 days. Check stripe.com/pricing for the current rates.
 - **Cancellations:** clients write or call you, and you cancel in Stripe → Customers, at the end of the paid month. If they call, confirm it by email or text. They can do it themselves only if you switch on Stripe's customer portal and allow cancelling there. *(names may differ)* When a client leaves or takes a break, do that first ([`go-live.md`](go-live.md#switching-a-client-off)): the card is charged until the subscription is cancelled or paused, whatever happens to the page.
 - **Refunds:** the rules are on your refund page and in section 4 of the agreement. If a client cancels before you wrote that the setup has started, refund the setup fee in full. If the 30-day guarantee applies, refund the first month (and a second one that was already charged, if they cancel) in Stripe → Payments → the payment → Refund. Keeping that promise is what makes the guarantee work as a selling point.
 - **Failed payments:** Stripe retries automatically and emails the customer. If a client stops paying, switch them off after a reminder ([`go-live.md`](go-live.md#switching-a-client-off)).
@@ -53,12 +53,13 @@ Change the prices to whatever you decide. For your first client or two, a lower 
 
 | | Per month |
 |---|---|
-| Client pays | $297 |
-| Stripe fees (~3.7%) | −$11 |
-| AI replies (depends on lead volume) | −$5 to −$20 |
+| Client pays | $99 |
+| Stripe fees (~3.9%) | −$4 |
+| AI replies, only if you switch the AI on (it is off) | −$5 to −$20 |
 | Twilio number + texts + registration (nothing without texting) | −$5 to −$20 |
 | Your share of hosting (Render ~$7 total) | −$1 to −$7 |
-| **You keep, before tax** | **about $240–$275** |
+| **You keep, before tax, without AI and texting** | **about $88–$94** |
+| **With both** | **about $48–$84** |
 
 These are estimates. Check your real costs in the Anthropic, Twilio and Render dashboards after the first month.
 

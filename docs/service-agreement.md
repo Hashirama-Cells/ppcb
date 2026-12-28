@@ -40,8 +40,8 @@ The Client agrees to:
 
 ## 3. Fees
 
-- **Setup fee:** $[750], paid before setup begins.
-- **Monthly fee:** $[297] per month, starting on the day Oakwhistle goes live. It's charged automatically by card through Stripe.
+- **Setup fee:** $[250], paid before setup begins.
+- **Monthly fee:** $[99] per month, starting on the day Oakwhistle goes live. It's charged automatically by card through Stripe.
 - Text message usage is included up to normal use for a business of the Client's size. If usage becomes unusually high, the Provider will discuss it with the Client before charging anything extra.
 
 ## 4. Guarantee and refunds

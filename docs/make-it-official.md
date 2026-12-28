@@ -54,7 +54,7 @@ Then stop here first and do this with a parent or guardian. Stripe needs [an adu
 |---|---|---|
 | Start as a sole proprietor | $26 | $0 |
 | With an LLC instead | $125 (plus $26 if you use another name than the LLC's) | $200 |
-| Stripe, for each payment | $22.05 of $750 | $10.99 of each $297 (2.9% + 30¢, and 0.7% for the subscription) |
+| Stripe, for each payment | $7.55 of $250 | $3.86 of each $99 (2.9% + 30¢, and 0.7% for the subscription) |
 | Hosting | | about $7 a month |
 
 ## Not confirmed

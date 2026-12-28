@@ -455,8 +455,8 @@ test("the pages and sales documents promise only what is built", () => {
   const index = read("public/index.html");
   assert.doesNotMatch(index, /missed call|CRM|\bAI\b|your calendar|config\//i);
   assert.match(index, /demo\.html\?b=sample-roofing/);
-  assert.match(index, /\$750/);
-  assert.match(index, /\$297/);
+  assert.match(index, /\$250</);
+  assert.match(index, /\$99\/mo/);
   assert.doesNotMatch(read("public/demo.html"), /texts you back|value="[^"]*555/i);
   for (const f of ["README.md", "docs/service-agreement.md", "docs/sales-playbook.md", "docs/prospects-fayetteville.md"]) {
     assert.doesNotMatch(read(f), /texts (?:back|every)/i, f);

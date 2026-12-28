@@ -72,7 +72,7 @@ The last two lines aren't decoration: US law asks for them in sales emails, also
 1. Ask: "What happens right now when a lead comes in at 8pm, or while you're on a job?" Then let them talk.
 2. Ask: "Roughly what's one job worth to you?"
 3. Have them open their personal demo **on their own phone** and play the customer.
-4. Do the maths together: "If this saves you one extra job a month, that's $[job value] for $297."
+4. Do the maths together: "If this saves you one extra job a month, that's $[job value] for $99."
 5. Say plainly what they get: a page like this one for their customers, with a link for their website or Google profile, alerts on their phone through a free app, and a page of their own with requests, visits and days off. Their current form, phone calls and Google messages stay as they are: Oakwhistle doesn't answer those. A button on their website leads to the new page instead. Their customers get no text messages at first. Texting can come later, once the phone carriers approve a number, which can take a few weeks.
 6. Offer the guarantee and ask: "Want me to start the setup this week?"
 
@@ -80,12 +80,14 @@ If they ask, be straight about it: it's an automated assistant and says so. It k
 
 ## 6. Pricing
 
-- **Setup:** $750, one time. For the first 1–2 clients, consider $0–$300 setup in exchange for a testimonial.
-- **Monthly:** $297. This is where the steady income is: 10 clients is about $3,000 a month.
+- **Setup:** $250, one time.
+- **Monthly:** $99. Three clients are about $285 a month after Stripe's fees, before hosting and taxes.
+- These are starter prices for the first 3 clients, who keep them. Charge new clients more once those 3 have real bookings.
+- **Reviews:** ask every client for an honest one, also if it isn't good. Don't make a lower price depend on it. If you ever give something for a review, it has to say so (FTC rules).
 - **Guarantee:** "If it doesn't book at least one appointment in the first 30 days after going live, I refund the first month." Say too that the setup fee isn't covered. (The exact rules are in the agreement and on your refund page.)
 - How to take payment, what to sign and what to set aside for taxes: [`getting-paid.md`](getting-paid.md) and [`service-agreement.md`](service-agreement.md).
 
-These prices are common in the automation-agency guides, not proven numbers. Adjust them after your first few calls.
+These prices are a judgment, not proven numbers. Adjust them after your first few calls.
 
 ## 7. Your costs (estimates, check them yourself)
 
@@ -93,7 +95,7 @@ These prices are common in the automation-agency guides, not proven numbers. Adj
 - Hosting: about $5–$20 a month for a small server that can run many clients.
 - SMS through Twilio, only for clients with texting: about 1¢ per text, plus a number (~$1–2/month) and 10DLC registration fees. You can pass these on or build them into the monthly price.
 
-So most of the $297 is margin. Your real cost is your time on setup and support.
+So most of the $99 is left over while AI and texting are off. Texting costs you more each month, so think about a higher price for clients who want it. Your real cost is your time on setup and support.
 
 ## 8. Delivering for a client (checklist)
 
