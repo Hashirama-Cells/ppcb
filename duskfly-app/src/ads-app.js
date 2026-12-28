@@ -5,9 +5,9 @@ import { AdMob, MaxAdContentRating, InterstitialAdPluginEvents, RewardAdPluginEv
 
 const TESTING = true;
 const BETWEEN = "ca-app-pub-3940256099942544/1033173712", CHOSEN = "ca-app-pub-3940256099942544/5224354917";
-const FIRST = 10, EVERY = 4, APART = 120000, LATE = 5000; // the same limits as in game/ads.js
+const EVERY = 4, APART = 30000, LATE = 5000; // the same limits as in game/ads.js
 
-let flights = 0, last = Date.now(), allowed = false, starting = null;
+let flights = 0, last = 0, allowed = false, starting = null;
 const ready = { between: false, chosen: false };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -58,8 +58,8 @@ function tell(text, cover) { // a chosen ad that is not there yet must say so, o
 let busy = false;
 window.Ads = {
   flightEnded() { flights++; },
-  async pause({ rounds, best }) {
-    if (rounds <= FIRST || best || flights < EVERY || Date.now() - last < APART) return;
+  async pause({ best }) {
+    if (best || flights < EVERY || Date.now() - last < APART) return;
     if (!ready.between) { start().then(() => load("between")); return; } // never make a player wait for this one
     flights = 0; await play("between");
   },
