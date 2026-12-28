@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Knucklemoon</title>
+<meta name="claude:search" content="A phone fighting game with two small angry moons. Pull back, let go and smash into the rival moon. The slab of crust in front is your fist; broken pieces fly off and can be caught. Techniques to discover: bank shots, wall crush, shatter, parry. Physics duel, turn-based launch and destruction.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bowlby+One&family=Barlow:wght@600;800&display=swap">
+<style>
+:root{color-scheme:dark;--void:#0c0914;--bone:#f4e9d8;--hot:#ff8a2b;--safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:var(--void);color:var(--bone);font:600 17px/1.35 Barlow,system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;color:inherit;border:0;cursor:pointer;touch-action:manipulation}button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#sound{position:fixed;top:calc(var(--safe-t) + 6px);right:8px;width:44px;height:44px;padding:10px;border-radius:12px;background:none}
+#sound svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;opacity:.75}
+#sound[aria-pressed=true] .off,#sound[aria-pressed=false] .on{display:none}
+#end{position:fixed;left:0;right:0;bottom:0;padding:64px 20px calc(var(--safe-b) + 22px);display:grid;justify-items:center;text-align:center;background:linear-gradient(transparent,#0c0914f2 34%);animation:up .28s cubic-bezier(.2,1.2,.4,1)}
+@keyframes up{from{transform:translateY(60px);opacity:0}}
+#end>*{width:min(360px,100%)}
+h1{margin:0;font:400 34px/1.05 "Bowlby One",Impact,sans-serif;text-wrap:balance}
+#why{margin:8px 0 0;opacity:.85}
+#tricks{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:16px 0 0;padding:0;list-style:none;font-size:15px;text-align:left}
+#tricks li{padding:7px 10px;border-radius:9px;background:#ffffff12;line-height:1.15}#tricks li.no{opacity:.5}#tricks li.new{background:var(--hot);color:#2a0f00}
+#go{min-height:66px;margin-top:16px;border-radius:14px;background:var(--hot);color:#2a0f00;font:400 23px/1 "Bowlby One",Impact,sans-serif;box-shadow:0 6px 0 #a34a0c;transition:transform .06s,box-shadow .06s}
+#go:active{transform:translateY(5px);box-shadow:0 1px 0 #a34a0c}
+@media (max-height:600px){#tricks{font-size:13px;margin-top:10px}#tricks li{padding:4px 8px}h1{font-size:26px}#go{min-height:54px;margin-top:12px}}
+@media (orientation:landscape) and (max-height:500px){#tricks{grid-template-columns:repeat(4,1fr)}#end>*{width:min(640px,100%)}}
+@media (prefers-reduced-motion:reduce){#end{animation:none}}
+</style>
+</head>
+<body>
+<canvas id="view" aria-label="Two moons in a ring of rock. Pull back anywhere and let go to launch your moon."></canvas>
+<button id="sound" aria-label="Sound" aria-pressed="true"><svg viewBox="0 0 24 24"><path d="M4 9v6h4l5 4V5L8 9z"/><path class="on" d="M16.5 8.5a5 5 0 0 1 0 7M19 6a9 9 0 0 1 0 12"/><path class="off" d="m17 9 5 6m0-6-5 6"/></svg></button>
+<section id="end" hidden aria-live="polite"><h1 id="headline"></h1><p id="why"></p><ul id="tricks"></ul><button id="go"></button></section>
+<script src="core.js"></script><script src="sound.js"></script><script src="game.js"></script>
+</body>
+</html>
