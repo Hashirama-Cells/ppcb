@@ -3,7 +3,7 @@
 // Such a website may also set its own times for ads; then its rules win over the numbers below.
 // Rules kept by the game: never an ad during a flight or as one starts, never one that has to be tapped, rewards only for ads the player chose.
 const Ads = (() => {
-  const EVERY = 4, APART = 30000; // every 4th loss brings an ad, so never two in a row; and never two within half a minute
+  const EVERY = 6, APART = 30000; // every 6th loss brings an ad, so never two in a row; and never two within half a minute
   let flights = 0, last = 0;
   const show = (text, seconds, canLeave) => new Promise((done) => {
     const box = document.getElementById("ad"), left = document.getElementById("ad-left"), leave = document.getElementById("ad-leave");

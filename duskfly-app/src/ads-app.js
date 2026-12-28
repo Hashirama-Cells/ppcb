@@ -5,7 +5,7 @@ import { AdMob, MaxAdContentRating, InterstitialAdPluginEvents, RewardAdPluginEv
 
 const TESTING = true;
 const BETWEEN = "ca-app-pub-3940256099942544/1033173712", CHOSEN = "ca-app-pub-3940256099942544/5224354917";
-const EVERY = 4, APART = 30000, LATE = 5000; // the same limits as in game/ads.js
+const EVERY = 6, APART = 30000, LATE = 5000; // the same limits as in game/ads.js
 
 let flights = 0, last = 0, allowed = false, starting = null;
 const ready = { between: false, chosen: false };
