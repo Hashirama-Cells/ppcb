@@ -1,5 +1,7 @@
 // Everything that is painted once and then copied: cheap on slow phones. Also the firefly itself.
 const Art = (() => {
+  // Phones from before 2022 do not know roundRect.
+  CanvasRenderingContext2D.prototype.roundRect ||= function (x, y, w, h, r) { r = Math.min(r, w / 2, h / 2); this.moveTo(x + r, y); this.arcTo(x + w, y, x + w, y + h, r); this.arcTo(x + w, y + h, x, y + h, r); this.arcTo(x, y + h, x, y, r); this.arcTo(x, y, x + w, y, r); this.closePath(); };
   const TAU = Math.PI * 2;
   const sheet = (w, h) => { const p = document.createElement("canvas"); p.width = Math.max(1, Math.ceil(w)); p.height = Math.max(1, Math.ceil(h)); return [p, p.getContext("2d")]; };
   const fade = (g, y0, y1, ...stops) => { const f = g.createLinearGradient(0, y0, 0, y1); stops.forEach((s, i) => f.addColorStop(Array.isArray(s) ? s[0] : i / (stops.length - 1), Array.isArray(s) ? s[1] : s)); return f; };
@@ -72,7 +74,7 @@ const Art = (() => {
   const banks = [];
   function brew(wide, scale, dpr) {
     [["#e9a98c", "#6d8f86"], ["#2f7276", "#0f3f49"], ["#3f9a82", "#0c5a52"], ["#ffe3bd", "#e0958a"]].forEach(([a, b], k) => {
-      const r = Core.rng(11 + k), puffs = Array.from({ length: 26 }, (_, i) => ({ x: (i + r()) / 26, y: r(), r: 20 + r() * 34 })), q = dpr / 2;
+      const r = Core.rng(11 + k), n = Math.round(26 * Math.max(1, wide / scale / 360)), puffs = Array.from({ length: n }, (_, i) => ({ x: (i + r()) / n, y: r(), r: 20 + r() * 34 })), q = dpr / 2;
       const [p, g] = sheet(wide * q, 230 * scale * q); g.scale(q, q);
       const [back, front] = [[0, 1.15], [26, 0.9]].map(([dy, m]) => () => {
         g.fillStyle = fade(g, 45 * scale, 165 * scale, a, b); g.beginPath();
@@ -80,7 +82,7 @@ const Art = (() => {
         g.fill();
       });
       g.globalAlpha = 0.45; back(); g.globalAlpha = 1; front();
-      g.globalCompositeOperation = "destination-out"; g.fillStyle = fade(g, 130 * scale, 225 * scale, "rgba(0,0,0,0)", "#000"); g.fillRect(0, 130 * scale, wide, 101 * scale);
+      g.globalCompositeOperation = "destination-out"; g.fillStyle = fade(g, 130 * scale, 225 * scale, "rgba(0,0,0,0)", "#000"); g.fillRect(0, 130 * scale, wide, 140 * scale);
       banks[k] = p;
     });
   }

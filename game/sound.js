@@ -48,7 +48,7 @@ const Sound = (() => {
   // One tone: it starts softly in `rise` seconds and fades with the time constant `fade`.
   function tone(t, hz, loud, fade, { type = "sine", to = 0, over = 0.09, rise = 0.004, send = 0 } = {}) {
     const o = ctx.createOscillator(), g = ctx.createGain(); o.type = type; o.frequency.setValueAtTime(hz, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + over);
-    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + rise); g.gain.setTargetAtTime(0, t + rise, fade);
+    g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(loud, t + rise); g.gain.exponentialRampToValueAtTime(loud * 0.0009, t + rise + fade * 7);
     o.connect(g).connect(master); if (send) { const s = ctx.createGain(); s.gain.value = send; g.connect(s).connect(wet); }
     o.start(t); o.stop(t + rise + fade * 7);
   }
