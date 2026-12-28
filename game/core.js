@@ -2,7 +2,10 @@
 (function (root, make) { if (typeof module === "object" && module.exports) module.exports = make(); else root.Core = make(); })(typeof self !== "undefined" ? self : this, function () {
   const W = 360; // the world is 360 wide; its height depends on the screen
   const EDGE = 26; // how far off the side the firefly may go
+  const FAR = 760; // how far it flies before it is lost
+  const GRACE = 8; // the firefly is this big: touching the ring counts
   const BULLSEYE = 13; // a flight that would pass this close to the middle of a lantern
+  const GOLD = 12; // every 12th lantern is golden: easier, and the sky changes there
   const STEP = 1 / 120;
 
   function rng(seed) {
@@ -12,27 +15,34 @@
   const ramp = (i, from, to, a, b) => a + (b - a) * Math.max(0, Math.min(1, (i - from) / (to - from)));
 
   // How hard lantern number i is.
-  const level = (i) => ({
-    orbit: ramp(i, 4, 60, 46, 36),
-    reach: ramp(i, 3, 60, 66, 48), // the firefly is caught this far from the middle
-    turn: ramp(i, 2, 70, 2.5, 3.9), // radians a second
-    speed: ramp(i, 2, 60, 430, 540),
-    burn: i < 5 ? Infinity : ramp(i, 5, 60, 9, 4.2), // seconds until it goes out
-    sway: i < 9 ? 0 : ramp(i, 9, 50, 14, 40),
-  });
+  function level(i) {
+    const gold = i > 0 && i % GOLD === 0;
+    return {
+      gold,
+      orbit: ramp(i, 4, 60, 46, 36),
+      reach: (i < 6 ? ramp(i, 0, 6, 76, 65) : ramp(i, 6, 60, 65, 48)) + (gold ? 16 : 0), // the firefly is caught this far from the middle
+      turn: (i < 6 ? ramp(i, 0, 6, 2.1, 2.58) : ramp(i, 6, 70, 2.58, 3.9)) - (gold ? 0.7 : 0), // radians a second
+      speed: ramp(i, 2, 60, 430, 540),
+      burn: i < 5 ? Infinity : ramp(i, 5, 60, 9, 4.2), // seconds until it goes out
+      sway: i < 9 || gold ? 0 : ramp(i, 9, 50, 14, 40),
+      grip: ramp(i, 3, 60, 12, 18), // how firmly a landing is pulled into the circle
+    };
+  }
 
   class Game {
-    constructor(seed = 1) {
-      this.random = rng(seed);
+    // kind: for somebody new. A miss on the first three lanterns brings the firefly back.
+    constructor(seed = 1, kind = false) {
+      this.random = rng(seed); this.kind = kind;
       this.time = 0; this.score = 0; this.sparks = 0; this.streak = 0; this.climbed = 0; this.revived = false; this.over = null;
       this.lanterns = []; this.bits = []; this.events = [];
       for (let i = 0; i < 7; i++) this.#hang();
-      this.at = 0;
-      this.fly = { mode: "orbit", angle: -Math.PI / 2, dir: 1, radius: this.lanterns[0].orbit, left: Infinity, x: 0, y: 0, vx: 0, vy: 0, gone: 0 };
-      this.#place();
+      this.at = 0; this.early = -1; this.quick = -1;
+      this.fly = { mode: "orbit", angle: -Math.PI / 2, dir: 1, radius: this.lanterns[0].orbit, pull: 0, spin: level(0).turn, left: Infinity, x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0, air: 0, doom: null, home: false };
+      this.#place(true);
     }
     lantern(i) { return this.lanterns[i - this.lanterns[0].i]; }
     get here() { return this.lantern(this.at); }
+    startAt(angle) { this.fly.angle = angle; this.#place(true); }
 
     #hang() {
       const last = this.lanterns[this.lanterns.length - 1];
@@ -44,81 +54,108 @@
       const swings = l.sway > 0 && this.random() < ramp(i, 9, 40, 0.35, 0.75);
       const room = 62 + (swings ? l.sway : 0);
       x = Math.max(room, Math.min(W - room, x));
-      const lantern = { i, home: x, x, y: last ? last.y + gap : 0, ...l, sway: swings ? l.sway : 0, pace: 0.9 + this.random() * 0.7, phase: this.random() * 6.28, lit: i === 0 };
+      const lantern = { i, home: x, x, px: x, y: last ? last.y + gap : 0, ...l, sway: swings ? l.sway : 0, pace: 0.9 + this.random() * 0.7, phase: this.random() * 6.28, lit: i === 0, dead: false };
       this.lanterns.push(lantern);
       if (last && i > 1 && this.random() < 0.5) this.bits.push({ x: (last.home + x) / 2, y: (last.y + lantern.y) / 2, taken: false });
     }
-    #place() {
+    #place(jump) {
       const f = this.fly, l = this.here;
       f.x = l.x + Math.cos(f.angle) * f.radius; f.y = l.y + Math.sin(f.angle) * f.radius;
+      if (jump) { f.px = f.x; f.py = f.y; }
     }
+    #swing(l, time) { return l.sway ? l.home + Math.sin(time * l.pace + l.phase) * l.sway : l.x; }
     // Which way it flies if you tap now.
     aim() { const f = this.fly; return { x: -Math.sin(f.angle) * f.dir, y: Math.cos(f.angle) * f.dir }; }
+    // Flies ahead in thought, by the same rules as step(). Says whether it lands, and if not, where it came closest.
+    #ahead() {
+      const f = this.fly, a = this.aim(), v = this.here.speed, up = this.lanterns.filter((l) => l.i > this.at);
+      let near = Infinity, when = 0, which = null;
+      for (let k = 1; ; k++) {
+        const t = k * STEP, x = f.x + a.x * v * t, y = f.y + a.y * v * t;
+        for (const l of up) {
+          const d = Math.hypot(this.#swing(l, this.time + t) - x, l.y - y) - l.reach - GRACE;
+          if (d < 0) return { lands: true };
+          if (d < near) { near = d; when = t; which = l.i; }
+        }
+        const why = x < -EDGE || x > W + EDGE ? "side" : v * t > FAR || y < this.here.y - 230 ? "lost" : null;
+        if (why) return { lands: false, near, when, which, why };
+      }
+    }
+    // Would a tap now reach a lantern?
+    wouldCatch() { return this.#ahead().lands; }
 
     tap() {
-      if (this.over || this.fly.mode !== "orbit") return false;
-      const a = this.aim(), f = this.fly;
-      Object.assign(f, { mode: "air", vx: a.x * this.here.speed, vy: a.y * this.here.speed, gone: 0 });
+      const f = this.fly;
+      if (this.over) return false;
+      if (f.mode === "air") { this.early = this.time; return false; } // see #catch
+      if (f.home) return false;
+      const a = this.aim(), plan = this.#ahead();
+      Object.assign(f, { mode: "air", vx: a.x * this.here.speed, vy: a.y * this.here.speed, air: 0, doom: null });
+      // A flight that cannot land is not dragged out.
+      if (!plan.lands) f.doom = { ...plan, end: Math.min(1, Math.max(0.45, plan.when + 0.2)), told: false };
+      this.quick = -1;
       this.events.push({ type: "go" });
       return true;
     }
     step() {
       if (this.over) return;
       const dt = STEP, f = this.fly;
-      this.time += dt;
-      for (const l of this.lanterns) if (l.sway) l.x = l.home + Math.sin(this.time * l.pace + l.phase) * l.sway;
+      this.time += dt; f.px = f.x; f.py = f.y;
+      for (const l of this.lanterns) { l.px = l.x; l.x = this.#swing(l, this.time); }
       if (f.mode === "orbit") {
         const l = this.here;
-        f.radius += (l.orbit - f.radius) * Math.min(1, dt * 9);
-        f.angle += f.dir * l.turn * dt;
+        f.pull += ((l.orbit - f.radius) * l.grip * l.grip - 2 * l.grip * f.pull) * dt; f.radius += f.pull * dt;
+        f.spin += (f.dir * l.turn - f.spin) * Math.min(1, dt * l.grip); f.angle += f.spin * dt;
         this.#place();
+        if (f.home && f.radius < l.orbit + 6) f.home = false;
         f.left -= dt;
-        if (f.left <= 0) this.#end("out");
+        if (f.left <= 0) { l.lit = false; l.dead = true; this.#end("out"); } else if (this.time < this.quick && this.wouldCatch()) this.tap();
         return;
       }
-      f.x += f.vx * dt; f.y += f.vy * dt; f.gone += Math.hypot(f.vx, f.vy) * dt;
+      f.x += f.vx * dt; f.y += f.vy * dt; f.air += dt;
       for (const b of this.bits) if (!b.taken && Math.hypot(b.x - f.x, b.y - f.y) < 24) { b.taken = true; this.sparks++; this.events.push({ type: "spark", x: b.x, y: b.y }); }
-      for (const l of this.lanterns) if (l.i > this.at && Math.hypot(l.x - f.x, l.y - f.y) < l.reach) return this.#catch(l);
-      if (f.x < -EDGE || f.x > W + EDGE) this.#end("side");
-      else if (f.gone > 760 || f.y < this.here.y - 230) this.#end("lost");
+      for (const l of this.lanterns) if (l.i > this.at && Math.hypot(l.x - f.x, l.y - f.y) < l.reach + GRACE) return this.#catch(l);
+      const d = f.doom, side = f.x < -EDGE || f.x > W + EDGE;
+      if (d && !d.told && f.air >= d.when) { d.told = true; if (d.near <= 20) this.events.push({ type: "near", i: d.which }); }
+      if (this.kind && this.at < 3 && d && (side || f.air >= d.end)) return this.#back();
+      if (side) this.#end("side");
+      else if (d && f.air >= d.end) this.#end(d.why);
+      else if (f.air * this.here.speed > FAR || f.y < this.here.y - 230) this.#end("lost");
+    }
+    #back() {
+      const f = this.fly, l = this.here;
+      Object.assign(f, { mode: "orbit", angle: Math.atan2(f.y - l.y, f.x - l.x), radius: Math.hypot(f.x - l.x, f.y - l.y), pull: 0, spin: f.dir * l.turn, home: true, doom: null });
+      this.streak = 0; this.events.push({ type: "back" });
     }
     #catch(l) {
-      const f = this.fly, dx = f.x - l.x, dy = f.y - l.y, v = Math.hypot(f.vx, f.vy);
+      const f = this.fly, dx = f.x - l.x, dy = f.y - l.y, v = Math.hypot(f.vx, f.vy), r = Math.hypot(dx, dy), from = this.at;
       const cross = dx * f.vy - dy * f.vx;
       const isBullseye = Math.abs(cross) / v < BULLSEYE;
-      const hops = l.i - this.at;
+      const hops = l.i - from;
       this.streak = isBullseye ? this.streak + 1 : 0;
       const points = hops + (isBullseye ? Math.min(3, this.streak) : 0) + (hops > 1 ? hops - 1 : 0);
       this.score += points; this.climbed = l.i; this.at = l.i;
-      Object.assign(f, { mode: "orbit", dir: cross >= 0 ? 1 : -1, angle: Math.atan2(dy, dx), radius: Math.hypot(dx, dy), left: l.burn });
+      const e = { type: "catch", i: l.i, from, x: l.x, y: l.y, fx: f.x, fy: f.y, vx: f.vx, vy: f.vy, points, isBullseye, streak: this.streak, hops, gold: false };
+      for (const g of this.lanterns) if (g.gold && g.i > from && g.i <= l.i) { this.sparks += 3; e.gold = true; }
+      // It lands with the speed it had and is drawn into the circle.
+      Object.assign(f, { mode: "orbit", dir: cross >= 0 ? 1 : -1, angle: Math.atan2(dy, dx), radius: r, pull: (dx * f.vx + dy * f.vy) / r, spin: cross / (r * r), left: l.burn, doom: null });
       l.lit = true;
-      this.events.push({ type: "catch", x: l.x, y: l.y, points, isBullseye, streak: this.streak, hops });
+      this.quick = this.time - this.early < 0.1 ? this.time + 0.06 : -1; // a tap just before landing still counts
+      this.events.push(e);
       while (this.lanterns[this.lanterns.length - 1].i < this.at + 6) this.#hang();
       while (this.lanterns[0].i < this.at - 2) this.lanterns.shift();
       this.bits = this.bits.filter((b) => !b.taken && b.y > l.y - 300);
     }
-    #end(why) { this.over = why; this.streak = 0; this.events.push({ type: "over", why }); }
+    #end(why) { this.over = why; this.streak = 0; this.events.push({ type: "over", why, near: this.fly.doom ? this.fly.doom.near : Infinity }); }
     // Once in a run: back on the last lantern, with a full light.
     revive() {
       if (!this.over || this.revived) return false;
       const l = this.here;
-      Object.assign(this.fly, { mode: "orbit", angle: -Math.PI / 2, dir: 1, radius: l.orbit, left: Number.isFinite(l.burn) ? l.burn + 2 : Infinity });
-      this.revived = true; this.over = null; this.#place();
+      Object.assign(this.fly, { mode: "orbit", angle: -Math.PI / 2, dir: 1, radius: l.orbit, pull: 0, spin: l.turn, left: l.burn + 2, doom: null, home: false });
+      l.lit = true; l.dead = false; this.early = this.quick = -1;
+      this.revived = true; this.over = null; this.#place(true);
       return true;
     }
-    // Would a tap now reach a lantern? Used by the first-time guide and by the tests.
-    wouldCatch() {
-      const f = this.fly, a = this.aim(), v = this.here.speed;
-      for (let t = 0; t < 1.2; t += STEP) {
-        const x = f.x + a.x * v * t, y = f.y + a.y * v * t;
-        if (x < -EDGE || x > W + EDGE) return false;
-        for (const l of this.lanterns) if (l.i > this.at) {
-          const lx = l.sway ? l.home + Math.sin((this.time + t) * l.pace + l.phase) * l.sway : l.x;
-          if (Math.hypot(lx - x, l.y - y) < l.reach) return true;
-        }
-      }
-      return false;
-    }
   }
-  return { Game, W, STEP, level, rng };
+  return { Game, W, STEP, GOLD, level, rng };
 });
