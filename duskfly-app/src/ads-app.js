@@ -50,11 +50,12 @@ async function play(kind) {
   return earned;
 }
 
-function sorry() { // a chosen ad that is not there must say so, or the button looks broken
-  const box = document.createElement("div"); box.className = "no-ad"; box.setAttribute("role", "status");
-  box.textContent = "No ad right now. Try again in a moment."; document.body.append(box); setTimeout(() => box.remove(), 2600);
+function tell(text, cover) { // a chosen ad that is not there yet must say so, or the button looks broken
+  const box = document.createElement("div"); box.className = cover ? "no-ad cover" : "no-ad"; box.setAttribute("role", "status");
+  const words = document.createElement("span"); words.textContent = text; box.append(words); document.body.append(box); return box;
 }
 
+let busy = false;
 window.Ads = {
   flightEnded() { flights++; },
   async pause({ rounds, best }) {
@@ -63,9 +64,16 @@ window.Ads = {
     flights = 0; await play("between");
   },
   async reward() {
-    await Promise.race([start().then(() => load("chosen")), wait(6000)]);
-    if (!ready.chosen) { sorry(); return false; }
-    return play("chosen");
+    if (busy) return false; // a second tap must not start a second ad
+    busy = true;
+    try {
+      if (!ready.chosen) { // the cover keeps the player here, so that no ad can open in the middle of the next flight
+        const cover = tell("Finding an ad", true);
+        try { await Promise.race([start().then(() => load("chosen")), wait(4000)]); } finally { cover.remove(); }
+      }
+      if (!ready.chosen) { const box = tell("No ad right now. Try again later."); setTimeout(() => box.remove(), 2600); return false; }
+      return await play("chosen");
+    } finally { busy = false; }
   },
   choices() { return AdMob.showPrivacyOptionsForm().catch(() => {}); },
 };
