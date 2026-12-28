@@ -122,7 +122,7 @@ const Paper = (() => {
   // How high this flight went. Everything that stands still is painted once; the returned function moves the firefly up its way, 0 to 1.
   // now, last and far count lanterns, and the flags say so. ground is the box that belongs to the buttons.
   // head: where the heading ends. foot of the words: text. sun: the middle of the score, for a new best.
-  function climb(p, { w, h, ground, now, last, far, fly, best, head, text, sun }) {
+  function climb(p, { w, h, ground, now, last, far, fly, best, head, text, sun, wall = 0 }) {
     const back = document.createElement("canvas"), g = easel(back, w, h), beside = ground.x > w * 0.3, foot = beside ? h - 24 : ground.y - 2, right = beside ? ground.x - 8 : w;
     const k = right > 450 ? 1.45 : right < 300 ? 0.9 : 1, edge = line(sheet(w, h, 8, 1.6, 5));
     // The flags. After a new best or a farthest climb only the old mark counts.
@@ -131,7 +131,7 @@ const Paper = (() => {
     if (!yet && !best && last > 0 && last !== far && last !== now) marks.push({ i: last, text: "Last time", colour: "#f3e6c8" });
     const font = (weight) => { g.font = `${weight} ${13 * k}px Fredoka, "Trebuchet MS", sans-serif`; }, tall = 37 * k;
     for (const m of marks) { m.more = `lantern ${m.i}`; font(700); const a = g.measureText(m.text).width; font(500); m.wide = Math.max(a, g.measureText(m.more).width) + 25 * k; m.x = right - m.wide - 7 * k; }
-    const roof = head + 26 * k, base = foot - 21 * k, top = Math.max(now, far, yet ? 0 : last, 8), up = (i) => base - (i / top) * (base - roof), swing = 14 * k, mid = Math.min(right * 0.7, ...marks.map((m) => m.x - 24 * k - swing));
+    const roof = head + 26 * k, base = foot - 21 * k, top = Math.max(now, far, yet ? 0 : last, 8), up = (i) => base - (i / top) * (base - roof), swing = 14 * k, mid = Math.max(Math.min(right * 0.7, ...marks.map((m) => m.x - 24 * k - swing)), wall + 14 * k + swing); // clear of the words
     // As many lanterns as there is room for, the last one always the one that was reached.
     const step = Math.max(1, now / Math.max(1, Math.min(7, Math.floor((base - up(now)) / (33 * k))))), at = (i) => [mid + Math.sin(((i - now) / step + 0.5) * Math.PI) * swing, up(i)];
     hole(g, edge, w, h, () => {
@@ -183,10 +183,10 @@ const Paper = (() => {
   }
 
   // A window in the collector's page with one firefly in it, large and awake.
-  const windows = new WeakMap();
+  const windows = new Map(); // finished backgrounds, by size and firefly
   function window_(p, f, { flap = 0.2, clock = 0, big = 0, own = true } = {}) {
     const w = p.offsetWidth, h = p.offsetHeight; if (!w || !h) return;
-    const name = `${w} ${h} ${big}`, had = windows.get(p); let back = had && had.name === name ? had.back : null;
+    const name = `${w} ${h} ${big ? "big" : f.id} ${window.devicePixelRatio}`; let back = windows.get(name);
     const edge = line(big ? sheet(w, h, 26, 2, 4) : sheet(w, h, 10, 1.4, hash(f.id)));
     if (!back) {
       back = document.createElement("canvas"); const g = easel(back, w, h);
@@ -197,7 +197,7 @@ const Paper = (() => {
         fill(g, "rgba(3,18,24,.3)", disc(x, y, m, 44), 4, 6); fill(g, "#ffe6c4", disc(x, y, m, 44)); for (const [a, b, c] of [[0.5, 0.36, 0.2], [0.45, -0.5, 0.12], [-0.2, 0.7, 0.1]]) fill(g, "#f3cfa6", disc(x + a * m, y + b * m, c * m, 24));
         const a = firs(-6, w + 10, h * 0.97, 13, h * 0.12, h * 0.2, 12), b = firs(-6, w + 10, h + 6, 9, h * 0.1, h * 0.2, 27); fill(g, "#3a7a76", a, -1, -1); fill(g, "#1f585b", a); fill(g, "#2b666a", b, -1, -1); fill(g, "#0d363e", b);
       });
-      windows.set(p, { name, back });
+      if (windows.size > 20) windows.clear(); windows.set(name, back);
     }
     const g = easel(p, w, h); g.drawImage(back, 0, 0, w, h); g.save(); g.clip(new Path2D(edge));
     if (big) { const s = Math.min(h / 36, w / 62), x = w * 0.55 + Math.sin(clock * 1.7) * 5, y = h * 0.5 + Math.sin(clock * 2.6) * 4; tail(g, f, x - 6 * s, y + 3 * s, s, clock); firefly(g, f, x, y, s, -0.22, flap); }

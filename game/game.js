@@ -98,7 +98,7 @@ function tellHome() {
 function pile(el, share, from = share) {
   if (!el.children.length) el.innerHTML = '<i><svg viewBox="0 0 28 28"><use href="#i-none"/></svg><svg viewBox="0 0 28 28"><use href="#i-spark"/></svg></i>'.repeat(10);
   let late = 0; [...el.children].forEach((box, i) => {
-    const part = clamp(share * 10 - i, 0, 1), had = clamp(from * 10 - i, 0, 1), on = box.lastElementChild; on.style.visibility = part > 0.01 ? "" : "hidden"; on.style.scale = 0.35 + 0.65 * part;
+    const part = clamp(share * 10 - i, 0, 1), had = clamp(from * 10 - i, 0, 1), on = box.lastElementChild; on.style.visibility = part > 0.01 ? "" : "hidden"; on.style.scale = part < 1 ? 0.35 + 0.3 * part : 1; // one that is not full must look so
     if (part > had + 0.001 && !calm) on.animate([{ transform: "scale(0) rotate(-60deg)" }, { transform: "scale(1.45)", offset: 0.6 }, { transform: "scale(1)" }], { duration: 300, delay: 450 + 70 * late++, easing: "ease-out", fill: "backwards" });
   });
 }
@@ -125,14 +125,14 @@ function ended(e) {
     showEnd(e, lastTime, isRecord);
   }, calm ? 300 : 450);
 }
-let offer = null;
+let offer = null, offerFrom = 0;
 function showEnd(e, lastTime, isRecord) {
   const { before } = run, score = game.score, gap = before - score, why = e.near <= 12 ? "Just missed it!" : WHY[e.why];
   const head = score > before && before >= 5 ? "New best!" : before >= 10 && gap > 0 && gap <= 5 ? `${gap} from your best` : before >= 10 && gap === 0 ? "Same as your best" : game.climbed >= 5 && lastTime > 0 && game.climbed > lastTime ? "Past last time" : why;
   $("end").classList.toggle("record", head === "New best!"); Paper.write($("headline"), head); $("headline").className = head.length > 14 ? "long" : "";  $("reached").textContent = game.climbed ? `${many(game.climbed, "lantern")} up` : ""; joy = null;
   $("why").textContent = head === why ? "" : why; $("end-best").textContent = score > before ? (before ? `Before: ${before}` : "Your first best") : `Best: ${before}`;
-  $("points").textContent = score > before && !before ? "" : before === 1 ? "point" : "points"; $("final").className = score > 999 ? "wide" : score > 99 ? "long" : ""; Paper.write($("final"), String(score)); $("sparks").textContent = save.sparks; $("top").hidden = true; $("end").hidden = false; $("end").scrollTop = 0; $("scraps").replaceChildren(); picture = null; reached = calm ? 1 : 0; tellNext(found); offer = pickOffer(); tellOffer(); countUp(score, head === "New best!");
-  readyAt = performance.now() + 250; // a last tap of the game must not press a button
+  $("points").textContent = score > before && !before ? "" : before === 1 ? "point" : "points"; $("final").className = score > 999 ? "wide" : score > 99 ? "long" : ""; Paper.write($("final"), String(score)); $("sparks").textContent = save.sparks; $("top").hidden = true; $("end").hidden = false; $("end").scrollTop = 0; $("scraps").replaceChildren(); picture = null; reached = calm ? 1 : 0; tellNext(found); offer = pickOffer(); tellOffer(false); countUp(score, head === "New best!");
+  readyAt = performance.now() + 250; offerFrom = readyAt + 450; // a last tap of the game must not press a button, and even less open an ad
   if (isRecord && score >= 5) { Sound.best(1, 0); buzz([20, 60, 20, 60, 40]); }
 }
 // The score counts up while the firefly climbs past its marks.
@@ -140,11 +140,13 @@ function countUp(n, crowned) {
   const from = performance.now() + (calm ? 0 : 160), // the page lands first
      long = calm ? 0 : Math.min(850, 300 + 30 * n), box = $("final"), flight = game;
   const tick = (now) => {
+    if (!isOpen("end") || game !== flight) return;
     const u = long ? clamp((now - from) / long, 0, 1) : 1, e = 1 - (1 - u) ** 3; Paper.write(box, String(Math.round(n * e))); showClimb(e);
-    if (u < 1) { if (isOpen("end") && game === flight) requestAnimationFrame(tick); } else if (!calm) { box.animate([{ transform: "scale(1)" }, { transform: "scale(1.12)", offset: 0.35 }, { transform: "scale(1)" }], { duration: 260, easing: "ease-out" }); if (crowned) Paper.scraps($("scraps"), box); }
+    if (u < 1) requestAnimationFrame(tick); else if (!calm) { box.animate([{ transform: "scale(1)" }, { transform: "scale(1.12)", offset: 0.35 }, { transform: "scale(1)" }], { duration: 260, easing: "ease-out" }); if (crowned) Paper.scraps($("scraps"), box); }
   };
   if (crowned && !calm) $("stamp").animate([{ transform: "rotate(9deg) scale(1.7)", opacity: 0 }, { transform: "rotate(-5deg) scale(.95)", opacity: 1, offset: 0.7 }, { transform: "rotate(-4deg) scale(1)", opacity: 1 }], { duration: 260, delay: long + 60, easing: "ease-in", fill: "backwards" });
-  tick(performance.now());
+  // The card shows first; its picture is painted in the next frame, so that a slow phone does not stop here.
+  const p = $("climb"); p.getContext("2d").clearRect(0, 0, p.width, p.height); Paper.write(box, calm ? String(n) : "0"); requestAnimationFrame(tick);
 }
 // The picture on the page. It is painted anew when the page changes its size: an offer that is gone, a phone that is turned.
 // Where a piece lies in the picture behind it.
@@ -154,8 +156,11 @@ function showClimb(u = reached) {
   if (!isOpen("end")) return; reached = u;
   const p = $("climb"), w = p.offsetWidth, h = p.offsetHeight, name = `${w} ${h}`;
   if (picture?.name !== name) {
+    // On the smallest phones the last lines of words give way to the buttons.
+    const words = [...$("said").children], floor = [...$("end").querySelector(".ground").children].find((e) => e.offsetHeight)?.getBoundingClientRect().top ?? 1e9; for (const q of words) q.style.display = "";
+    for (const q of words.slice(1).reverse()) if (q.textContent && q.getBoundingClientRect().bottom > floor - 2) q.style.display = "none";
     const g = $("end").querySelector(".ground"), box = inPicture(g, p), head = inPicture($("stamp"), p), n = inPicture($("final"), p), said = inPicture($("said"), p), r = (said.y - 5 - head.y - head.h * 0.45) / 2; // the moon of a new best fills the room between the ribbon and the words
-    picture = { name, show: Paper.climb(p, { w, h, ground: box, now: game.climbed, last: run.last, far: run.far, fly: mine(), best: $("end").classList.contains("record"), head: head.y + head.h, text: said.y + said.h, sun: { x: Math.max(n.x + n.w / 2, r * 0.92), y: said.y - 5 - r, r } }) };
+    picture = { name, show: Paper.climb(p, { w, h, ground: box, now: game.climbed, last: run.last, far: run.far, fly: mine(), best: $("end").classList.contains("record"), head: head.y + head.h, text: said.y + said.h, wall: Math.max(n.x + n.w, ...[...$("said").children].map((q) => { const d = document.createRange(); d.selectNodeContents(q); return d.getBoundingClientRect().width + said.x; })), sun: { x: Math.max(n.x + n.w / 2, r * 0.92), y: said.y - 5 - r, r } }) };
     p.setAttribute("aria-label", `You reached lantern ${game.climbed}.${run.last ? ` Last time: ${run.last}.` : ""}${run.far ? ` Farthest before: ${run.far}.` : ""}`);
   }
   picture.show(u);
@@ -168,7 +173,7 @@ function pickOffer() {
   if (f && !run.gifted && lacks > 0 && save.runs >= 3) return { what: "sparks", text: `Get ${GIFT} sparks`, small: "Watch an ad" };
   return null;
 }
-function tellOffer() { const b = $("offer"); b.hidden = !offer; if (offer) { b.querySelector("b").textContent = offer.text; b.querySelector("small").textContent = offer.small; } showClimb(); }
+function tellOffer(paint = true) { const b = $("offer"); b.hidden = !offer; if (offer) { b.querySelector("b").textContent = offer.text; b.querySelector("small").textContent = offer.small; } if (paint) showClimb(); }
 let joy = null; // a firefly that has just woken up on this page
 function tellNext(plus = 0) {
   const f = joy || wanted(), can = f && !joy && save.sparks >= f.cost, eye = $("next").querySelector("canvas");
@@ -184,7 +189,7 @@ function tellNext(plus = 0) {
 
 // The second tap of a double tap does nothing. What counts is when the finger came down, however late a slow phone gets to it.
 const hold = () => { readyAt = performance.now() + 350; };
-const press = (id, what, noise = "button") => { const b = typeof id === "string" ? $(id) : id; b.addEventListener("click", (e) => { if (e.timeStamp < readyAt || wipe || isOpen("ad")) return; Sound.wake(); if (noise) { Sound[noise](); hold(); } what(); }); };
+const press = (id, what, noise = "button") => { const b = typeof id === "string" ? $(id) : id; b.addEventListener("click", (e) => { if (e.timeStamp < readyAt || (id === "offer" && e.timeStamp < offerFrom) || wipe || isOpen("ad")) return; Sound.wake(); if (noise) { Sound[noise](); hold(); } what(); }); };
 function again() {
   if (mode !== "end") return;
   hold(); countRun(); mode = "wait"; $("end").hidden = true; wipeTo(() => { lighten(); newRun(false); }, 0.1, 0.16);
@@ -229,7 +234,7 @@ let looks = save.fly;
 const SPARK = '<svg class="spark" viewBox="0 0 28 28" aria-hidden="true"><use href="#i-spark"/></svg>';
 function showShop(said = "") {
   const big = FLIES.find((f) => f.id === looks), mineToo = save.owned.includes(big.id), lacks = big.cost - save.sparks;
-  $("sparks").textContent = $("shop-sparks").textContent = save.sparks; $("shop-text").textContent = said || (save.fly === big.id ? "It flies with you" : mineToo ? "It is yours" : lacks > 0 ? `It needs ${many(lacks, "more spark")}` : "You have enough. Tap it to wake it"); $("earn").hidden = save.runs < 3 || !wanted();
+  $("sparks").textContent = $("shop-sparks").textContent = save.sparks; $("shop-text").textContent = said || (save.fly === big.id ? "It flies with you" : mineToo ? "It is yours" : lacks > 0 ? `It needs ${many(lacks, "more spark")}` : `Tap again to wake it for ${big.cost}`); $("earn").hidden = save.runs < 3 || !wanted();
   Paper.write($("hero-name"), big.name);   $("hero-bar").classList.toggle("none", mineToo); pile($("hero-bar"), clamp(save.sparks / big.cost, 0, 1));
   const old = $("flies").children, focused = [...old].indexOf(document.activeElement);
   $("flies").replaceChildren(...FLIES.map((f) => {
@@ -238,8 +243,9 @@ function showShop(said = "") {
     name.textContent = f.name; if (!has) { bar.append(document.createElement("i")); bar.firstChild.style.transform = `scaleX(${clamp(save.sparks / f.cost, 0, 1)})`; } b.append(p, name, tag); if (!has) b.append(bar); b.setAttribute("aria-pressed", save.fly === f.id); b.setAttribute("aria-label", `${f.name}, ${save.fly === f.id ? "flying" : has ? "yours" : many(f.cost, "spark")}`);
     b.onclick = (e) => {
       if (e.timeStamp < readyAt || isOpen("ad")) return;
-      Sound.wake(); looks = f.id;
+      Sound.wake(); const seen = looks === f.id; looks = f.id;
       if (has) { save.fly = f.id; keep(); Sound.pick(); showShop(); return hop(); }
+      if (save.sparks >= f.cost && !seen) { Sound.pick(); showShop(); return hop(); } // the first tap only looks, so nobody spends by accident
       if (!buy(f)) { Sound.no(); buzz([20, 50, 20]); showShop(`${f.name} needs ${many(f.cost - save.sparks, "more spark")}`); return hop(); }
       showShop(`${f.name} is yours`); hop(true);
     };
@@ -249,6 +255,7 @@ function showShop(said = "") {
   [...$("flies").children].forEach((b, i) => Paper.window(b.firstElementChild, FLIES[i], { own: save.owned.includes(FLIES[i].id) }));
   drawHero();
 }
+$("hero").addEventListener("click", () => $("flies").children[FLIES.findIndex((f) => f.id === looks)].click());
 const drawHero = () => Paper.window($("hero"), FLIES.find((f) => f.id === looks), { big: 1, flap: calm ? 0.2 : Math.sin(clock * 42), clock: calm ? 0 : clock });
 const hop = (far) => { if (!calm) $("hero").animate([{ transform: `scale(${far ? 0.9 : 0.96})` }, { transform: `scale(${far ? 1.05 : 1.015})`, offset: 0.45 }, { transform: "scale(1)" }], { duration: far ? 420 : 220, easing: "ease-out" }); };
 
