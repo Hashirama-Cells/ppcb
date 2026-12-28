@@ -92,7 +92,7 @@ const HAPPENS = {
   trick(e) {
     const t = TRICKS.find(([k]) => k === e.name), isNew = !save.tricks[e.name]; chain++; Sound.trick(chain - 1);
     if (isNew) { save.tricks[e.name] = true; found.push(e.name); keep(); Sound.fresh(); }
-    const y = (fight.b.y < H / 2 ? H * 0.6 : H * 0.2) + 34 * ((chain - 1) % 4); word(t[1].toUpperCase() + (isNew ? "! NEW" : "!"), W / 2, y, isNew ? "#ffd23b" : BONE, isNew ? 29 : 23, isNew ? 1.6 : 1);
+    const y = (fight.b.y < H / 2 ? H * 0.6 : H * 0.2) + 34 * ((chain - 1) % 4); word(t[1].toUpperCase() + (isNew ? "! NEW" : "!"), W / 2, y, isNew ? "#ffd23b" : BONE, isNew ? 33 : 27, isNew ? 1.6 : 1);
     if (chain >= 2) { words = words.filter((w) => !w.text.startsWith("COMBO")); word(`COMBO x${chain}`, W / 2, (fight.b.y < H / 2 ? H * 0.6 : H * 0.2) - 42, LOOKS.you.core, 24 + 4 * chain, 1.3); if (chain > save.combo) { save.combo = chain; keep(); } }
   },
   over(e) { const m = e.winner === "you" ? fight.b : fight.a; slow = calm ? 0.5 : 0.12; slowFor = 0.75; burst = { m, t: 0, done: false }; feel(e.winner, "glee", 9); save.fights++; if (e.winner === "you") save.level = fight.level + 1; keep(); },
@@ -156,7 +156,7 @@ function advance(dt) {
 }
 
 // ---- drawing
-const letters = (size) => { c.font = `400 ${size}px "Bowlby One",Impact,sans-serif`; c.textAlign = "center"; c.textBaseline = "middle"; };
+const letters = (size) => { c.font = `400 ${size}px "Titan One","Arial Black",Impact,sans-serif`; c.textAlign = "center"; c.textBaseline = "middle"; };
 function print(text, x, y, size, color, line = size * 0.24) { letters(size); c.lineJoin = "round"; c.lineWidth = line; c.strokeStyle = INK; c.strokeText(text, x, y); c.fillStyle = color; c.fillText(text, x, y); }
 function shard(g, p, k = 1) { g.save(); g.translate(p.x, p.y); g.rotate(p.rot); g.beginPath(); for (let i = 0; i < p.p.length; i += 2) g.lineTo(p.p[i] * k, p.p[i + 1] * k); g.closePath(); g.fillStyle = p.color; g.fill(); if (p.s > 3) { g.lineWidth = 1.4; g.strokeStyle = INK; g.stroke(); } g.restore(); }
 function glow(x, y, r, rgb, a) { const q = c.createRadialGradient(x, y, 0, x, y, r); q.addColorStop(0, `rgba(${rgb},${a})`); q.addColorStop(1, `rgba(${rgb},0)`); c.fillStyle = q; c.fillRect(x - r, y - r, r * 2, r * 2); }
@@ -193,7 +193,7 @@ function drawMoon(m, focus) {
     c.restore(); slabPath(c, shape, s.n); c.lineJoin = "round"; c.lineWidth = lit ? 4 : 3; c.strokeStyle = lit ? "#fff6d8" : INK; c.stroke(); c.restore();
   });
   // Numbers stand upright, whatever the moon does.
-  m.slabs.forEach((s, i) => { if (!s.n) return; const a = m.rot + i * SIDE, d = (CORE + outer(s.n)) / 2 + 0.8 + (focus === i ? 5 : 0); print(s.n, Math.cos(a) * d, Math.sin(a) * d + 0.8, focus === i ? 25 : 20, BONE, 5); });
+  m.slabs.forEach((s, i) => { if (!s.n) return; const a = m.rot + i * SIDE, d = (CORE + outer(s.n)) / 2 + 0.8 + (focus === i ? 5 : 0); print(s.n, Math.cos(a) * d, Math.sin(a) * d + 0.8, focus === i ? 28 : 23, BONE, 5); });
   const foe = fight.other(m); face(m, look, burst && burst.m === m ? "agony" : state, { x: foe.x, y: foe.y }); c.restore();
 }
 function route(m, p, color, strong) {
@@ -201,7 +201,7 @@ function route(m, p, color, strong) {
   c.globalAlpha = 0.5; c.lineWidth = 2; c.beginPath(); c.arc(p.x, p.y, R - 2, 0, TAU); c.stroke(); c.globalAlpha = 1;
 }
 // Both numbers of the coming clash, yours on the left.
-function duel(mine, its, x, y, size) { const win = mine > its, even = mine === its; print(mine, x - size * 0.95, y, size * (win ? 1.12 : 0.9), win ? "#ffd98a" : even ? BONE : "#a99db5"); print(even ? "=" : win ? ">" : "<", x, y, size * 0.62, BONE); print(its, x + size * 0.95, y, size * (!win && !even ? 1.12 : 0.9), !win && !even ? "#ff6d5e" : even ? BONE : "#a99db5"); }
+function duel(mine, its, x, y, size) { const win = mine > its, even = mine === its; print(mine, x - size * 0.95, y, size * (win ? 1.12 : 0.9), win ? "#ffd98a" : even ? BONE : "#a99db5"); print(even ? "=" : win ? ">" : "<", x, y - size * 0.03, size * (even ? 0.62 : 1), BONE); print(its, x + size * 0.95, y, size * (!win && !even ? 1.12 : 0.9), !win && !even ? "#ff6d5e" : even ? BONE : "#a99db5"); }
 function thumb(x, y, down) { c.save(); c.translate(x, y); c.globalAlpha = 0.9; c.fillStyle = BONE; c.strokeStyle = INK; c.lineWidth = 3; c.beginPath(); c.arc(0, 0, down ? 15 : 19, 0, TAU); c.fill(); c.stroke(); c.globalAlpha = 0.5; c.beginPath(); c.arc(0, 0, down ? 25 : 21, 0, TAU); c.strokeStyle = BONE; c.stroke(); c.restore(); }
 
 function draw() {
@@ -215,8 +215,8 @@ function draw() {
   for (const m of f.turn === f.a ? [f.b, f.a] : [f.a, f.b]) if (!(burst && burst.done && burst.m === m)) drawMoon(m, m === f.a ? mineFocus : foeFocus);
   for (const p of bits) if (p.p) shard(c, p); else { const u = 1 - p.t / p.long; c.strokeStyle = `rgba(${p.rgb},${u})`; c.lineWidth = 1 + 2.4 * u; c.lineCap = "round"; c.beginPath(); c.moveTo(p.x, p.y); c.lineTo(p.x - p.vx * 0.03, p.y - p.vy * 0.03); c.stroke(); }
   for (const r of rings) { const u = r.t / r.long; c.strokeStyle = `rgba(${r.rgb},${1 - u})`; c.lineWidth = 7 * (1 - u) + 0.5; c.beginPath(); c.arc(r.x, r.y, r.r + r.grow * (1 - (1 - u) ** 2), 0, TAU); c.stroke(); }
-  if (preview) { const [a, b, p] = preview, t = f.phase === "warn" ? f.a : f.b, y = f.phase === "warn" ? Math.max(40, t.y - 88) : t.y > 128 ? t.y - 84 : t.y + 88; duel(a, b, clamp(t.x, 62, W - 62), y, 30); }
-  if (shown) { const u = shown.t / 0.75; c.globalAlpha = 1 - Math.max(0, u - 0.6) / 0.4; duel(shown.mine, shown.its, clamp(shown.x, 74, W - 74), clamp(shown.y, 40, H - 40), 40 * (1 + 0.9 * Math.exp(-shown.t * 16))); c.globalAlpha = 1; }
+  if (preview) { const [a, b, p] = preview, t = f.phase === "warn" ? f.a : f.b, y = f.phase === "warn" ? Math.max(40, t.y - 88) : t.y > 128 ? t.y - 84 : t.y + 88; duel(a, b, clamp(t.x, 62, W - 62), y, 34); }
+  if (shown) { const u = shown.t / 0.75; c.globalAlpha = 1 - Math.max(0, u - 0.6) / 0.4; duel(shown.mine, shown.its, clamp(shown.x, 74, W - 74), clamp(shown.y, 40, H - 40), 46 * (1 + 0.9 * Math.exp(-shown.t * 16))); c.globalAlpha = 1; }
   for (const w of words) { const u = w.t / w.long, k = 1 + 0.7 * Math.exp(-w.t * 18); letters(w.size); const half = c.measureText(w.text).width / 2 + 8; c.globalAlpha = 1 - Math.max(0, u - 0.7) / 0.3; print(w.text, half * 2 > W ? W / 2 : clamp(w.x, half, W - half), w.y - 14 * u, Math.min(w.size * k, w.size * W / (half * 2)), w.color); c.globalAlpha = 1; }
   // Your charges for blocking, shown while they matter.
   if (f.phase === "warn" || (f.phase === "fly" && f.turn === f.b)) for (let i = 0; i < 2; i++) { const s = i < f.charge, no = clock - (punch.charge || -9) < 0.25 ? Math.sin(clock * 60) * 3 : 0; c.beginPath(); c.arc(f.a.x - 9 + i * 18 + no, Math.min(H - 8, f.a.y + 72), 6, 0, TAU); c.fillStyle = s ? BONE : "#00000080"; c.fill(); c.lineWidth = 2.5; c.strokeStyle = s ? INK : "#7d7090"; c.stroke(); }
@@ -231,6 +231,7 @@ function draw() {
 }
 let before = 0;
 function frame(now) { requestAnimationFrame(frame); const dt = clamp((now - before) / 1000 || 0, 0, 0.05); before = now; if (press && press.nx !== undefined && fight.phase === "aim" && !fight.over) pulled(); advance(dt); draw(); }
+document.fonts?.load('20px "Titan One"').catch(() => {}); // the canvas alone would ask for it too late
 start(save.level); fit(); soundShown(); Sound.set(save.sound); addEventListener("resize", fit);
 if (location.hash === "#test") window.knuckle = { get fight() { return fight; }, save, start, advance, draw };
 requestAnimationFrame(frame);
