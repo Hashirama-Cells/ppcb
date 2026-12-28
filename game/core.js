@@ -7,6 +7,7 @@
   const BULLSEYE = 13; // a flight that would pass this close to the middle of a lantern
   const GOLD = 12; // every 12th lantern is golden: easier, and the sky changes there
   const STEP = 1 / 120;
+  const SAFE = 20; // the way up to here is gentle, and a miss can be saved
 
   function rng(seed) {
     let a = seed >>> 0;
@@ -20,11 +21,11 @@
     return {
       gold,
       orbit: ramp(i, 4, 60, 46, 36),
-      reach: (i < 6 ? ramp(i, 0, 6, 76, 65) : ramp(i, 6, 60, 65, 48)) + (gold ? 16 : 0), // the firefly is caught this far from the middle
-      turn: (i < 6 ? ramp(i, 0, 6, 2.1, 2.58) : ramp(i, 6, 70, 2.58, 3.9)) - (gold ? 0.7 : 0), // radians a second
+      reach: (i < 6 ? ramp(i, 0, 6, 82, 76) : i < SAFE ? ramp(i, 6, SAFE, 76, 68) : ramp(i, SAFE, 60, 68, 48)) + (gold ? 16 : 0), // the firefly is caught this far from the middle
+      turn: (i < 6 ? ramp(i, 0, 6, 1.8, 2.05) : i < SAFE ? ramp(i, 6, SAFE, 2.05, 2.3) : ramp(i, SAFE, 70, 2.3, 3.9)) - (gold ? 0.7 : 0), // radians a second
       speed: ramp(i, 2, 60, 430, 540),
       burn: i < 5 ? Infinity : ramp(i, 5, 60, 9, 4.2), // seconds until it goes out
-      sway: i < 9 || gold ? 0 : ramp(i, 9, 50, 14, 40),
+      sway: i < 14 || gold ? 0 : ramp(i, 14, 50, 8, 40),
       grip: ramp(i, 3, 60, 12, 18), // how firmly a landing is pulled into the circle
     };
   }
@@ -34,6 +35,7 @@
     // kind: for somebody new. A miss on the first three lanterns brings the firefly back.
     constructor(seed = 1, kind = false) {
       this.random = rng(seed); this.kind = kind;
+      this.saves = 0; // misses that are forgiven below lantern SAFE; the screen hands them out
       this.time = 0; this.score = 0; this.sparks = 0; this.streak = 0; this.climbed = 0; this.revived = false; this.over = null;
       this.lanterns = []; this.bits = []; this.events = [];
       for (let i = 0; i < 7; i++) this._hang();
@@ -147,7 +149,14 @@
       while (this.lanterns[0].i < this.at - 2) this.lanterns.shift();
       this.bits = this.bits.filter((b) => !b.taken && b.y > l.y - 300);
     }
-    _end(why) { this.over = why; this.streak = 0; this.events.push({ type: "over", why, near: this.fly.doom ? this.fly.doom.near : Infinity }); }
+    _end(why) {
+      if (this.saves > 0 && this.climbed < SAFE) {
+        this.saves--;
+        if (why === "out") { const l = this.here; l.lit = true; l.dead = false; this.fly.left = l.burn + 2; this.streak = 0; this.events.push({ type: "back" }); } else this._back();
+        this.events[this.events.length - 1].saves = this.saves;
+        return;
+      }
+      this.over = why; this.streak = 0; this.events.push({ type: "over", why, near: this.fly.doom ? this.fly.doom.near : Infinity }); }
     // Once in a run: back on the last lantern, with a full light.
     revive() {
       if (!this.over || this.revived) return false;
@@ -158,5 +167,5 @@
       return true;
     }
   }
-  return { Game, W, EDGE, FAR, GRACE, STEP, GOLD, level, rng };
+  return { Game, W, EDGE, FAR, GRACE, STEP, GOLD, SAFE, level, rng };
 });

@@ -80,7 +80,7 @@ function settleNote() {
 
 function newRun(fromTitle, door = false) {
   $("scraps").replaceChildren(); const angle = game.fly.angle, turnsLeft = game.fly.dir;
-  game = new Game((Date.now() ^ (Math.random() * 1e9)) >>> 0, save.runs < 2 && !door, door); Glass.reset();
+  game = new Game((Date.now() ^ (Math.random() * 1e9)) >>> 0, save.runs < 2 && !door, door); game.saves = door ? 0 : 3; Glass.reset();
   if (fromTitle && turnsLeft === 1) game.startAt(angle); else trail = [];
   dust = []; words = []; rings = []; flashes = []; camera = 0; spare = 0; pace = 1; ticks = 0; hint = 0; stretch = 0; since = fromTitle ? 0 : 9; notedUntil = 0; found = flat = 0;
   if (!fromTitle) { sky = game.climbed; side = 1; }
@@ -336,7 +336,7 @@ function hear(e, flips) {
   if (e.type === "spark") { Sound.spark(game.sparks); puff(e.x, e.y, "216,245,106", 8, 80); ring(e.x, e.y, "#e9ff8a", 6, 30, 3, 0.25); tellSparks(); carry(X(e.x), Y(e.y)); }
   if (e.type === "catch") caught(e, flips);
   if (e.type === "near") { const l = game.lantern(e.i); if (l) l.missed = clock; Sound.near(); }
-  if (e.type === "back") { hint = 1.6; ticks = 0; if (!game.wild) Sound.back(); }
+  if (e.type === "back") { hint = 1.6; ticks = 0; if (!game.wild) Sound.back(); if (e.saves !== undefined) say(e.saves ? `Saved! ${e.saves} left` : "That was the last one", 3, true, 1600); }
   if (e.type === "pick") { run.had.add(e.id); ticks = 0; }
   if (game.wild) { Glass.hear(e); if (e.type === "smash" && game.door) tellBest(); }
   if (e.type === "over") {

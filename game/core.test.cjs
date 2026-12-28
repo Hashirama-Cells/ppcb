@@ -84,3 +84,9 @@ test("a tap just before landing still counts", () => {
 test("a lantern that burns out ends the run", () => {
   const g = play(11, 0, 12); assert.equal(g.over, null); for (let n = 0; n < 120 * 12 && !g.over; n++) g.step(); assert.equal(g.over, "out"); assert.equal(g.here.lit, false); g.revive(); assert.equal(g.here.lit, true);
 });
+test("below lantern 20 a miss can be forgiven, a set number of times, and never later", () => {
+  const miss = (g) => { while (g.fly.mode !== "orbit" || g.fly.home || g.wouldCatch()) g.step(); g.tap(); for (let n = 0; n < 500 && g.fly.mode === "air" && !g.over; n++) g.step(); };
+  const g = new Game(3); g.saves = 2;
+  miss(g); assert.equal(g.over, null); assert.equal(g.saves, 1); miss(g); assert.equal(g.over, null); assert.equal(g.saves, 0); miss(g); assert.ok(g.over);
+  const h = new Game(3); h.saves = 1; h.climbed = 20; miss(h); assert.ok(h.over);
+});
