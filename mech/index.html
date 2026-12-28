@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Equal &amp; Opposite</title>
+<meta name="claude:search" content="Equal &amp; Opposite is a free three-a-side fight between walking machines whose guns are too big for them. Every shot throws the shooter as hard as it hits the target, so you win by breaking parts off and knocking machines onto their backs. Tricks you find in the physics get a name and go into your notebook, and rivals learn the ones you use on them. Made for thumbs on a phone, about three minutes a fight.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#1B1430">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Shrikhand&display=swap">
+<link rel="stylesheet" href="./src/game/style.css">
+<script type="importmap">{ "imports": { "three": "./vendor/three/three.module.min.js" } }</script>
+</head>
+<body>
+<canvas id="view" aria-label="The fight"></canvas>
+<div id="touch" hidden></div>
+<div id="hud" hidden></div>
+<div id="yard" hidden></div>
+<div id="sheet" hidden></div>
+<div id="boot"><div class="name"><span>Equal</span><i>&amp;</i><span>Opposite</span></div><p id="say">Filling the bath</p></div>
+<noscript><p style="position:fixed;inset:auto 24px 24px;z-index:99;color:#fff">This game needs JavaScript, and it is switched off in this browser.</p></noscript>
+<script>
+// says so when a file does not arrive, instead of waiting for ever
+(function () {
+  var boot = document.getElementById('boot'), say = document.getElementById('say');
+  function stuck(t) { if (boot.classList.contains('gone') || boot.classList.contains('bad')) return; boot.classList.add('bad'); say.textContent = t; boot.onclick = function () { location.reload(); }; }
+  addEventListener('error', function (e) { var n = e.target && e.target.tagName; if (n === 'SCRIPT' || e.message) stuck('Could not load. Tap to try again.'); }, true);
+  setTimeout(function () { stuck('Could not load. Tap to try again.'); }, 12000);
+})();
+</script>
+<script type="module" src="./src/game/main.js"></script>
+</body>
+</html>
