@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Duskfly</title>
+<meta name="claude:search" content="A one-tap arcade game for phones. A firefly circles glowing paper lanterns above a pine forest at dusk; tap to let go and fly to the next lantern, climb as high as you can, and collect sparks to unlock other fireflies. Endless jumper, casual timing game.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Grandstander:wght@500;700;900&display=swap">
+<style>
+:root{color-scheme:dark;--deep:#0b2a31;--leaf:#d8f56a;--ink:#f7f3df;--coral:#ff7d52;--safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:var(--deep);color:var(--ink);font:500 17px/1.35 Grandstander,ui-rounded,"Trebuchet MS",system-ui,sans-serif;user-select:none;-webkit-user-select:none;touch-action:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#hud{position:fixed;inset:calc(var(--safe-t) + 14px) 16px auto;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+#score{position:fixed;top:calc(var(--safe-t) + 46px);left:0;right:0;text-align:center;font-weight:900;font-size:68px;line-height:1;pointer-events:none;text-shadow:0 2px 18px #06202a88}
+.pill{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 14px;border-radius:22px;background:#06202a99;font-weight:700;font-variant-numeric:tabular-nums}
+.pill i{width:12px;height:12px;border-radius:50%;background:var(--leaf);box-shadow:0 0 12px var(--leaf)}
+button{font:inherit;font-weight:700;color:inherit;border:0;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid #fff;outline-offset:3px}
+button.pill{pointer-events:auto}
+#home{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;text-align:center;padding:calc(var(--safe-t) + 13vh) 20px calc(var(--safe-b) + 24px)}
+#home>div:first-child{position:absolute;top:24vh;left:0;right:0;transform:translateY(-50%)}
+h1{margin:0;font-size:min(20vw,13vh,96px);line-height:.86;font-weight:900;color:#12383f}
+#best{margin:10px 0 0;font-weight:700;font-size:17px;color:#7a3a22}
+#start{position:absolute;top:47vh;left:0;right:0;margin:0;font-weight:900;font-size:27px;text-shadow:0 2px 12px #06202acc}
+#home .row{margin-top:auto;display:flex;gap:10px}
+#start{animation:breathe 1.8s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.55}}
+.sheet{position:fixed;inset:0;display:grid;place-items:center;padding:20px;background:#04161dc4;overflow:auto;touch-action:pan-y}
+.card{width:min(360px,100%);padding:26px 22px 22px;border-radius:28px;background:#123f45;text-align:center;box-shadow:0 24px 60px #0008}
+.card h2{margin:0;font-size:32px;line-height:1.05;font-weight:900}
+.card .big{font-size:92px;font-weight:900;line-height:1;margin:14px 0 2px;color:var(--leaf)}
+.card p{margin:4px 0 0}
+.stack{display:grid;gap:10px;margin-top:20px}
+.btn{min-height:56px;padding:6px 16px;border-radius:18px;background:#1f5d61;font-size:18px}
+.btn.main{background:var(--leaf);color:#12303a;font-size:21px}
+.btn.gift{background:var(--coral);color:#33110a}
+.btn small{display:block;font-size:14px;font-weight:500}
+.btn:disabled{opacity:.45;cursor:default}
+#flies{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:18px}
+#flies button{padding:12px 4px 10px;border-radius:18px;background:#0b2f36;font-size:15px;line-height:1.2}
+#flies button[aria-pressed=true]{box-shadow:inset 0 0 0 3px var(--leaf)}
+#flies i{display:block;width:26px;height:26px;margin:6px auto 12px;border-radius:50%}
+#ad .card{background:#f7f3df;color:#12303a}
+#ad-left{font-size:64px;font-weight:900;line-height:1.1;margin-top:10px}
+#ad .btn{background:#d9d3b8;color:#12303a;margin-top:12px;width:100%}
+@media(max-height:620px){#score{font-size:44px}.card .big{font-size:60px}.card{padding:18px}.stack{margin-top:12px}}
+@media(prefers-reduced-motion:reduce){#start{animation:none}}
+</style>
+</head>
+<body>
+<canvas id="view" role="img" aria-label="A firefly circling lanterns above a forest. Tap or press space to fly."></canvas>
+<div id="hud"><span class="pill"><i></i><span id="sparks">0</span></span><button class="pill" id="sound" aria-pressed="true">Sound on</button></div>
+<div id="score" hidden>0</div>
+<div id="home">
+  <div><h1>Dusk<br>fly</h1><p id="best"></p></div>
+  <p id="start">Tap to fly</p>
+  <div class="row"><button class="pill" id="open-shop">Fireflies</button></div>
+</div>
+<div id="paused" class="sheet" hidden><div class="card"><h2>Paused</h2><div class="stack"><button class="btn main" id="resume">Keep playing</button></div></div></div>
+<div id="end" class="sheet" hidden><div class="card" role="dialog" aria-labelledby="why">
+  <h2 id="why"></h2><div class="big" id="final"></div><p id="end-best"></p><p id="end-sparks"></p>
+  <div class="stack">
+    <button class="btn gift" id="revive">Keep going<small>Watch an ad, once per run</small></button>
+    <button class="btn main" id="again">Play again</button>
+    <button class="btn" id="double">Double your sparks<small>Watch an ad</small></button>
+    <button class="btn" id="to-home">Home</button>
+  </div></div></div>
+<div id="shop" class="sheet" hidden><div class="card" role="dialog" aria-labelledby="shop-title">
+  <h2 id="shop-title">Fireflies</h2><p id="shop-text"></p><div id="flies"></div>
+  <div class="stack"><button class="btn gift" id="earn">Get 15 sparks<small>Watch an ad</small></button><button class="btn main" id="close-shop">Done</button></div></div></div>
+<div id="ad" class="sheet" hidden><div class="card" role="dialog" aria-label="Ad"><h2>Test ad</h2><p id="ad-text"></p><div id="ad-left"></div><p>This one is a stand-in and pays nothing.</p><button class="btn" id="ad-leave">Skip, no reward</button></div></div>
+<script src="core.js"></script>
+<script src="ads.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
