@@ -1,5 +1,5 @@
 {
-const { Game, W, STEP, GOLD } = Core;
+const { W, STEP, GOLD } = Core, { Wild: Game, FLIP } = Wild; // up to 67 points a flight goes by core.js, step for step
 const $ = (id) => document.getElementById(id);
 const canvas = $("view"), c = canvas.getContext("2d");
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -8,11 +8,11 @@ const many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // ---- what is remembered on this phone
 const KEY = "duskfly-v1";
-const save = { best: 0, far: 0, last: 0, sparks: 0, owned: ["lime"], fly: "lime", sound: true, buzz: true, runs: 0 };
+const save = { best: 0, far: 0, last: 0, sparks: 0, owned: ["lime"], fly: "lime", sound: true, buzz: true, runs: 0,
+  found67: 0, doorMost: 0, bent: 0, taught: 0 }; // has been past 67; the most things broken in a flight through the door; flights in which bounces were shown; what is known of the crack: 1 what it does, 2 what it means to have none
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY)) || {}); } catch { /* starts fresh */ }
-for (const k of ["best", "far", "last", "sparks", "runs"]) if (!Number.isFinite(save[k]) || save[k] < 0) save[k] = 0;
+for (const k of ["best", "far", "last", "sparks", "runs", "found67", "doorMost", "bent", "taught"]) if (!Number.isFinite(save[k]) || save[k] < 0) save[k] = 0;
 if (!Array.isArray(save.owned) || !save.owned.includes("lime")) save.owned = ["lime"];
-if (!save.owned.includes(save.fly)) save.fly = "lime";
 const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* plays on without */ } };
 Sound.set(save.sound);
 const buzz = (pattern) => { if (save.buzz) try { navigator.vibrate?.(pattern); } catch { /* not every phone can */ } };
@@ -25,6 +25,7 @@ const FLIES = [
   { id: "snow", name: "Gran", line: "Says it snowed more back then.", tilt: 0.08, cost: 200, glow: "255,255,255" },
   { id: "gold", name: "Gilbert", line: "Will tell you he is gold. Twice.", tilt: -0.5, cost: 500, glow: "255,214,64" },
 ];
+save.owned = FLIES.map((f) => f.id).filter((id) => save.owned.includes(id)); if (!save.owned.includes(save.fly)) save.fly = "lime"; // a name nobody knows would stop the page
 const GIFT = 10; // sparks for watching an ad
 const mine = () => FLIES.find((f) => f.id === save.fly);
 const wanted = () => FLIES.find((f) => !save.owned.includes(f.id));
@@ -38,7 +39,7 @@ function fit() {
   canvas.width = Math.round(wide * dpr); canvas.height = Math.round(high * dpr);
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   scale = Math.min(wide / W, high / 560); left = (wide - W * scale) / 2;
-  Art.paint(wide, scale, dpr);
+  Art.paint(wide, scale, dpr); Glass.bake(scale * dpr);
 }
 // The fixed words are cut first, then every button and page gets its piece of paper.
 for (const [id, text] of [["start-text", "Tap to fly"], ["paused-title", "Paused"], ["shop-title", "Fireflies"], ["ad-title", "Test ad"]]) Paper.write($(id), text);
@@ -57,13 +58,15 @@ const STARS = Array.from({ length: 90 }, (_, i) => { const r = Core.rng(i + 40);
 const shine = (rgb, x, y, r, a = 1) => { if (a <= 0 || r <= 0) return; c.globalAlpha = Math.min(1, a); c.drawImage(Art.light(rgb), x - r, y - r, r * 2, r * 2); c.globalAlpha = 1; };
 
 // ---- the state of the program
-let game = new Game(1), mode = "home", camera = 0, sky = 0, clock = 0, shake = 0, moon = 1, side = 1, stretch = 0, spare = 0;
+let game = new Game(1), mode = "home", camera = 0, sky = 0, clock = 0, shake = 0, moon = 1, side = 1, stretch = 0, spare = 0, flat = 0;
 let trail = [], dust = [], words = [], rings = [], flashes = [], wipe = null;
 let pace = 1, since = 9, dark = 0, ticks = 0, tickAge = 9, hint = 0, deaf = 0, readyAt = 0, notedUntil = 0, noteRank = 0, found = 0;
-let run = { before: 0, far: 0, last: 0, passed: false, paid: 0, gifted: false, top: 0 };
+let run = { before: 0, far: 0, last: 0, passed: false, paid: 0, gifted: false, top: 0, first: false, guide: false, had: new Set() };
+// What counts: points, but things broken in a flight through the door, which has its own record.
+const tally = () => (game.door ? game.wild.broken : game.score);
 const isOpen = (id) => !$(id).hidden;
 
-function note(text, loud = false) { Paper.write($("note"), text); $("note").className = loud ? "on loud" : "on"; }
+function note(text, loud = false) { const box = $("note"), on = box.classList; if (box.dataset.says === text && on.contains("on") && on.contains("loud") === loud) return; Paper.write(box, text); box.className = loud ? "on loud" : "on"; if (game.wild) Glass.fit(box); }
 // One line under the score. More important news replaces less important news.
 function say(text, rank = 0, loud = false, long = 1300) {
   const now = performance.now(); if (now < notedUntil && rank < noteRank) return;
@@ -71,26 +74,27 @@ function say(text, rank = 0, loud = false, long = 1300) {
 }
 function settleNote() {
   if (performance.now() < notedUntil) return;
-  const close = mode === "play" && run.before >= 10 && !run.passed && run.before - game.score <= 5;
+  const close = mode === "play" && !game.door && run.before >= 10 && !run.passed && run.before - game.score <= 5;
   if (close) note(`Best: ${run.before}`); else $("note").classList.remove("on");
 }
 
-function newRun(fromTitle) {
+function newRun(fromTitle, door = false) {
   $("scraps").replaceChildren(); const angle = game.fly.angle, turnsLeft = game.fly.dir;
-  game = new Game((Date.now() ^ (Math.random() * 1e9)) >>> 0, save.runs < 2);
+  game = new Game((Date.now() ^ (Math.random() * 1e9)) >>> 0, save.runs < 2 && !door, door); Glass.reset();
   if (fromTitle && turnsLeft === 1) game.startAt(angle); else trail = [];
-  dust = []; words = []; rings = []; flashes = []; camera = 0; spare = 0; pace = 1; ticks = 0; hint = 0; stretch = 0; since = fromTitle ? 0 : 9; notedUntil = 0; found = 0;
-  if (!fromTitle) { sky = 0; side = 1; }
-  run = { before: save.best, far: save.far, last: save.last, passed: false, paid: 0, gifted: false, top: 0 };
-  mode = "play"; $("home").classList.add("gone"); $("end").hidden = true; $("top").hidden = false; Paper.write($("score"), "0"); $("score").className = ""; $("note").className = ""; $("sound").hidden = true; $("pause").hidden = false;
-  Sound.wind(1, 0);
+  dust = []; words = []; rings = []; flashes = []; camera = 0; spare = 0; pace = 1; ticks = 0; hint = 0; stretch = 0; since = fromTitle ? 0 : 9; notedUntil = 0; found = flat = 0;
+  if (!fromTitle) { sky = game.climbed; side = 1; }
+  run = { before: door ? save.doorMost : save.best, far: door ? 0 : save.far, last: door ? 0 : save.last, passed: false, paid: 0, gifted: false, top: 0, first: !door && !save.found67, guide: false, had: new Set() };
+  mode = "play"; $("home").classList.add("gone"); $("end").hidden = true; $("top").hidden = false; Paper.write($("score"), String(game.score)); $("score").className = ""; $("note").className = ""; $("sound").hidden = true; $("pause").hidden = false;
+  Sound.wind(1, 0); if (door) moon = 0.45; hearAll(); // the door opens with the flip already waiting
 }
 function goHome() {
-  game = new Game(1); trail = []; dust = []; words = []; rings = []; flashes = []; camera = sky = spare = 0; pace = 1; since = 9; side = 1; moon = 1; mode = "home";
+  game = new Game(1); Glass.reset(); trail = []; dust = []; words = []; rings = []; flashes = []; camera = sky = spare = 0; pace = 1; since = 9; side = 1; moon = 1; mode = "home";
   $("home").classList.remove("gone"); $("end").hidden = true; $("top").hidden = true; $("pause").hidden = true; $("sound").hidden = false; tellHome(); Sound.wind(1, 0);
 }
 function tellHome() {
   $("best").firstElementChild.textContent = save.best ? `Best: ${save.best}` : ""; $("best").hidden = !save.best; $("sparks").textContent = save.sparks; $("hud").hidden = false;
+  $("door").hidden = !save.found67; $("door").querySelector("small").textContent = save.doorMost ? `Broke ${save.doorMost}` : "Go back in"; $("door").setAttribute("aria-label", `Start at 67 points.${save.doorMost ? ` Most things broken: ${save.doorMost}.` : ""}`);
   const f = wanted(), can = f && save.sparks >= f.cost;
   $("tag-name").textContent = !f ? "Fireflies" : can ? `Wake up ${f.name}` : `Next: ${f.name}`; $("tag-more").textContent = !f ? "All six are awake" : can ? "You have the sparks" : `${save.sparks} of ${many(f.cost, "spark")}`;
   $("tag-bar").hidden = !f || can; if (f) pile($("tag-bar"), save.sparks / f.cost);
@@ -114,32 +118,39 @@ function tellSwitches() {
 const WHY = { // the next line each time, so none comes twice in a row
   near: ["Just missed it", "Missed by a whisker", "Nearly had that one"], side: ["Off into the dark", "Nothing out there", "Wrong way home"],
   lost: ["Flew right past it", "That was just sky", "The lantern waited"], out: ["The light went out", "One lap too many", "Stayed for the view"],
+  rock: ["Flattened by a rock", "That rock was marked", "Hit by a rock"], moth: ["A moth ate the light", "Moths had your light", "Eaten dark by a moth"],
 };
 // Puts what this flight has earned so far into the save. run.paid keeps sparks from being counted twice.
-function bank() { save.sparks += game.sparks - run.paid; run.paid = game.sparks; save.best = Math.max(save.best, game.score); save.far = Math.max(save.far, game.climbed); keep(); }
+function bank() { save.sparks += game.sparks - run.paid; run.paid = game.sparks; if (game.door) save.doorMost = Math.max(save.doorMost, tally()); else { save.best = Math.max(save.best, game.score); save.far = Math.max(save.far, game.climbed); } keep(); }
 function ended(e) {
   mode = "end"; $("pause").hidden = true;
   found = game.sparks;
-  const lastTime = run.last, isRecord = game.score > run.before && game.score > run.top; run.top = Math.max(run.top, game.score);
-  save.last = game.climbed; bank();
+  const lastTime = run.last, isRecord = tally() > run.before && tally() > run.top; run.top = Math.max(run.top, tally());
+  if (!game.door) save.last = game.climbed; bank();
   if (!game.revived) Ads.flightEnded(); // a flight with a second chance counts once
   const flight = game;
   setTimeout(async () => {
     if (mode !== "end" || game !== flight) return;
     // The break ad comes here, before the card, and never when a flight starts: Google Play forbids that.
-    if (!document.hidden) await Ads.pause({ rounds: save.runs + 1, best: run.passed });
+    if (!document.hidden) await Ads.pause({ rounds: save.runs + 1, best: run.passed || (game.door && isRecord) });
     showEnd(e, lastTime, isRecord);
   }, calm ? 300 : 450);
 }
 let offer = null, offerFrom = 0;
 function showEnd(e, lastTime, isRecord) {
-  const { before } = run, score = game.score, gap = before - score, lines = WHY[e.near <= 12 ? "near" : e.why], why = lines[save.runs % lines.length];
-  const head = score > before && before >= 5 ? "New best!" : before >= 10 && gap > 0 && gap <= 5 ? `${gap} from your best` : before >= 10 && gap === 0 ? "Same as your best" : game.climbed >= 5 && lastTime > 0 && game.climbed > lastTime ? "Beat last time" : why;
-  $("end").classList.toggle("record", head === "New best!"); Paper.write($("headline"), head); $("headline").className = head.length > 14 ? "long" : "";  $("reached").textContent = game.climbed ? `${many(game.climbed, "lantern")} up` : ""; joy = null;
+  const { before } = run, { door, wild } = game, score = tally(), gap = before - score, lines = WHY[e.near <= 12 ? "near" : e.by || e.why], why = lines[save.runs % lines.length];
+  const best = score > before && before >= 5; const head = best ? (door ? "Biggest mess yet" : "New best!") : before >= 10 && gap > 0 && gap <= 5 ? `${gap} from your best` : before >= 10 && gap === 0 ? "Same as your best" : game.climbed >= 5 && lastTime > 0 && game.climbed > lastTime ? "Beat last time" : why;
+  $("end").classList.toggle("record", best); $("end").classList.toggle("glass", !!wild); Paper.write($("headline"), head); $("headline").className = head.length > 14 ? "long" : "";  $("reached").textContent = game.climbed ? `${many(game.climbed, "lantern")} up` : ""; joy = null;
   $("why").textContent = head === why ? "" : why; $("end-best").textContent = score > before ? (before ? `Old best: ${before}` : "Something to beat") : before ? `Best: ${before}` : "Everyone starts at 0";
-  $("points").textContent = !before ? "" : before === 1 ? "point" : "points"; $("final").className = score > 999 ? "wide" : score > 99 ? "long" : ""; Paper.write($("final"), String(score)); $("sparks").textContent = save.sparks; $("top").hidden = true; $("end").hidden = false; $("end").scrollTop = 0; $("scraps").replaceChildren(); picture = null; reached = calm ? 1 : 0; tellNext(found); offer = pickOffer(); tellOffer(false); countUp(score, head === "New best!");
+  $("points").textContent = !before ? "" : before === 1 ? "point" : "points"; if (wild) tellWreck(head === why ? "" : why); else $("haul").replaceChildren(); $("final").className = score > 999 ? "wide" : score > 99 ? "long" : ""; Paper.write($("final"), String(score)); $("sparks").textContent = save.sparks; $("top").hidden = true; $("end").hidden = false; $("end").scrollTop = 0; $("scraps").replaceChildren(); picture = null; reached = calm ? 1 : 0; tellNext(found); offer = pickOffer(); tellOffer(false); countUp(score, best);
   readyAt = performance.now() + 250; offerFrom = readyAt + 450; // a last tap of the game must not press a button, and even less open an ad
   if (isRecord && score >= 5) { Sound.best(1, 0); buzz([20, 60, 20, 60, 40]); }
+}
+// Past 67 the page tells another story: what was broken, what ended it, and what was still in the bag. why: empty if the heading says it already.
+function tellWreck(why) {
+  const { door, wild } = game, { before } = run, trick = wild.combos.length ? `Best trick: ${Wild.COMBOS[wild.combos[wild.combos.length - 1]].name}` : "";
+  if (door) { $("end-best").textContent = wild.broken === 1 ? "thing broken" : "things broken"; $("points").textContent = ""; $("reached").textContent = before ? (wild.broken > before ? `Before: ${before}` : `Most: ${before}`) : trick; } else $("reached").textContent = `Broke ${many(wild.broken, "thing")}`;
+  $("why").textContent = why || (trick === $("reached").textContent ? "" : trick); Glass.haul($("haul"), run.had);
 }
 // The score counts up while the firefly climbs past its marks.
 function countUp(n, crowned) {
@@ -163,10 +174,11 @@ function showClimb(u = reached) {
   const p = $("climb"), w = p.offsetWidth, h = p.offsetHeight, name = `${w} ${h}`;
   if (picture?.name !== name) {
     // On the smallest phones the last lines of words give way to the buttons.
-    const words = [...$("said").children], floor = [...$("end").querySelector(".ground").children].find((e) => e.offsetHeight)?.getBoundingClientRect().top ?? 1e9; for (const q of words) q.style.display = "";
-    for (const q of words.slice(1).reverse()) if (q.textContent && q.getBoundingClientRect().bottom > floor - 2) q.style.display = "none";
+    const words = [...$("said").children], room = $("end").querySelector(".ground"), beside = game.wild && room.offsetLeft > w * 0.3, floor = beside ? p.getBoundingClientRect().bottom - 30 : [...room.children].find((e) => e.offsetHeight)?.getBoundingClientRect().top ?? 1e9, bag = $("haul"); for (const q of words) q.style.display = ""; bag.classList.remove("short");
+    if (!game.wild) { for (const q of words.slice(1).reverse()) if (q.textContent && q.getBoundingClientRect().bottom > floor - 2) q.style.display = "none"; }
+    else for (const q of [words[game.door ? 1 : 0], bag, words[2]]) { const low = Math.max(...words.filter((o) => o.textContent && o.offsetHeight).map((o) => o.getBoundingClientRect().bottom), bag.offsetHeight ? bag.getBoundingClientRect().bottom + 1 : 0); if (low <= floor - 2) break; if (q === bag) bag.classList.add("short"); else q.style.display = "none"; } // what ended the flight goes last; before that the bag shows one row
     const g = $("end").querySelector(".ground"), box = inPicture(g, p), head = inPicture($("stamp"), p), n = inPicture($("final"), p), said = inPicture($("said"), p), r = (said.y - 5 - head.y - head.h * 0.45) / 2; // the moon of a new best fills the room between the ribbon and the words
-    picture = { name, show: Paper.climb(p, { w, h, ground: box, now: game.climbed, last: run.last, far: run.far, fly: mine(), best: $("end").classList.contains("record"), head: head.y + head.h, text: said.y + said.h, wall: Math.max(n.x + n.w, ...[...$("said").children].map((q) => { const d = document.createRange(); d.selectNodeContents(q); return d.getBoundingClientRect().width + said.x; })), sun: { x: Math.max(n.x + n.w / 2, r * 0.92), y: said.y - 5 - r, r } }) };
+    picture = { name, show: Paper.climb(p, { w, h, ground: box, now: game.climbed, last: run.last, far: run.far, fly: mine(), glass: !!game.wild, best: $("end").classList.contains("record"), head: head.y + head.h, text: said.y + said.h, wall: Math.max(n.x + n.w, ...[...$("said").children].map((q) => { const d = document.createRange(); d.selectNodeContents(q); return d.getBoundingClientRect().width + said.x; })), sun: { x: Math.max(n.x + n.w / 2, r * 0.92), y: said.y - 5 - r, r } }) };
     p.setAttribute("aria-label", `You reached lantern ${game.climbed}.${run.last ? ` Last time: ${run.last}.` : ""}${run.far ? ` Farthest before: ${run.far}.` : ""}`);
   }
   picture.show(u);
@@ -175,7 +187,7 @@ function showClimb(u = reached) {
 function pickOffer() {
   const f = wanted(), lacks = f ? f.cost - save.sparks : 0;
   if (f && !run.gifted && lacks > 0 && lacks <= GIFT) return { what: "sparks", text: `Get ${GIFT} sparks for ${f.name}`, small: "Watch an ad" };
-  if (!game.revived && (game.climbed >= 5 || (run.before >= 10 && game.score >= run.before - 5))) return { what: "revive", text: `Keep going from ${game.score}`, small: "Watch an ad" };
+  if (!game.revived && (game.climbed >= 5 || (run.before >= 10 && tally() >= run.before - 5))) return { what: "revive", text: game.wild && Object.keys(game.wild.powers).length ? `Go on with ${many(Object.keys(game.wild.powers).length, "power")}` : `Keep going from ${game.score}`, small: "Watch an ad" };
   if (f && !run.gifted && lacks > 0 && save.runs >= 3) return { what: "sparks", text: `Get ${GIFT} sparks`, small: "Watch an ad" };
   return null;
 }
@@ -198,13 +210,14 @@ const hold = () => { readyAt = performance.now() + 350; };
 const press = (id, what, noise = "button") => { const b = typeof id === "string" ? $(id) : id; b.addEventListener("click", (e) => { if (e.timeStamp < readyAt || (id === "offer" && e.timeStamp < offerFrom) || wipe || isOpen("ad")) return; Sound.wake(); if (noise) { Sound[noise](); hold(); } what(); }); };
 function again() {
   if (mode !== "end") return;
-  hold(); countRun(); mode = "wait"; $("end").hidden = true; wipeTo(() => { lighten(); newRun(false); }, 0.1, 0.16);
+  const { door } = game; hold(); countRun(); mode = "wait"; $("end").hidden = true; wipeTo(() => { lighten(); newRun(false, door); }, 0.1, 0.16);
 }
 press("again", again);
 // A tap beside the card also plays again, a little later than the button, so that no offer is missed by accident.
 $("end").addEventListener("click", (e) => { if (e.target === $("end") && e.timeStamp > readyAt + (offer ? 280 : 0) && !wipe) { Sound.wake(); Sound.button(); again(); } });
 press("to-home", () => { if (mode !== "end") return; countRun(); mode = "wait"; $("end").hidden = true; wipeTo(goHome, 0.16, 0.2); }, "leave");
 function countRun() { save.runs++; keep(); }
+press("door", () => { if (mode !== "home") return; $("home").classList.add("gone"); wipeTo(() => newRun(false, true), 0.16, 0.16); });
 press("offer", async () => {
   if (!offer) return; const { what } = offer;
   if (what === "sparks") {
@@ -224,12 +237,12 @@ press("close-shop", () => { $("shop").hidden = true; tellHome(); }, "leave");
 press("earn", async () => { if (await Ads.reward(many(GIFT, "spark"))) { save.sparks += GIFT; keep(); showShop(); Sound.pick(); } hold(); });
 press("resume", () => { $("paused").hidden = true; $("pause").hidden = false; pace = 0.25; $("pause").blur(); });
 // Home from a pause ends the flight. Its score and sparks are already in the save, and it does not count towards the break ad.
-press("quit", () => { if (mode !== "play") return; bank(); if (game.climbed) { save.last = game.climbed; countRun(); } mode = "wait"; $("paused").hidden = true; wipeTo(goHome, 0.16, 0.2); }, "leave");
+press("quit", () => { if (mode !== "play") return; bank(); if (game.climbed) { if (!game.door) save.last = game.climbed; countRun(); } mode = "wait"; $("paused").hidden = true; wipeTo(goHome, 0.16, 0.2); }, "leave");
 let byKeys = false; addEventListener("keydown", () => { byKeys = true; }, true); addEventListener("pointerdown", () => { byKeys = false; }, true);
 // A rest: by the button, by Escape or by leaving the game.
 function rest() {
   if (mode !== "play" || isOpen("paused")) return;
-  bank(); wipe = null; $("paused-text").textContent = game.score ? `${mine().name} is napping on ${many(game.score, "point")}` : `${mine().name} is napping already`; $("paused").hidden = false; $("pause").hidden = true; if (byKeys) $("resume").focus({ preventScroll: true }); showRest();
+  bank(); wipe = null; $("paused-text").textContent = game.wild ? (game.wild.broken ? `${mine().name} broke ${many(game.wild.broken, "thing")} so far` : `${mine().name} has broken nothing yet`) : game.score ? `${mine().name} is napping on ${many(game.score, "point")}` : `${mine().name} is napping already`; $("paused").hidden = false; $("pause").hidden = true; if (byKeys) $("resume").focus({ preventScroll: true }); showRest();
 }
 function showRest() { const p = $("rest"), g = $("paused").querySelector(".ground"), words = inPicture($("paused-text"), p); Paper.rest(p, p.offsetWidth, p.offsetHeight, inPicture(g, p), mine(), words.y + words.h); }
 press("pause", rest);
@@ -268,7 +281,7 @@ const hop = (far) => { if (!calm) $("hero").animate([{ transform: `scale(${far ?
 function tapped(at = performance.now()) {
   if (["shop", "end", "ad", "paused"].some(isOpen) || at < readyAt) return;
   Sound.wake();
-  if (mode === "home" && !wipe) { newRun(true); hold(); Sound.button(); } else if (mode === "play" && deaf <= 0) game.tap();
+  if (mode === "home" && !wipe) { newRun(true); hold(); Sound.button(); } else if (mode === "play" && deaf <= 0 && Glass.stand <= 0) game.tap();
 }
 canvas.addEventListener("pointerdown", (e) => { e.preventDefault(); tapped(e.timeStamp); });
 addEventListener("keydown", (e) => { if (e.repeat || e.target.closest?.("button") || !["Space", "Enter", "ArrowUp"].includes(e.code)) return; e.preventDefault(); if (isOpen("end") && !isOpen("ad")) { if (e.timeStamp > readyAt && !wipe) again(); } else tapped(e.timeStamp); });
@@ -285,11 +298,15 @@ const ring = (x, y, rgb, from, to, line, long, wait = 0) => { if (!calm) rings.p
 const flash = (x, y, rgb, from, to, a, long) => flashes.push({ x, y, rgb, from, to, a, long, t: 0 });
 const pop = (size, long) => { if (!calm) $("score").animate([{ transform: "scale(1)" }, { transform: `scale(${size})`, offset: 0.3 }, { transform: "scale(1)" }], { duration: long, easing: "ease-out" }); };
 
-function caught(e) {
+// A new best is news once in a flight.
+function tellBest() {
+  if (run.before < 5 || run.passed || tally() <= run.before) return; run.passed = true; say(game.door ? "Biggest mess yet" : "New best!", 4, true, 1600); Sound.best(0.5, 0.25); if (!game.door) $("score").className = "best";
+}
+function caught(e, flips) {
   const l = game.lantern(e.i) || game.here, back = Math.atan2(-e.vy, -e.vx);
   l.born = clock; l.push = Math.sign(e.vx) || 1; ticks = 0; tickAge = 9;
   Paper.write($("score"), String(game.score));
-  Sound.catch(game.climbed, e.streak, e.hops); buzz(e.hops > 1 ? [15, 35, 28] : e.streak > 1 ? [18, 40, 28] : e.isBullseye ? 28 : 18);
+  if (!flips) Sound.catch(game.climbed, e.streak, e.hops); buzz(e.hops > 1 ? [15, 35, 28] : e.streak > 1 ? [18, 40, 28] : e.isBullseye ? 28 : 18);
   flash(e.x, e.y, "255,226,184", 70, 130, 0.7, 0.24); ring(e.x, e.y, "#ffe6b8", l.reach, 30, 3, 0.18);
   puff(e.fx, e.fy, "255,200,135", e.isBullseye ? 12 : 10, 140, back, 0.9);
   if (e.isBullseye) { puff(e.fx, e.fy, mine().glow, 12, 170, back, 0.9); ring(e.x, e.y, "#e9ff8a", 22, 112, 6, 0.42); pop(1.35, 320); if (save.fly === "gold") puff(e.x, e.y, "255,214,64", 12, 190); } else pop(1.18, 240);
@@ -300,8 +317,9 @@ function caught(e) {
   const passed = (mark) => mark > 4 && e.from < mark && e.i >= mark;
   if (passed(run.last) && run.last !== run.far) { say("Beat last time", 1); Sound.mark(); }
   if (passed(run.far)) { say("Farthest yet!", 2, true); Sound.mark(); }
-  if (e.gold) { say(NAMES[Math.floor(e.i / GOLD) % 4], 3, true, 1500); Sound.sky(); puff(e.x, e.y, "255,214,64", 16, 150); tellSparks(); }
-  if (run.before >= 5 && !run.passed && game.score > run.before) { run.passed = true; $("score").className = "best"; say("New best!", 4, true, 1600); Sound.best(0.5, 0.25); }
+  if (e.gold) { if (!game.wild) say(NAMES[Math.floor(e.i / GOLD) % 4], 3, true, 1500); Sound.sky(); puff(e.x, e.y, "255,214,64", 16, 150); tellSparks(); }
+  if (!game.door) tellBest();
+  if (!game.wild && game.score >= 60 && !run.hint) { run.hint = true; Glass.hint(); } // a hairline in a corner of the sky, and not a word
 }
 // A caught spark flies along a bow into the counter, and the counter jumps a little.
 let carried = 0;
@@ -311,12 +329,16 @@ function carry(x, y) {
   box.firstChild.animate([{ transform: `translateY(${y - 13}px) scale(.7)` }, { transform: `translateY(${(y - 13) * 0.55 + to.top * 0.45}px) scale(1.2) rotate(120deg)`, offset: 0.5 }, { transform: `translateY(${to.top}px) rotate(240deg)` }], { duration: 480, easing: "cubic-bezier(.2,.6,.5,1)", fill: "both" }).onfinish = () => { box.remove(); carried--; $("purse").animate([{ transform: "scale(1)" }, { transform: "scale(1.16)", offset: 0.35 }, { transform: "scale(1)" }], { duration: 240, easing: "ease-out" }); };
 }
 const tellSparks = () => { $("sparks").textContent = save.sparks + game.sparks - run.paid; };
-function hear(e) {
+// Everything that has happened in the rules since the last look.
+function hearAll() { const news = game.events.splice(0), flips = news.some((e) => e.type === "wild"); for (const e of news) hear(e, flips); }
+function hear(e, flips) {
   if (e.type === "go") Sound.go();
   if (e.type === "spark") { Sound.spark(game.sparks); puff(e.x, e.y, "216,245,106", 8, 80); ring(e.x, e.y, "#e9ff8a", 6, 30, 3, 0.25); tellSparks(); carry(X(e.x), Y(e.y)); }
-  if (e.type === "catch") caught(e);
+  if (e.type === "catch") caught(e, flips);
   if (e.type === "near") { const l = game.lantern(e.i); if (l) l.missed = clock; Sound.near(); }
-  if (e.type === "back") { hint = 1.6; Sound.back(); }
+  if (e.type === "back") { hint = 1.6; ticks = 0; if (!game.wild) Sound.back(); }
+  if (e.type === "pick") { run.had.add(e.id); ticks = 0; }
+  if (game.wild) { Glass.hear(e); if (e.type === "smash" && game.door) tellBest(); }
   if (e.type === "over") {
     const f = game.fly, x = clamp(f.x, 14, W - 14), y = Math.max(f.y, camera - (high * 0.3 - 14) / scale), l = game.here;
     if (e.why === "out") { Sound.out(); for (let i = 0; i < (calm ? 2 : 7); i++) dust.push({ x: l.x + (Math.random() - 0.5) * 16, y: l.y + 22, vx: (Math.random() - 0.5) * 14, vy: 34 + Math.random() * 22, t: -i * 0.04, long: 0.9, rgb: "200,210,200", r: 6 + i, up: 6 }); } else Sound.miss();
@@ -330,6 +352,8 @@ let part = 1; // how far the picture is between two steps of the rules: smooth o
 const X = (x) => left + x * scale, Y = (y) => high * 0.7 - (y - camera) * scale;
 const now = (o) => ({ x: o.px + (o.x - o.px) * part, y: o.py === undefined ? o.y : o.py + (o.y - o.py) * part });
 const bump = (v, a, b, d, e) => clamp((v - a) / (b - a), 0, 1) * clamp((e - v) / (e - d), 0, 1);
+// The colour of the sky, u from the top (0) to the bottom (1).
+function skyAt(u) { const at = sky / GOLD, i = Math.floor(at) % 4, t = clamp(((at % 1) - 0.45) / 0.55, 0, 1), k = u < 0.55 ? 0 : 1, q = k ? (u - 0.55) / 0.45 : u / 0.55, mid = (s) => s[k].map((v, n) => v + (s[k + 1][n] - v) * q); return mix(mid(SKIES[i]), mid(SKIES[(i + 1) % 4]), t); }
 function drawSky() {
   const at = sky / GOLD, i = Math.floor(at) % 4, j = (i + 1) % 4, t = clamp(((at % 1) - 0.45) / 0.55, 0, 1), lap = sky % (GOLD * 4);
   const g = c.createLinearGradient(0, 0, 0, high);
@@ -367,7 +391,7 @@ function drawMark(l, text, colour) {
   c.globalAlpha = seen; const flag = new Path2D(Paper.line(Paper.flag(w + 6, size * 1.8, 3).map(([a, b]) => [onLeft ? px + a : px + w - a, y - size * 0.9 + b]))); c.save(); c.translate(2.5, 3.5); c.fillStyle = "rgba(3,18,24,.4)"; c.fill(flag); c.restore(); c.fillStyle = colour; c.fill(flag); c.fillStyle = "#12303a"; c.textAlign = "center"; c.fillText(text, px + w / 2, y + size * 0.36); c.globalAlpha = 1;
 }
 function drawLantern(l) {
-  const s = scale, p = now(l), y = Y(p.y); if (y < -100 * s || y > high + 110 * s) return;
+  const s = scale, p = now(l), y = Y(p.y); if (y < -100 * s || y > high + 110 * s || (l.dead && game.wild && l.i !== game.at)) return;
   const f = game.fly, isHere = l.i === game.at && f.mode === "orbit", age = l.born === undefined ? 9 : clock - l.born, share = isHere && Number.isFinite(l.burn) ? clamp(f.left / l.burn, 0, 1) : 1;
   const wob = Math.exp(-9 * age) * Math.cos(26 * age) * (calm ? 0 : 1), x = X(p.x) + (l.push || 0) * 7 * wob * s, big = l.gold ? 1.2 : 1;
   const enters = l.i > game.at ? clamp((since - 0.07 * (l.i - 1)) / 0.12, 0, 1) : 1, seen = enters * (l.i > game.at ? clamp((y - 60) / 90, 0.25, 1) : 1);
@@ -387,11 +411,11 @@ function drawLantern(l) {
     c.strokeStyle = share < 0.3 ? "#ff5a3c" : "#ffd98a"; c.lineWidth = (4 + beat) * s; c.beginPath(); c.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * share); c.stroke();
   }
   c.globalAlpha = 1;
-  const pict = Art.lanterns[l.gold ? (l.lit ? "goldLit" : "gold") : l.lit ? "lit" : "dim"];
+  const pict = Art.lanterns[l.bare ? (l.lit ? "wireLit" : "wire") : l.gold ? (l.lit ? "goldLit" : "gold") : l.lit ? "lit" : "dim"];
   const build = l.gold ? 0 : 0.09 * Math.sin(l.i * 2.4); // folded by hand: some are squat, some are tall
   c.save(); c.translate(x, y - 24 * s * big); c.rotate(calm ? 0 : Math.sin(clock * 1.6 + l.i * 2) * 0.05 + (l.push || 0) * Math.sin(14 * age) * 0.2 * Math.exp(-4 * age)); c.scale(s * big * (1 + build + 0.24 * wob), s * big * (1 - build - 0.18 * wob));
   c.globalAlpha = seen; c.drawImage(pict, -36, -12, 72, 84);
-  if (l.lit) { c.globalAlpha = weak * (0.35 + 0.65 * share); c.drawImage(Art.light("255,246,200"), -20, 6, 40, 40); }
+  if (l.lit && !l.bare) { c.globalAlpha = weak * (0.35 + 0.65 * share); c.drawImage(Art.light("255,246,200"), -20, 6, 40, 40); }
   c.restore(); c.globalAlpha = 1;
 }
 // The same cut star as in the counter.
@@ -416,8 +440,8 @@ function drawFly() {
   const f = game.fly, s = scale, p = now(f), x = X(p.x), y = Y(p.y), l = game.here, tired = f.mode === "orbit" && Number.isFinite(l.burn) && f.left / l.burn < 0.3;
   shine(mine().glow, x, y, (40 + (calm ? 0 : 3 * Math.sin(clock * 9))) * s * size, 0.9);
   const land = clock - (l.born ?? -9), squash = !calm && f.mode === "orbit" && land < 0.2 ? 0.2 * (1 - land / 0.2) : 0, roll = (side < 0 ? -1 : 1) * Math.max(0.25, Math.abs(side));
-  c.save(); c.translate(x, y); c.rotate(heading()); c.scale(1.3 * s * size * (1 + 0.22 * stretch - squash), 1.3 * s * size * roll * (1 - 0.15 * stretch + squash));
-  Art.bug(c, mine().glow, calm ? 0.3 : Math.sin(clock * 42), { tired, blink: !calm && clock % 3 < 0.1 }); c.restore();
+  c.save(); c.translate(x, y); c.rotate(heading()); c.scale(1.3 * s * size * (1 + 0.22 * stretch - squash - 0.55 * flat), 1.3 * s * size * roll * (1 - 0.15 * stretch + squash + 0.5 * flat));
+  if (game.wild) Glass.gear(); Art.bug(c, mine().glow, calm ? 0.3 : Math.sin(clock * 42), { tired, blink: !calm && clock % 3 < 0.1, helmet: !!game.wild && game.has("head") > 0 }); c.restore();
 }
 // New players see where a tap would take them, on the first lanterns.
 function drawGuide() {
@@ -431,30 +455,35 @@ function drawGuide() {
 }
 function draw() {
   part = game.over || mode === "end" ? 1 : clamp(spare / STEP, 0, 1);
-  drawSky();
+  if (!Glass.isUp || Glass.fading) drawSky(); if (Glass.isUp) Glass.sky();
   const shade = clamp((1 - moon) / 0.5, 0, 1); // wide screens: beside the way up lies shade, on the title the forest is open
-  if (left > 1 && shade > 0.01) for (const [x, far] of [[0, left], [wide - left, left + 1]]) { c.fillStyle = `rgba(4,24,31,${0.55 * shade})`; c.fillRect(x, 0, far, high); c.fillStyle = `rgba(4,24,31,${0.35 * shade})`; c.fillRect(x ? x : left - 3, 0, 3, high); }
+  if (left > 1 && shade > 0.01) for (const [x, far] of [[0, left], [wide - left, left + 1]]) { c.fillStyle = `rgba(${Glass.isUp ? "8,3,12" : "4,24,31"},${0.55 * shade})`; c.fillRect(x, 0, far, high); c.fillStyle = `rgba(${Glass.isUp ? "8,3,12" : "4,24,31"},${0.35 * shade})`; c.fillRect(x ? x : left - 3, 0, 3, high); }
   const s = scale;
   c.save(); if (shake > 0) c.translate(Math.sin(clock * 90) * 7 * shake, Math.cos(clock * 77) * 5 * shake);
   if (mode === "play" || mode === "end") {
     const near = (i) => i > 4 && i >= game.lanterns[0].i ? game.lantern(i) : null;
     if (run.last !== run.far && near(run.last)) drawMark(near(run.last), "Last time", "#f7f3df"); if (near(run.far)) drawMark(near(run.far), "Farthest", "#d8f56a");
   }
+  if (game.wild) Glass.behind();
   if (mode !== "home") for (const b of game.bits) if (!b.taken) { const x = X(b.x), y = Y(b.y + (calm ? 0 : 3 * Math.sin(clock * 2.4 + b.x))); if (y < -30 || y > high + 30) continue; const seen = clamp(since / 0.3, 0, 1); shine("216,245,106", x, y, 21 * s, 0.9 * seen); c.save(); c.globalAlpha = seen; c.translate(x, y); c.rotate(calm ? 0.2 : 0.2 + 0.25 * Math.sin(clock * 1.7 + b.y)); spark(9.6 * s, "#12303a"); spark(7.6 * s, "#d8f56a"); spark(3.6 * s, "#fbffe0"); c.restore(); }
   for (const l of game.lanterns) if (mode !== "home" || l.i < 1) drawLantern(l); // the title has the sky to itself
   for (const q of flashes) { const u = q.t / q.long; shine(q.rgb, X(q.x), Y(q.y), (q.from + (q.to - q.from) * u) * s, q.a * (1 - u)); }
+  if (game.wild) { Glass.over(); if (run.guide && mode === "play") Glass.guide(); }
   drawGuide(); drawFly();
   for (const q of rings) if (q.t > 0) { const u = q.t / q.long, e = 1 - (1 - u) ** 3; c.globalAlpha = 1 - u; c.strokeStyle = q.rgb; c.lineWidth = Math.max(0.5, q.line * (1 - u * 0.8)) * s; c.beginPath(); c.arc(X(q.x), Y(q.y), (q.from + (q.to - q.from) * e) * s, 0, TAU); c.stroke(); c.globalAlpha = 1; }
   for (const d of dust) if (d.t > 0) shine(d.rgb, X(d.x), Y(d.y), d.r * s * 1.7, 1 - d.t / d.long);
+  if (game.wild) Glass.front();
   for (const w of words) {
-    const k = calm ? 1 : w.t < 0.1 ? 0.6 + 6 * w.t : Math.max(1, 1.2 - (w.t - 0.1) * 2), g = Paper.print(w.text, Math.round((w.big ? 34 : 30) * s), w.big ? "#d8f56a" : "#fff1d2"), half = g.w / 2 * k;
-    c.save(); c.globalAlpha = clamp((1.1 - w.t) / 0.3, 0, 1); c.translate(clamp(X(w.x), left + half, left + W * s - half), Y(w.y - 10 * (1 - Math.exp(-w.t * 5)))); c.scale(k, k); c.drawImage(g.p, -g.w / 2, -g.h / 2, g.w, g.h); c.restore();
+    const k = calm ? 1 : w.t < 0.1 ? 0.6 + 6 * w.t : Math.max(1, 1.2 - (w.t - 0.1) * 2), g = Paper.print(w.text, Math.round((w.big ? 34 : 30) * s), w.big ? "#d8f56a" : "#fff1d2", game.wild ? DUSKY : undefined), half = g.w / 2 * k;
+    c.save(); c.globalAlpha = clamp((1.1 - w.t) / 0.3, 0, 1); c.translate(clamp(X(w.x), left + half, left + W * s - half), (w.pin ? high * 0.7 + 92 * s : Y(w.y)) + 10 * s * (1 - Math.exp(-w.t * 5))); c.scale(k, k); c.drawImage(g.p, -g.w / 2, -g.h / 2, g.w, g.h); c.restore();
   }
   c.restore();
+  Glass.top();
   if (gone > 0) { c.fillStyle = `rgba(4,22,29,${0.3 * clamp(gone / 0.25, 0, 1)})`; c.fillRect(0, 0, wide, high); }
   if (wipe) { const p = now(game.fly), full = Math.hypot(wide, high), r = wipe.t < wipe.shut ? full * (1 - wipe.t / wipe.shut) : full * clamp((wipe.t - wipe.shut) / wipe.open, 0, 1); c.fillStyle = "#06202a"; c.beginPath(); c.rect(0, 0, wide, high); c.arc(X(p.x), clamp(Y(p.y), 0, high), r, 0, TAU, true); c.fill(); }
 }
 
+const DUSKY = { back: "#1d1226" }; // the edge of words in the glass sky
 const LIMITS = [0.3, 0.22, 0.15, 0.09, 0.04]; // how much light is left at each warning tick
 let before = 0, count = 0, shopFrame = 0, times = [];
 // A phone that cannot keep up gets a slightly coarser picture. It changes between flights, never during one.
@@ -466,19 +495,20 @@ function lighten() {
 }
 function advance(dt) {
   if (wipe) { wipe.t += dt; if (wipe.what && wipe.t >= wipe.shut) { const w = wipe.what; wipe.what = null; w(); } else if (wipe.t >= wipe.shut + wipe.open) wipe = null; }
-  clock += dt; since += dt; shake = Math.max(0, shake - dt * 3); tickAge += dt; hint = Math.max(0, hint - dt); deaf = Math.max(0, deaf - dt); pace = Math.min(1, pace + dt * 1.5);
-  if (mode === "play" || mode === "home") for (spare += dt * pace; spare >= STEP; spare -= STEP) {
-    game.step(); for (const e of game.events.splice(0)) hear(e);
-    if (game.over) { spare = 0; break; }
+  clock += dt; since += dt; shake = Math.max(0, shake - dt * 3); tickAge += dt; hint = Math.max(0, hint - dt); deaf = Math.max(0, deaf - dt); pace = Math.min(1, pace + dt * 1.5); flat = Math.max(0, flat - dt * 7);
+  if (Glass.stand > 0) { spare = 0; pace = Math.min(pace, 0.25); } else if (game.choice) pace = 1; // the flip, a combo and a broken power stop the game for a moment
+  if ((mode === "play" || mode === "home") && Glass.stand <= 0) for (spare += dt * pace; spare >= STEP; spare -= STEP) {
+    game.step(); if (game.events.length) hearAll();
+    if (game.over || Glass.stand > 0) { spare = 0; break; }
     if (++count % 2 === 0) trail.push({ x: game.fly.x, y: game.fly.y, t: clock, n: count / 2 });
   }
-  trail = trail.filter((p) => clock - p.t < 0.37); gone = game.over ? gone + dt : 0;
+  Glass.advance(dt); trail = trail.filter((p) => clock - p.t < 0.37); gone = game.over ? gone + dt : 0;
   const f = game.fly, l = game.here, heads = Math.cos(heading());
   if (mode === "play" && f.mode === "orbit" && !game.over && ticks < LIMITS.length && f.left / l.burn < LIMITS[ticks]) { Sound.tick(ticks); if (ticks > 1) buzz(15); ticks++; tickAge = 0; }
   if (f.mode === "orbit" && Math.abs(heads) > 0.2) f.faces = heads < 0 ? -1 : 1;
   side = calm ? f.faces || 1 : side + ((f.faces || 1) - side) * ease(dt, 14); stretch += ((f.mode === "air" && !calm ? 1 : 0) - stretch) * ease(dt, 30);
   const goal = f.mode === "air" && !game.over ? Math.max(clamp(f.y - 20, l.y, l.y + 120), f.y - (high * 0.7 / scale - 180)) : l.y; // a long flight stays on the screen
-  moon += ((mode === "home" ? 1 : 0.45) - moon) * ease(dt, 4); camera += (goal - camera) * ease(dt, 5); sky += (game.climbed - sky) * ease(dt, 1.5);
+  moon += ((mode === "home" ? 1 : 0.45) - moon) * ease(dt, 4); if (!Glass.cracking) camera += (goal - camera) * ease(dt, game.wild?.rocket ? 13 : 5); sky += (game.climbed - sky) * ease(dt, 1.5);
   for (const d of dust) { d.t += dt; if (d.t < 0) continue; d.x += d.vx * dt; d.y += d.vy * dt; const slow = 0.96 ** (dt * 60); d.vx *= slow; d.vy = d.vy * slow + d.up * dt; } dust = dust.filter((d) => d.t < d.long);
   for (const list of [words, rings, flashes]) for (const o of list) o.t += dt;
   words = words.filter((w) => w.t < 1.1); rings = rings.filter((q) => q.t < q.long); flashes = flashes.filter((q) => q.t < q.long);
@@ -492,7 +522,16 @@ function frame(time) {
   advance(dt); draw();
   if (isOpen("shop") && !calm && ++shopFrame % 2 === 0) drawHero();
 }
+// What glass.js may use of all this.
+Glass.link({
+  c, X, Y, now, shine, ring, puff, say, buzz, skyAt, hearAll, get wide() { return wide; }, get high() { return high; }, get scale() { return scale; }, get left() { return left; }, get sharp() { return sharp; }, get clock() { return clock; }, get game() { return game; }, get glow() { return mine().glow; }, get first() { return run.first; },
+  word(text) { words = words.filter((w) => !w.big); words.push({ x: game.here.x, pin: true, t: 0, text, big: true }); }, // the name of a trick takes the place of "Skipped", below the lantern, where it covers nothing
+  shake(v) { if (!calm) shake = Math.max(shake, v); }, squash() { if (!calm) flat = 1; }, slow() { pace = 0.25; deaf = 0.4; }, // the second tap of a double tap on a card must not fly off
+  free: (e) => e.timeStamp >= readyAt && !wipe && !isOpen("ad") && !isOpen("paused"), found(door) { if (!door && !save.found67) { save.found67 = 1; keep(); } }, score() { Paper.write($("score"), String(game.score)); pop(1.35, 320); if (!game.door) tellBest(); },
+  get taught() { return save.taught; }, teach(n) { if (save.taught < n) { save.taught = n; keep(); } }, get mode() { return mode; },
+  bent() { if (!run.guide && save.bent < 2) { run.guide = true; save.bent++; keep(); } }, // bounces and the twin are shown as a dotted line in the first two flights that have them
+});
 fit(); addEventListener("resize", () => { fit(); draw(); if (mode === "home") tellHome(); if (isOpen("shop")) showShop($("shop-text").textContent); if (isOpen("paused")) showRest(); if (isOpen("end")) tellNext(); showClimb(); });
-if (location.hash === "#test") window.firefly = { get game() { return game; }, get mode() { return mode; }, get run() { return run; }, save, tapped, advance, draw, quiet() { words = []; rings = []; flashes = []; dust = []; notedUntil = 0; camera = game.here.y; sky = game.climbed; } };
+if (location.hash === "#test") window.firefly = { newRun, get game() { return game; }, get mode() { return mode; }, get run() { return run; }, save, tapped, advance, draw, quiet() { words = []; rings = []; flashes = []; dust = []; notedUntil = 0; camera = game.here.y; sky = game.climbed; } };
 tellHome(); requestAnimationFrame(frame);
 }
