@@ -37,6 +37,13 @@ test("a tap just before the blow is a parry, an early one is not", () => {
   for (let seed = 1; seed < 30; seed++) { const f = new Fight({ level: 1, seed }); f.next(f.b); let done = false; const all = []; for (let k = 0; k < 500; k++) { f.step(); all.push(...f.take()); if (f.phase === "fly" && !done && f.near()) { done = true; assert.equal(f.tap(), true); } } const e = all.find((x) => x.type === "clash"); if (done && e) { assert.equal(e.parried, true); good++; } }
   assert.ok(good > 15, `${good} parries`);
 });
+test("drumming on the screen does not parry", () => {
+  let hits = 0, parried = 0; for (let seed = 1; seed < 60; seed++) { const f = new Fight({ level: 3, seed }); f.next(f.b); f.charge = 0; for (let k = 0; k < 420 && f.turn === f.b; k++) { if (f.phase === "fly" && k % 16 === 0) f.tap(k % 32 ? 1 : -1); f.step(); for (const e of f.take()) if (e.type === "clash" && e.hit === 1) { hits++; if (e.parried) parried++; } } }
+  assert.ok(hits > 40); assert.equal(parried, 0);
+});
+test("a rival does not die on its own launch", () => {
+  let own = 0, all = 0; for (let level = 0; level < 5; level++) for (let i = 1; i < 60; i++) { const f = play(level, "careful", i); if (f.over === "you") { all++; if (f.turn === f.b) own++; } } assert.ok(own / all < 0.05, `${own} of ${all}`);
+});
 test("every trick can happen", () => {
   const seen = new Set(); for (let level = 0; level < 5; level++) for (let i = 1; i < 60; i++) for (const k in play(level, "ordinary", i).tricks) seen.add(k); seen.add("parry"); // the computer never parries; see the test above
   for (const [k] of TRICKS) assert.ok(seen.has(k), `${k} never happened`);

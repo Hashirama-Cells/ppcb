@@ -3,7 +3,7 @@
 (function (root, make) { if (typeof module === "object") module.exports = make(); else root.Core = make(); })(typeof self === "undefined" ? this : self, () => {
   const W = 360, H = 620, R = 55, CORE = 27, TAU = Math.PI * 2, SIDE = TAU / 6, STEP = 1 / 120;
   const DRAG = 1.05, SLOW = 330, FAST = 800, HITS = 3; // speed lost per second, launch speeds, clashes per launch
-  const BOUNCE = 0.82, SOFT = 70, HOME = 0.5, HOLD = 7, WARN = 1.15, PARRY = 0.17;
+  const BOUNCE = 0.82, SOFT = 70, HOME = 0.5, WARN = 1.15, PARRY = 0.17;
   const rng = (seed) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const turn = (a) => { a %= TAU; return a > Math.PI ? a - TAU : a <= -Math.PI ? a + TAU : a; };
   const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
@@ -70,10 +70,12 @@
     tap(way = 1) {
       if (this.over || this.turn !== this.b) return false;
       if (this.phase === "warn" || (this.phase === "fly" && this.shot.hits === 0 && !this.near())) {
+        // A tap that comes too early in the flight spoils the parry, so drumming on the screen is no defence.
+        if (this.phase === "fly") this.shot.rash = true;
         if (this.charge < 1) { this.say("empty"); return false; }
         this.charge--; this.a.want = (this.a.want ?? this.a.rot) + (way < 0 ? -SIDE : SIDE); this.say("block"); return true;
       }
-      if (this.phase === "fly" && this.shot.hits === 0 && !this.shot.braced) { this.shot.braced = true; this.say("brace"); return true; }
+      if (this.phase === "fly" && this.shot.hits === 0 && !this.shot.braced && !this.shot.rash) { this.shot.braced = true; this.say("brace"); return true; }
       return false;
     }
     near() { const dx = this.a.x - this.b.x, dy = this.a.y - this.b.y, d = Math.hypot(dx, dy) || 1, v = ((this.b.vx - this.a.vx) * dx + (this.b.vy - this.a.vy) * dy) / d; return v > 0 && (d - 2 * R) / v < PARRY; }
@@ -112,7 +114,6 @@
         const off = Math.abs(turn((p.angle - this.a.rot) - Math.round((p.angle - this.a.rot) / SIDE) * SIDE)) / (SIDE / 2), was = facing(this.a, p.angle);
         this.a.rot += (TAU / (2.6 - 1.1 * p.power)) * (0.45 + 1.1 * off) * h;
         if (facing(this.a, p.angle) !== was) this.say("tick", { n: this.a.slabs[facing(this.a, p.angle)].n });
-        if (p.t > HOLD) this.release();
       } else if (this.phase === "warn") {
         const p = this.plan, u = clamp(this.clock / (WARN * 0.55), 0, 1), goal = aim(this.b, p.fist, p.angle);
         this.b.rot = p.from + turn(goal - p.from) * (1 - (1 - u) ** 3);
@@ -133,7 +134,7 @@
     }
     fly(h) {
       const s = this.shot, m = this.turn, t = this.other(m); s.t += h; s.wait -= h;
-      const drag = s.t > 1.5 ? DRAG + (s.t - 1.5) * 9 : DRAG;
+      const late = s.hits ? s.t - s.last - 0.35 : s.t - 1.5, drag = late > 0 ? DRAG + late * (s.hits ? 12 : 9) : DRAG; // it brakes soon after the last blow
       for (const q of [m, t]) {
         const wall = this.move(q, h, q === t && s.hits ? drag * 1.5 : drag); if (!wall || wall.v < 60) continue;
         const x = q.x + Math.cos(wall.side) * R, y = q.y + Math.sin(wall.side) * R;
@@ -148,7 +149,7 @@
         const v = (m.vx - t.vx) * nx + (m.vy - t.vy) * ny;
         if (v > 0) { const side = (m.vx - t.vx) * -ny + (m.vy - t.vy) * nx; this.clash(m, t, nx, ny, v, side); if (this.over) return; }
       }
-      if ((s.t > 0.5 && Math.hypot(m.vx, m.vy) < 14 && Math.hypot(t.vx, t.vy) < 14) || s.t > 2.6) { this.phase = "home"; this.clock = 0; for (const q of [m, t]) { q.vx = q.vy = q.spin = 0; q.back = [q.x, q.y, W / 2 + (q.x - W / 2) * 0.55, q === this.a ? H - 100 : 112]; } }
+      if ((s.t > 0.5 && Math.hypot(m.vx, m.vy) < 24 && Math.hypot(t.vx, t.vy) < 24) || s.t > 2.6) { this.phase = "home"; this.clock = 0; for (const q of [m, t]) { q.vx = q.vy = q.spin = 0; q.back = [q.x, q.y, W / 2 + (q.x - W / 2) * 0.55, q === this.a ? H - 100 : 112]; } }
     }
     clash(m, t, nx, ny, v, side) {
       const s = this.shot, counts = s.hits < HITS && s.wait <= 0 && v > SOFT, angle = Math.atan2(ny, nx), x = m.x + nx * R, y = m.y + ny * R;
@@ -158,8 +159,8 @@
       const give = Math.max(v, counts ? 200 : 0) * 0.92; m.vx -= nx * give; m.vy -= ny * give; t.vx += nx * give; t.vy += ny * give; m.vx *= 0.8; m.vy *= 0.8; if (counts && s.hits < HITS - 1) { m.vx += nx * 150; m.vy += ny * 150; }
       t.spin += clamp(side / 60, -5, 5); m.spin -= clamp(side / 90, -3, 3);
       if (!counts) return this.say("bump", { x, y, v });
-      const parried = t === this.a && s.braced && s.hits === 0, bonus = this.bonus(s), mine = m.slabs[i].n, yours = t.slabs[j].n;
-      const A = mine ? mine + bonus : 0, B = yours ? yours + (parried ? 3 : 0) : 0; s.hits++; s.wait = 0.1;
+      const parried = t === this.a && s.braced && s.hits === 0 && t.slabs[j].n > 0, bonus = this.bonus(s), mine = m.slabs[i].n, yours = t.slabs[j].n;
+      const A = mine ? mine + bonus : 0, B = yours ? yours + (parried ? 3 : 0) : 0; s.hits++; s.wait = 0.1; s.last = s.t;
       if (m === this.a) { if (s.hits === 1 && s.banks) this.trick("bank", x, y); if (s.hits === 2) this.trick("double", x, y); if (s.hits === 3) this.trick("triple", x, y); }
       if (parried && yours) this.trick("parry", x, y);
       this.say("clash", { by: m.who, A, B, x, y, angle, v, hit: s.hits, parried, full: s.full });
@@ -177,6 +178,7 @@
       const x = m.x + Math.cos(angle) * 46, y = m.y + Math.sin(angle) * 46;
       this.say(s.n ? "crack" : "break", { who: m.who, i, by: was - s.n, left: s.n, x, y, angle, why, was });
       if (s.n) return;
+      if (m === this.turn && this.phase === "fly") this.shot.hits = HITS; // the fist is gone: this launch is spent
       const v = 120 + this.random() * 90, a = angle + (this.random() - 0.5) * 1.6;
       this.loose.push({ x: m.x + Math.cos(angle) * (R + 6), y: m.y + Math.sin(angle) * (R + 6), vx: Math.cos(a) * v, vy: Math.sin(a) * v, rot: angle, spin: (this.random() - 0.5) * 7, from: m.who, t: 0 });
       if (this.loose.length > 7) this.loose.shift();
@@ -197,7 +199,7 @@
         for (const m of [this.a, this.b]) {
           const dx = p.x - m.x, dy = p.y - m.y, d = Math.hypot(dx, dy) || 1; if (d > R + 13) continue;
           const at = Math.atan2(dy, dx), i = facing(m, at), gap = [i, (i + 1) % 6, (i + 5) % 6].find((q) => !m.slabs[q].n && Math.abs(turn(m.rot + q * SIDE - at)) < SIDE * 1.1);
-          if (gap !== undefined && this.phase === "fly") { m.slabs[gap] = { n: 2, max: 2, from: p.from }; p.gone = true; this.say("patch", { who: m.who, i: gap, x: p.x, y: p.y, stolen: p.from !== m.who }); if (m === this.a) this.trick(p.from === "foe" ? "steal" : "patch", p.x, p.y); break; }
+          if (gap !== undefined && this.phase === "fly" && (m === this.turn || this.shot.hits)) { m.slabs[gap] = { n: 2, max: 2, from: p.from }; p.gone = true; this.say("patch", { who: m.who, i: gap, x: p.x, y: p.y, stolen: p.from !== m.who }); if (m === this.a) this.trick(p.from === "foe" ? "steal" : "patch", p.x, p.y); break; }
           p.x = m.x + (dx / d) * (R + 13); p.y = m.y + (dy / d) * (R + 13); const v = Math.hypot(m.vx, m.vy); p.vx += (dx / d) * (20 + v * 0.35); p.vy += (dy / d) * (20 + v * 0.35);
         }
       }
@@ -209,5 +211,5 @@
     ["double", "Double hit", "hit twice in one launch"], ["triple", "Triple hit", "hit three times in one launch"], ["parry", "Parry", "tap just before it hits you"],
     ["patch", "Patch", "catch your own broken crust"], ["steal", "Steal", "wear a piece you broke off"],
   ];
-  return { Fight, TRICKS, RIVALS, rival, rng, facing, turn, clamp, W, H, R, CORE, SIDE, STEP, HOLD, WARN };
+  return { Fight, TRICKS, RIVALS, rival, rng, facing, turn, clamp, W, H, R, CORE, SIDE, STEP, WARN };
 });

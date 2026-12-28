@@ -27,7 +27,7 @@ function layer(w, h) { const x = document.createElement("canvas"); x.width = Mat
 function fit() {
   if (!innerWidth || !innerHeight) return;
   const dpr = Math.min(2, devicePixelRatio || 1); wide = innerWidth; high = innerHeight; canvas.width = Math.round(wide * dpr); canvas.height = Math.round(high * dpr);
-  scale = Math.min((wide - 12) / W, (high - 86) / H); left = (wide - W * scale) / 2; top = 56 + Math.max(0, (high - 86 - H * scale) * 0.35); c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const flat = wide - high * 0.6 > 350, bars = flat ? 28 : 86; scale = Math.min((wide - 12) / W, (high - bars) / H); left = (wide - W * scale) / 2; top = (flat ? 14 : 56) + Math.max(0, (high - bars - H * scale) * 0.35); c.setTransform(dpr, 0, 0, dpr, 0, 0);
   const old = rubble; rubble = layer(W * scale * dpr, H * scale * dpr); if (old) rubble.getContext("2d").drawImage(old, 0, 0, rubble.width, rubble.height);
   rubble.k = scale * dpr; stage = layer(wide * dpr, high * dpr); paintStage(stage.getContext("2d"), dpr);
 }
@@ -87,13 +87,13 @@ const HAPPENS = {
   crack(e) { const l = lookOf(e.who); Sound.crack(clamp(e.by / 4, 0, 1)); splinter(e.x, e.y, e.angle, 1.1, 4 + 3 * e.by, 170 + 40 * e.by, l, 0.8); if (e.why !== "wear") feel(e.who, "hurt", 0.6); },
   break(e) { const l = lookOf(e.who); if (e.why === "spill") Sound.spill(); else Sound.smash(clamp(e.was / 5, 0.2, 1)); splinter(e.x, e.y, e.angle, 1.3, 14 + 3 * e.was, 300, l, 1.15); hitStop(0.09, 9); feel(e.who, "hurt", 0.9); scar(e.x, e.y, 12, l.dark); buzz([25, 20, 35]); },
   crush(e) { hitStop(0.08, 13); rings.push({ x: e.x, y: e.y, r: 10, t: 0, long: 0.3, rgb: "255,220,160", grow: 80 }); scar(e.x, e.y, 30); },
-  heart(e) { const l = lookOf(e.who); Sound.heart(); hitStop(calm ? 0.1 : 0.2, 15); flash = calm ? 0 : 0.3; sparks(e.x, e.y, e.angle, 1, 34, 460, l.glow); feel(e.who, "agony", 1.6); buzz([60, 30, 90]); if (e.left > 0) word("CORE HIT", W / 2, clamp(e.y - 70, 60, H - 60), l.hot, 30, 1.1); },
+  heart(e) { const l = lookOf(e.who); Sound.heart(); hitStop(calm ? 0.1 : 0.2, 15); flash = calm ? 0 : 0.3; sparks(e.x, e.y, e.angle, 1, 34, 460, l.glow); feel(e.who, "agony", 1.6); buzz([60, 30, 90]); if (e.left > 0) word("CORE HIT", W / 2, e.y < H / 2 ? e.y + 135 : e.y - 150, l.hot, 30, 1.1); },
   patch(e) { Sound.patch(); rings.push({ x: e.x, y: e.y, r: 6, t: 0, long: 0.3, rgb: lookOf(e.who).glow, grow: 34 }); if (e.who === "foe") word(e.stolen ? "It took your crust" : "It patched itself", e.x, e.y - 40, "#cfc3dc", 17, 1.1); },
   trick(e) {
     const t = TRICKS.find(([k]) => k === e.name), isNew = !save.tricks[e.name]; chain++; Sound.trick(chain - 1);
     if (isNew) { save.tricks[e.name] = true; found.push(e.name); keep(); Sound.fresh(); }
-    const y = (fight.b.y < H / 2 ? H * 0.5 : H * 0.2) + 34 * ((chain - 1) % 4); word(t[1].toUpperCase() + (isNew ? "! NEW" : "!"), W / 2, y, isNew ? "#ffd23b" : BONE, isNew ? 29 : 23, isNew ? 1.6 : 1);
-    if (chain >= 2) { words = words.filter((w) => !w.text.startsWith("COMBO")); word(`COMBO x${chain}`, W / 2, (fight.b.y < H / 2 ? H * 0.5 : H * 0.2) - 42, LOOKS.you.core, 24 + 4 * chain, 1.3); if (chain > save.combo) { save.combo = chain; keep(); } }
+    const y = (fight.b.y < H / 2 ? H * 0.6 : H * 0.2) + 34 * ((chain - 1) % 4); word(t[1].toUpperCase() + (isNew ? "! NEW" : "!"), W / 2, y, isNew ? "#ffd23b" : BONE, isNew ? 29 : 23, isNew ? 1.6 : 1);
+    if (chain >= 2) { words = words.filter((w) => !w.text.startsWith("COMBO")); word(`COMBO x${chain}`, W / 2, (fight.b.y < H / 2 ? H * 0.6 : H * 0.2) - 42, LOOKS.you.core, 24 + 4 * chain, 1.3); if (chain > save.combo) { save.combo = chain; keep(); } }
   },
   over(e) { const m = e.winner === "you" ? fight.b : fight.a; slow = calm ? 0.5 : 0.12; slowFor = 0.75; burst = { m, t: 0, done: false }; feel(e.winner, "glee", 9); save.fights++; if (e.winner === "you") save.level = fight.level + 1; keep(); },
 };
@@ -109,7 +109,7 @@ function explode(m) {
 
 // ---- from fight to fight
 function start(level) {
-  fight = new Fight({ level, seed: (Math.random() * 1e9) | 0 }); shapes = { you: shapesFor(3), foe: shapesFor(level + 20) }; bits = []; words = []; rings = []; burst = null; mood = {}; found = []; shown = null; press = null; trail = []; slow = 1; slowFor = 0; freeze = 0; flash = 0; lastBlow = null;
+  fight = new Fight({ level, seed: (Math.random() * 1e9) | 0 }); shapes = { you: shapesFor(3), foe: shapesFor(level + 20) }; bits = []; words = []; rings = []; burst = null; mood = {}; found = []; shown = null; press = null; trail = []; slow = 1; slowFor = 0; freeze = 0; flash = 0; lastBlow = null; chain = 0;
   if (rubble) stamp((g) => g.clearRect(0, 0, W, H)); $("end").hidden = true; word(fight.foe.name, W / 2, H / 2, lookOf("foe").hot, 38, 1.3); fight.take();
 }
 function finish() {
@@ -124,9 +124,10 @@ $("go").onclick = () => { if (performance.now() < readyAt) return; readyAt = per
 const soundShown = () => $("sound").setAttribute("aria-pressed", save.sound); $("sound").onclick = () => { save.sound = !save.sound; Sound.set(save.sound); soundShown(); keep(); };
 
 // ---- touch: pull back anywhere and let go; on the rival's turn, tap
-canvas.addEventListener("pointerdown", (e) => { if (press || !$("end").hidden) return; press = { id: e.pointerId, x: e.clientX, y: e.clientY }; try { canvas.setPointerCapture(e.pointerId); } catch { /* not needed everywhere */ } if (fight.phase !== "aim") fight.tap(e.clientX < wide / 2 ? -1 : 1); });
+// A second thumb may block, and a pull may start a little before your turn.
+canvas.addEventListener("pointerdown", (e) => { if (!$("end").hidden) return; const theirs = fight.turn === fight.b, tapped = theirs && fight.tap(e.clientX < wide / 2 ? -1 : 1); if (press) return; press = { id: e.pointerId, x: e.clientX, y: e.clientY, early: theirs && !tapped && fight.phase !== "warn" }; try { canvas.setPointerCapture(e.pointerId); } catch { /* not needed everywhere */ } });
 canvas.addEventListener("pointermove", (e) => {
-  if (!press || e.pointerId !== press.id) return; press.nx = e.clientX; press.ny = e.clientY; if (fight.phase !== "aim") { press.x = e.clientX; press.y = e.clientY; return; } pulled();
+  if (!press || e.pointerId !== press.id) return; press.nx = e.clientX; press.ny = e.clientY; if (fight.phase !== "aim") { if (!press.early) { press.x = e.clientX; press.y = e.clientY; } return; } pulled();
 });
 function pulled() { const dx = press.nx - press.x, dy = press.ny - press.y, d = Math.hypot(dx, dy); if (d < 16) return fight.drop(); fight.hold(Math.atan2(-dy, -dx), (d - 16) / 105); Sound.pull(fight.held ? fight.held.power : -1); }
 const lift = (e) => { if (!press || e.pointerId !== press.id) return; press = null; if (e.type === "pointercancel") fight.drop(); else if (fight.release()) taught = true; Sound.pull(-1); };
@@ -216,15 +217,16 @@ function draw() {
   for (const r of rings) { const u = r.t / r.long; c.strokeStyle = `rgba(${r.rgb},${1 - u})`; c.lineWidth = 7 * (1 - u) + 0.5; c.beginPath(); c.arc(r.x, r.y, r.r + r.grow * (1 - (1 - u) ** 2), 0, TAU); c.stroke(); }
   if (preview) { const [a, b, p] = preview, t = f.phase === "warn" ? f.a : f.b, y = f.phase === "warn" ? Math.max(40, t.y - 88) : t.y > 128 ? t.y - 84 : t.y + 88; duel(a, b, clamp(t.x, 62, W - 62), y, 30); }
   if (shown) { const u = shown.t / 0.75; c.globalAlpha = 1 - Math.max(0, u - 0.6) / 0.4; duel(shown.mine, shown.its, clamp(shown.x, 74, W - 74), clamp(shown.y, 40, H - 40), 40 * (1 + 0.9 * Math.exp(-shown.t * 16))); c.globalAlpha = 1; }
-  for (const w of words) { const u = w.t / w.long, k = 1 + 0.7 * Math.exp(-w.t * 18); letters(w.size); const half = c.measureText(w.text).width / 2 + 8; c.globalAlpha = 1 - Math.max(0, u - 0.7) / 0.3; print(w.text, half * 2 > W ? W / 2 : clamp(w.x, half, W - half), w.y - 14 * u, w.size * k, w.color); c.globalAlpha = 1; }
+  for (const w of words) { const u = w.t / w.long, k = 1 + 0.7 * Math.exp(-w.t * 18); letters(w.size); const half = c.measureText(w.text).width / 2 + 8; c.globalAlpha = 1 - Math.max(0, u - 0.7) / 0.3; print(w.text, half * 2 > W ? W / 2 : clamp(w.x, half, W - half), w.y - 14 * u, Math.min(w.size * k, w.size * W / (half * 2)), w.color); c.globalAlpha = 1; }
   // Your charges for blocking, shown while they matter.
-  if (f.phase === "warn" || (f.phase === "fly" && f.turn === f.b)) for (let i = 0; i < 2; i++) { const s = i < f.charge, no = clock - (punch.charge || -9) < 0.25 ? Math.sin(clock * 60) * 3 : 0; c.beginPath(); c.arc(f.a.x - 9 + i * 18 + no, Math.min(H - 8, f.a.y + 72), 6, 0, TAU); c.fillStyle = s ? LOOKS.you.core : "#00000080"; c.fill(); c.lineWidth = 2.5; c.strokeStyle = s ? INK : "#7d7090"; c.stroke(); }
+  if (f.phase === "warn" || (f.phase === "fly" && f.turn === f.b)) for (let i = 0; i < 2; i++) { const s = i < f.charge, no = clock - (punch.charge || -9) < 0.25 ? Math.sin(clock * 60) * 3 : 0; c.beginPath(); c.arc(f.a.x - 9 + i * 18 + no, Math.min(H - 8, f.a.y + 72), 6, 0, TAU); c.fillStyle = s ? BONE : "#00000080"; c.fill(); c.lineWidth = 2.5; c.strokeStyle = s ? INK : "#7d7090"; c.stroke(); }
   // The first launch and the first block are shown by a thumb.
   if (!taught && !save.fights && f.phase === "aim" && !held && !words.some((w) => w.y === H / 2 && w.t < 0.5)) { const u = (clock % 1.7) / 1.7, d = u < 0.65 ? 1 - (1 - u / 0.65) ** 2 : 1, y = f.a.y - 120 + d * 105; print("Pull back, let go", W / 2, f.a.y - 172, 21, BONE); c.strokeStyle = "rgba(244,233,216,.5)"; c.lineWidth = 4; c.beginPath(); c.moveTo(f.a.x + 84, f.a.y - 120); c.lineTo(f.a.x + 84, y); c.stroke(); thumb(f.a.x + 84, y, u < 0.72); }
-  if (save.fights < 2 && f.phase === "warn" && f.charge && preview) { print("Tap a side to turn", W / 2, clamp(f.a.y - 124, 24, H), 19, BONE); for (const s of [-1, 1]) { const x = f.a.x + s * 84, y = f.a.y, k = calm ? 0 : Math.sin(clock * 9) * 3; c.beginPath(); c.moveTo(x - s * 6 + s * k, y - 11); c.lineTo(x + s * 7 + s * k, y); c.lineTo(x - s * 6 + s * k, y + 11); c.lineWidth = 9; c.strokeStyle = INK; c.lineCap = "round"; c.lineJoin = "round"; c.stroke(); c.lineWidth = 4.5; c.strokeStyle = BONE; c.stroke(); } }
+  if (save.fights < 4 && f.phase === "warn" && f.charge && preview && preview[0] <= preview[1]) { print("Tap a side to turn", W / 2, clamp(f.a.y - 124, 24, H), 19, BONE); for (const s of [-1, 1]) { const x = f.a.x + s * 84, y = f.a.y, k = calm ? 0 : Math.sin(clock * 9) * 3; c.beginPath(); c.moveTo(x - s * 6 + s * k, y - 11); c.lineTo(x + s * 7 + s * k, y); c.lineTo(x - s * 6 + s * k, y + 11); c.lineWidth = 9; c.strokeStyle = INK; c.lineCap = "round"; c.lineJoin = "round"; c.stroke(); c.lineWidth = 4.5; c.strokeStyle = BONE; c.stroke(); } }
   c.restore();
   // Who is who, and how many hearts are left.
   const l = lookOf("foe"); letters(20); c.textAlign = "left"; c.fillStyle = l.hot; c.fillText(f.foe.name, 14, 30); let x = 14 + c.measureText(f.foe.name).width + 18; for (let i = 0; i < f.foe.hearts; i++, x += 20) { c.beginPath(); c.arc(x, 29, 7, 0, TAU); c.fillStyle = i < f.b.hearts ? l.core : "#ffffff1c"; c.fill(); }
+  c.textAlign = "right"; c.fillStyle = LOOKS.you.hot; c.fillText("You", wide - 106, 30); for (let i = 0; i < 2; i++) { c.beginPath(); c.arc(wide - 88 + i * 20, 29, 7, 0, TAU); c.fillStyle = i < f.a.hearts ? LOOKS.you.core : "#ffffff1c"; c.fill(); }
   if (flash > 0) { c.fillStyle = `rgba(255,248,235,${flash})`; c.fillRect(0, 0, wide, high); }
 }
 let before = 0;
