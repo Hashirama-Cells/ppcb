@@ -82,7 +82,7 @@ const Art = (() => {
         g.fill();
       });
       g.globalAlpha = 0.45; back(); g.globalAlpha = 1; front();
-      g.globalCompositeOperation = "destination-out"; g.fillStyle = fade(g, 130 * scale, 225 * scale, "rgba(0,0,0,0)", "#000"); g.fillRect(0, 130 * scale, wide, 140 * scale);
+      g.globalCompositeOperation = "destination-out"; g.fillStyle = fade(g, 90 * scale, 228 * scale, "rgba(0,0,0,0)", [0.55, "rgba(0,0,0,.62)"], "#000"); g.fillRect(0, 90 * scale, wide, 180 * scale);
       banks[k] = p;
     });
   }

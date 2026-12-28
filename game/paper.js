@@ -133,20 +133,19 @@ const Paper = (() => {
     for (const m of marks) { m.more = `lantern ${m.i}`; font(700); const a = g.measureText(m.text).width; font(500); m.wide = Math.max(a, g.measureText(m.more).width) + 25 * k; m.x = right - m.wide - 7 * k; }
     const roof = head + 26 * k, base = foot - 21 * k, top = Math.max(now, far, yet ? 0 : last, 8), up = (i) => base - (i / top) * (base - roof), swing = 14 * k, mid = Math.max(Math.min(right * 0.7, ...marks.map((m) => m.x - 24 * k - swing)), wall + 14 * k + swing); // clear of the words
     // As many lanterns as there is room for, the last one always the one that was reached.
-    const step = Math.max(1, now / Math.max(1, Math.min(7, Math.floor((base - up(now)) / (33 * k))))), at = (i) => [mid + Math.sin(((i - now) / step + 0.5) * Math.PI) * swing, up(i)];
+    const step = Math.max(1, now / Math.max(1, Math.min(7, Math.floor((base - up(now)) / (33 * k))))), at = (i) => [mid + Math.sin(((i - now) / step + 0.5) * Math.PI) * swing * (0.45 + 0.9 * Core.rng(now * 31 + Math.round(i / step))()), up(i)];
     hole(g, edge, w, h, () => {
       // Two calm sheets of sky: the one it reached is above, also behind the words, and dusk is below.
       const high = Math.floor(now / 12) % 4, sky = now < 12 ? 1 : high; g.fillStyle = SKY[0]; g.fillRect(0, 0, w, h);
       glow(g, "255,170,120", right * 0.62, foot + 6, right * 0.6, 0.55);
-      const y = Math.min(text + 12, foot - 12), d = bows(w, y, 33), low = sky || 1; fill(g, "rgba(3,18,24,.26)", d, 2, 5); fill(g, EDGE[low], d, 0, 1.5); fill(g, SKY[low], d);
-      if (low !== 3 && !best) { const r = Core.rng(6); g.fillStyle = "#ffe6b8"; for (let i = 0; i < 13; i++) { g.globalAlpha = 0.3 + r() * 0.45; star(g, right * (0.52 + r() * 0.47), 10 + r() * (y - 16), 1.5 + r() * 2.1); } g.globalAlpha = 1; }
+      const y = Math.min(text + 12, foot - 12), d = bows(w, y, 33 + now), low = sky || 1; fill(g, "rgba(3,18,24,.26)", d, 2, 5); fill(g, EDGE[low], d, 0, 1.5); fill(g, SKY[low], d);
+      if (low !== 3) { const r = Core.rng(6 + now); g.fillStyle = "#ffe6b8"; for (let i = 0; i < 13; i++) { g.globalAlpha = 0.3 + r() * 0.45; star(g, right * (0.52 + r() * 0.47), 10 + r() * (y - 16), 1.5 + r() * 2.1); } g.globalAlpha = 1; }
       if (best) { // the moon behind the score
         const { x, y: m, r } = sun; g.save(); g.beginPath(); g.rect(0, 0, w, Math.max(y - 4, 0)); g.clip();
-        for (let i = 0; i < 16; i++) { const a = i / 16 * TAU + 0.1, l = r * (i % 2 ? 2.7 : 2.2), ray = (q, o) => [x + Math.cos(a + q) * o, m + Math.sin(a + q) * o]; fill(g, "rgba(255,226,150,.13)", line([ray(-0.07, r * 0.9), ray(-0.09, l), ray(0.09, l), ray(0.07, r * 0.9)])); }
         g.restore(); const disc = (a, b, c, n, seed) => line(round(c * 2, c * 2, seed, n).map(([q, z]) => [q + a - c, z + b - c]));
         fill(g, "rgba(3,18,24,.35)", disc(x, m, r, 44, 4), 4, 6); fill(g, "#c99a76", disc(x, m, r, 44, 4), 1.2, 2.6); fill(g, "#ffe6c4", disc(x, m, r, 44, 4)); for (const [a, b, c] of [[-0.66, 0.1, 0.13], [0.62, -0.42, 0.18], [-0.3, -0.66, 0.12], [0.74, 0.3, 0.1]]) fill(g, "#f3cfa6", disc(x + a * r, m + b * r, c * r, 24, 7));
       }
-      const far1 = firs(-6, right + 10, foot + 4, 17, 20 * k, 26 * k, 41), near1 = firs(-6, right + 10, foot + 12, 11, 18 * k, 26 * k, 17);
+      const far1 = firs(-6, right + 10, foot + 4, 17, 20 * k, 26 * k, 41 + now), near1 = firs(-6, right + 10, foot + 12, 11, 18 * k, 26 * k, 17 + now);
       fill(g, "#4b857d", far1, -1, -1); fill(g, "#1f585b", far1); fill(g, "rgba(3,18,24,.3)", near1, 4, 4); fill(g, "#2b666a", near1, -1, -1); fill(g, "#0d363e", near1);
       fill(g, "#0d363e", line([[-10, foot + 6], [right * 0.3, foot + 2], [right * 0.7, foot + 6], [w + 10, foot + 2], [w + 10, h + 10], [-10, h + 10]]));
       if (beside) desk(g, ground.x, w, h);
@@ -201,7 +200,7 @@ const Paper = (() => {
     }
     const g = easel(p, w, h); g.drawImage(back, 0, 0, w, h); g.save(); g.clip(new Path2D(edge));
     if (big) { const s = Math.min(h / 36, w / 62), x = w * 0.55 + Math.sin(clock * 1.7) * 5, y = h * 0.5 + Math.sin(clock * 2.6) * 4; tail(g, f, x - 6 * s, y + 3 * s, s, clock); firefly(g, f, x, y, s, -0.22, flap); }
-    else firefly(g, f, w / 2 - 1, h * 0.56, Math.min(h / 27, w / 34), -0.22, 0.2, { blink: !own });
+    else firefly(g, f, w / 2 - 1, h * 0.56, Math.min(h / 27, w / 34), f.tilt, 0.2, { blink: !own });
     g.restore();
   }
   // The trail each firefly leaves in a flight, drawn out behind it.

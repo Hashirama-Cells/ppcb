@@ -76,8 +76,8 @@ h1{margin:0;font-size:0}
 #best{position:absolute;left:50%;top:102%;margin:0;padding:5px 15px 3px;font-weight:700;font-size:17px;white-space:nowrap;transform:translate(-50%,-50%) rotate(-2deg)}
 #best:empty,#best[data-none]{display:none}
 #start{position:absolute;top:49.5vh;left:0;right:0;margin:0;font-size:40px;line-height:1.1;color:#fff1d2}
-#start>span{display:inline-block;animation:breathe 1.8s ease-in-out infinite}
-@keyframes breathe{50%{transform:scale(1.06)}}
+#start>span{display:inline-block;animation:breathe 1.4s step-end infinite}
+@keyframes breathe{0%{transform:rotate(-.8deg)}50%{transform:rotate(.8deg) translateY(-1px)}}
 #home .row{margin-top:auto}
 #open-shop{display:flex;align-items:center;gap:12px;min-height:76px;padding:8px 18px 7px 10px;text-align:left;pointer-events:auto;transition:transform .06s}
 #open-shop canvas{width:74px;height:60px}
@@ -231,7 +231,7 @@ h1{margin:0;font-size:0}
     <div class="label"><div id="hero-name"></div><div class="pile" id="hero-bar" aria-hidden="true"></div></div><p id="shop-text" role="status"></p></div>
   <div><div id="flies"></div>
     <div class="pair"><button class="btn gift" id="earn" data-cut="ticket"><i><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg></i><span><b>Get 10 sparks</b><small>Watch an ad</small></span></button><button class="btn main flat" id="close-shop" data-cut="slab" data-say="Done"></button></div></div></div></div>
-<div id="ad" class="sheet" hidden><div class="page" data-cut="slip" role="dialog" aria-label="Ad"><h2 id="ad-title"></h2><p id="ad-text"></p><div id="ad-left"></div><p>This one is a stand-in and pays nothing.</p><button class="btn" id="ad-leave" data-cut="chip">Skip, no reward</button></div></div>
+<div id="ad" class="sheet" hidden><div class="page" data-cut="slip" role="dialog" aria-label="Ad"><h2 id="ad-title"></h2><p id="ad-text"></p><div id="ad-left"></div><p>This is only a test ad. Nobody gets paid.</p><button class="btn" id="ad-leave" data-cut="chip">Skip and get nothing</button></div></div>
 <script src="core.js"></script>
 <script src="sound.js"></script>
 <script src="art.js"></script>

@@ -18,9 +18,12 @@ Sound.set(save.sound);
 const buzz = (pattern) => { if (save.buzz) try { navigator.vibrate?.(pattern); } catch { /* not every phone can */ } };
 
 const FLIES = [
-  { id: "lime", name: "Lime", cost: 0, glow: "216,245,106" }, { id: "peach", name: "Peach", cost: 15, glow: "255,176,132" },
-  { id: "ice", name: "Ice", cost: 60, glow: "150,235,255" }, { id: "rose", name: "Rose", cost: 120, glow: "255,130,160" },
-  { id: "snow", name: "Snow", cost: 200, glow: "255,255,255" }, { id: "gold", name: "Gold", cost: 500, glow: "255,214,64" },
+  { id: "lime", name: "Norm", line: "The normal one. Good at it.", tilt: -0.22, cost: 0, glow: "216,245,106" },
+  { id: "peach", name: "Clem", line: "Thinks every lantern is lunch.", tilt: -0.05, cost: 15, glow: "255,176,132" },
+  { id: "ice", name: "Inga", line: "Not cold. Just blue.", tilt: -0.4, cost: 60, glow: "150,235,255" },
+  { id: "rose", name: "Radish", line: "Leaves hearts. Says it is dust.", tilt: -0.3, cost: 120, glow: "255,130,160" },
+  { id: "snow", name: "Gran", line: "Says it snowed more back then.", tilt: 0.08, cost: 200, glow: "255,255,255" },
+  { id: "gold", name: "Gilbert", line: "Will tell you he is gold. Twice.", tilt: -0.5, cost: 500, glow: "255,214,64" },
 ];
 const GIFT = 10; // sparks for watching an ad
 const mine = () => FLIES.find((f) => f.id === save.fly);
@@ -48,7 +51,7 @@ const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const mix = (a, b, t) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join()})`;
 // The sky changes as you climb, a new one at every golden lantern, and round again after four.
 const SKIES = [["#134750", "#4f8b80", "#f5a582"], ["#072029", "#0e3d47", "#2a7a74"], ["#05222b", "#0b5650", "#63cf9b"], ["#24566f", "#d98a7c", "#ffd7a3"]].map((s) => s.map(hex));
-const NAMES = ["Dusk", "Night", "Northern lights", "Dawn"], NIGHT = [0.15, 1, 0.9, 0.1];
+const NAMES = ["Dusk again", "Dark already", "Northern lights", "Good morning"], NIGHT = [0.15, 1, 0.9, 0.1];
 const STARS = Array.from({ length: 90 }, (_, i) => { const r = Core.rng(i + 40); r(); return { x: r(), y: r(), r: 0.5 + r() * 1.2, p: r() * TAU }; });
 
 const shine = (rgb, x, y, r, a = 1) => { if (a <= 0 || r <= 0) return; c.globalAlpha = Math.min(1, a); c.drawImage(Art.light(rgb), x - r, y - r, r * 2, r * 2); c.globalAlpha = 1; };
@@ -89,7 +92,7 @@ function goHome() {
 function tellHome() {
   $("best").firstElementChild.textContent = save.best ? `Best: ${save.best}` : ""; $("best").hidden = !save.best; $("sparks").textContent = save.sparks; $("hud").hidden = false;
   const f = wanted(), can = f && save.sparks >= f.cost;
-  $("tag-name").textContent = !f ? "Fireflies" : can ? `${f.name} is ready` : `Next: ${f.name}`; $("tag-more").textContent = !f ? "All six are yours" : can ? "Tap to wake it" : `${save.sparks} of ${many(f.cost, "spark")}`;
+  $("tag-name").textContent = !f ? "Fireflies" : can ? `Wake up ${f.name}` : `Next: ${f.name}`; $("tag-more").textContent = !f ? "All six are awake" : can ? "You have the sparks" : `${save.sparks} of ${many(f.cost, "spark")}`;
   $("tag-bar").hidden = !f || can; if (f) pile($("tag-bar"), save.sparks / f.cost);
   $("open-shop").classList.toggle("ready", !!can); Paper.window($("tag-fly"), f || mine()); Paper.portrait($("logo-fly"), mine());
   tellSwitches();
@@ -108,7 +111,10 @@ function tellSwitches() {
 }
 
 // ---- the end of a flight
-const WHY = { side: "Off into the dark", lost: "Missed the lantern", out: "The light went out" };
+const WHY = { // the next line each time, so none comes twice in a row
+  near: ["Just missed it", "Missed by a whisker", "Nearly had that one"], side: ["Off into the dark", "Nothing out there", "Wrong way home"],
+  lost: ["Flew right past it", "That was just sky", "The lantern waited"], out: ["The light went out", "One lap too many", "Stayed for the view"],
+};
 // Puts what this flight has earned so far into the save. run.paid keeps sparks from being counted twice.
 function bank() { save.sparks += game.sparks - run.paid; run.paid = game.sparks; save.best = Math.max(save.best, game.score); save.far = Math.max(save.far, game.climbed); keep(); }
 function ended(e) {
@@ -127,11 +133,11 @@ function ended(e) {
 }
 let offer = null, offerFrom = 0;
 function showEnd(e, lastTime, isRecord) {
-  const { before } = run, score = game.score, gap = before - score, why = e.near <= 12 ? "Just missed it!" : WHY[e.why];
-  const head = score > before && before >= 5 ? "New best!" : before >= 10 && gap > 0 && gap <= 5 ? `${gap} from your best` : before >= 10 && gap === 0 ? "Same as your best" : game.climbed >= 5 && lastTime > 0 && game.climbed > lastTime ? "Past last time" : why;
+  const { before } = run, score = game.score, gap = before - score, lines = WHY[e.near <= 12 ? "near" : e.why], why = lines[save.runs % lines.length];
+  const head = score > before && before >= 5 ? "New best!" : before >= 10 && gap > 0 && gap <= 5 ? `${gap} from your best` : before >= 10 && gap === 0 ? "Same as your best" : game.climbed >= 5 && lastTime > 0 && game.climbed > lastTime ? "Beat last time" : why;
   $("end").classList.toggle("record", head === "New best!"); Paper.write($("headline"), head); $("headline").className = head.length > 14 ? "long" : "";  $("reached").textContent = game.climbed ? `${many(game.climbed, "lantern")} up` : ""; joy = null;
-  $("why").textContent = head === why ? "" : why; $("end-best").textContent = score > before ? (before ? `Before: ${before}` : "Your first best") : `Best: ${before}`;
-  $("points").textContent = score > before && !before ? "" : before === 1 ? "point" : "points"; $("final").className = score > 999 ? "wide" : score > 99 ? "long" : ""; Paper.write($("final"), String(score)); $("sparks").textContent = save.sparks; $("top").hidden = true; $("end").hidden = false; $("end").scrollTop = 0; $("scraps").replaceChildren(); picture = null; reached = calm ? 1 : 0; tellNext(found); offer = pickOffer(); tellOffer(false); countUp(score, head === "New best!");
+  $("why").textContent = head === why ? "" : why; $("end-best").textContent = score > before ? (before ? `Old best: ${before}` : "Something to beat") : before ? `Best: ${before}` : "Everyone starts at 0";
+  $("points").textContent = !before ? "" : before === 1 ? "point" : "points"; $("final").className = score > 999 ? "wide" : score > 99 ? "long" : ""; Paper.write($("final"), String(score)); $("sparks").textContent = save.sparks; $("top").hidden = true; $("end").hidden = false; $("end").scrollTop = 0; $("scraps").replaceChildren(); picture = null; reached = calm ? 1 : 0; tellNext(found); offer = pickOffer(); tellOffer(false); countUp(score, head === "New best!");
   readyAt = performance.now() + 250; offerFrom = readyAt + 450; // a last tap of the game must not press a button, and even less open an ad
   if (isRecord && score >= 5) { Sound.best(1, 0); buzz([20, 60, 20, 60, 40]); }
 }
@@ -178,8 +184,8 @@ let joy = null; // a firefly that has just woken up on this page
 function tellNext(plus = 0) {
   const f = joy || wanted(), can = f && !joy && save.sparks >= f.cost, eye = $("next").querySelector("canvas");
   $("next").hidden = !f || can; $("unlock").hidden = !can; $("unlock").disabled = false; $("offer").classList.toggle("alone", !f); if (!f || !isOpen("end")) return;
-  if (can) { $("unlock").querySelector("span").textContent = `Unlock ${f.name}`; Paper.portrait($("unlock").querySelector("canvas"), f, { blink: true }); return; }
-  $("next-name").textContent = joy ? `${f.name} is yours` : f.name; $("next-text").textContent = joy ? "It flies with you now" : `${save.sparks} of ${many(f.cost, "spark")}`;
+  if (can) { $("unlock").querySelector("span").textContent = `Wake up ${f.name}`; Paper.portrait($("unlock").querySelector("canvas"), f, { blink: true }); return; }
+  $("next-name").textContent = joy ? `${f.name} is awake` : f.name; $("next-text").textContent = joy ? f.line : `${save.sparks} of ${many(f.cost, "spark")}`;
   $("next").classList.toggle("joy", !!joy); $("next-plus").hidden = !plus || !!joy; $("next-plus").textContent = `+${plus}`; $("next-bar").hidden = !!joy; Paper.window(eye, f, { own: false });
   if (!joy) return pile($("next-bar"), save.sparks / f.cost, (save.sparks - plus) / f.cost);
   // It opens its eyes.
@@ -206,7 +212,7 @@ press("offer", async () => {
     run.gifted = true; save.sparks += GIFT; keep(); tellNext(GIFT); offer = pickOffer(); tellOffer(); $("sparks").textContent = save.sparks; Sound.pick(); return hold();
   }
   if (!(await Ads.reward("one more chance in this flight")) || !game.revive()) return hold();
-  trail = []; mode = "play"; pace = 0.25; ticks = 0; spare = 0; deaf = 0.3; $("end").hidden = true; $("top").hidden = false; $("pause").hidden = false; say("Ready", 5, true, 800); Sound.revive(); Sound.wind(1, 0);
+  trail = []; mode = "play"; pace = 0.25; ticks = 0; spare = 0; deaf = 0.3; $("end").hidden = true; $("top").hidden = false; $("pause").hidden = false; say("Once more", 5, true, 800); Sound.revive(); Sound.wind(1, 0);
   if (document.hidden) rest(); // whoever left during the ad comes back to a pause
 });
 press("unlock", () => { const f = wanted(); $("unlock").disabled = true; if (!f || !buy(f)) return; hold(); $("sparks").textContent = save.sparks; joy = f; offer = pickOffer(); tellOffer(); tellNext(); const flight = game; setTimeout(() => { if (joy !== f || game !== flight || !isOpen("end")) return; joy = null; tellNext(); $("unlock").disabled = true; setTimeout(() => { $("unlock").disabled = false; }, 400); }, 2600); }, null);
@@ -223,7 +229,7 @@ let byKeys = false; addEventListener("keydown", () => { byKeys = true; }, true);
 // A rest: by the button, by Escape or by leaving the game.
 function rest() {
   if (mode !== "play" || isOpen("paused")) return;
-  bank(); wipe = null; $("paused-text").textContent = `${many(game.score, "point")} so far`; $("paused").hidden = false; $("pause").hidden = true; if (byKeys) $("resume").focus({ preventScroll: true }); showRest();
+  bank(); wipe = null; $("paused-text").textContent = game.score ? `${mine().name} is napping on ${many(game.score, "point")}` : `${mine().name} is napping already`; $("paused").hidden = false; $("pause").hidden = true; if (byKeys) $("resume").focus({ preventScroll: true }); showRest();
 }
 function showRest() { const p = $("rest"), g = $("paused").querySelector(".ground"), words = inPicture($("paused-text"), p); Paper.rest(p, p.offsetWidth, p.offsetHeight, inPicture(g, p), mine(), words.y + words.h); }
 press("pause", rest);
@@ -234,20 +240,20 @@ let looks = save.fly;
 const SPARK = '<svg class="spark" viewBox="0 0 28 28" aria-hidden="true"><use href="#i-spark"/></svg>';
 function showShop(said = "") {
   const big = FLIES.find((f) => f.id === looks), mineToo = save.owned.includes(big.id), lacks = big.cost - save.sparks;
-  $("sparks").textContent = $("shop-sparks").textContent = save.sparks; $("shop-text").textContent = said || (save.fly === big.id ? "It flies with you" : mineToo ? "It is yours" : lacks > 0 ? `It needs ${many(lacks, "more spark")}` : `Tap again to wake it for ${big.cost}`); $("earn").hidden = save.runs < 3 || !wanted();
+  $("sparks").textContent = $("shop-sparks").textContent = save.sparks; $("shop-text").textContent = said || (mineToo || lacks > 0 ? big.line : `Tap again to wake ${big.name} for ${big.cost}`); $("earn").hidden = save.runs < 3 || !wanted();
   Paper.write($("hero-name"), big.name);   $("hero-bar").classList.toggle("none", mineToo); pile($("hero-bar"), clamp(save.sparks / big.cost, 0, 1));
   const old = $("flies").children, focused = [...old].indexOf(document.activeElement);
   $("flies").replaceChildren(...FLIES.map((f) => {
     const b = document.createElement("button"), p = document.createElement("canvas"), name = document.createElement("strong"), bar = document.createElement("u"), tag = document.createElement("b"), has = save.owned.includes(f.id), can = !has && save.sparks >= f.cost;
-    if (has) tag.textContent = save.fly === f.id ? "Flying" : "Yours"; else tag.innerHTML = `${SPARK}${f.cost}`; tag.className = has ? "mine" : ""; b.className = `${can ? "can" : ""}${looks === f.id ? " front" : ""}`;
-    name.textContent = f.name; if (!has) { bar.append(document.createElement("i")); bar.firstChild.style.transform = `scaleX(${clamp(save.sparks / f.cost, 0, 1)})`; } b.append(p, name, tag); if (!has) b.append(bar); b.setAttribute("aria-pressed", save.fly === f.id); b.setAttribute("aria-label", `${f.name}, ${save.fly === f.id ? "flying" : has ? "yours" : many(f.cost, "spark")}`);
+    if (has) tag.textContent = save.fly === f.id ? "Flying" : "Awake"; else tag.innerHTML = `${SPARK}${f.cost}`; tag.className = has ? "mine" : ""; b.className = `${can ? "can" : ""}${looks === f.id ? " front" : ""}`;
+    name.textContent = f.name; if (!has) { bar.append(document.createElement("i")); bar.firstChild.style.transform = `scaleX(${clamp(save.sparks / f.cost, 0, 1)})`; } b.append(p, name, tag); if (!has) b.append(bar); b.setAttribute("aria-pressed", save.fly === f.id); b.setAttribute("aria-label", `${f.name}, ${save.fly === f.id ? "flying" : has ? "awake" : many(f.cost, "spark")}`);
     b.onclick = (e) => {
       if (e.timeStamp < readyAt || isOpen("ad")) return;
       Sound.wake(); const seen = looks === f.id; looks = f.id;
       if (has) { save.fly = f.id; keep(); Sound.pick(); showShop(); return hop(); }
-      if (save.sparks >= f.cost && !seen) { Sound.pick(); showShop(); return hop(); } // the first tap only looks, so nobody spends by accident
+      if (!seen) { Sound.pick(); showShop(); return hop(); } // the first tap only looks, so nobody spends by accident
       if (!buy(f)) { Sound.no(); buzz([20, 50, 20]); showShop(`${f.name} needs ${many(f.cost - save.sparks, "more spark")}`); return hop(); }
-      showShop(`${f.name} is yours`); hop(true);
+      showShop(`${f.name} is awake`); hop(true);
     };
     return b;
   }));
@@ -288,11 +294,11 @@ function caught(e) {
   puff(e.fx, e.fy, "255,200,135", e.isBullseye ? 12 : 10, 140, back, 0.9);
   if (e.isBullseye) { puff(e.fx, e.fy, mine().glow, 12, 170, back, 0.9); ring(e.x, e.y, "#e9ff8a", 22, 112, 6, 0.42); pop(1.35, 320); if (save.fly === "gold") puff(e.x, e.y, "255,214,64", 12, 190); } else pop(1.18, 240);
   for (const w of words) w.t = Math.max(w.t, 0.95);
-  const word = e.hops > 1 ? `Skipped ${["one", "two", "three", "four"][e.hops - 2] || e.hops - 1}!` : e.isBullseye ? (e.streak > 1 ? `Bullseye x${e.streak}` : "Bullseye") : "";
+  const word = e.hops > 1 ? `Skipped ${["one", "two", "three", "four"][e.hops - 2] || e.hops - 1}` : e.isBullseye ? (e.streak > 1 ? `Bullseye x${e.streak}` : "Bullseye") : "";
   words.push({ x: e.x, y: e.y - 92, t: 0, text: word ? `${word} +${e.points}` : `+${e.points}`, big: !!word });
   // News of the climb, the most important last.
   const passed = (mark) => mark > 4 && e.from < mark && e.i >= mark;
-  if (passed(run.last) && run.last !== run.far) { say("Past last time", 1); Sound.mark(); }
+  if (passed(run.last) && run.last !== run.far) { say("Beat last time", 1); Sound.mark(); }
   if (passed(run.far)) { say("Farthest yet!", 2, true); Sound.mark(); }
   if (e.gold) { say(NAMES[Math.floor(e.i / GOLD) % 4], 3, true, 1500); Sound.sky(); puff(e.x, e.y, "255,214,64", 16, 150); tellSparks(); }
   if (run.before >= 5 && !run.passed && game.score > run.before) { run.passed = true; $("score").className = "best"; say("New best!", 4, true, 1600); Sound.best(0.5, 0.25); }
@@ -336,7 +342,7 @@ function drawSky() {
   const north = bump(lap, 18, 22, 31, 35);
   if (north > 0) { const slow = calm ? 0 : clock; c.globalCompositeOperation = "lighter"; Art.curtains.forEach((p, q) => { c.globalAlpha = north * (0.62 + 0.25 * Math.sin(slow * 0.5 + q * 2.4)); c.drawImage(p, wide * (-0.25 + 0.12 * Math.sin(slow * 0.13 + q * 2)), high * (0.02 + q * 0.1), wide * 1.5, high * 0.52); }); c.globalCompositeOperation = "source-over"; c.globalAlpha = 1; }
   const sun = bump(lap, 31, 36, 43, 47);
-  if (sun > 0) { const y = high * (0.62 - 0.2 * clamp((lap - 31) / 13, 0, 1)); shine("255,240,200", wide * 0.3, y, wide * 0.62, sun); c.globalAlpha = sun; c.fillStyle = "#fff3cf"; c.beginPath(); c.arc(wide * 0.3, y, Math.min(wide * 0.12, high * 0.08), 0, TAU); c.fill(); c.globalAlpha = 1; }
+  if (sun > 0) { const y = high * (0.42 + 0.75 * (1 - sun)); shine("255,240,200", wide * 0.3, y, wide * 0.62, sun); c.fillStyle = "#fff3cf"; c.beginPath(); c.arc(wide * 0.3, y, Math.min(wide * 0.12, high * 0.08), 0, TAU); c.fill(); c.globalAlpha = 1; }
   // The moon carries the title, then moves out of the way and sinks.
   const u = (1 - moon) / 0.55, mx = left + W * scale * (0.5 + 0.38 * u), my = high * (0.24 + 0.02 * u) + camera * 0.16 * scale, r = Math.min(wide * 0.36, high * 0.21) * moon;
   if (my < high + r * 2) {
@@ -375,17 +381,21 @@ function drawLantern(l) {
       c.strokeStyle = l.gold ? "rgba(255,214,64,.95)" : l.i === game.at + 1 ? "rgba(255,243,214,.9)" : "rgba(255,243,214,.42)"; c.lineWidth = 2.2 * s; c.stroke(); c.setLineDash([]);
     }
   }
-  const pict = Art.lanterns[l.gold ? (l.lit ? "goldLit" : "gold") : l.lit ? "lit" : "dim"];
-  c.save(); c.translate(x, y - 24 * s * big); c.rotate(calm ? 0 : Math.sin(clock * 1.6 + l.i * 2) * 0.05 + (l.push || 0) * Math.sin(14 * age) * 0.2 * Math.exp(-4 * age)); c.scale(s * big * (1 + 0.24 * wob), s * big * (1 - 0.18 * wob));
-  c.globalAlpha = seen; c.drawImage(pict, -36, -12, 72, 84);
-  if (l.lit) { c.globalAlpha = weak * (0.35 + 0.65 * share); c.drawImage(Art.light("255,246,200"), -20, 6, 40, 40); }
-  c.restore(); c.globalAlpha = 1;
-  if (isHere && Number.isFinite(l.burn) && !game.over) { // how long it still burns
+  if (isHere && Number.isFinite(l.burn) && !game.over) { // how long it still burns; the handle and the tassels hang in front
     const r = Math.min(l.gold ? 34 : 31, l.orbit - (l.gold ? 7 : 9)) * s, beat = tickAge < 0.12 ? 3 * (1 - tickAge / 0.12) : 0; c.lineCap = "round";
     c.strokeStyle = "rgba(6,32,42,.6)"; c.lineWidth = 7 * s; c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke();
     c.strokeStyle = share < 0.3 ? "#ff5a3c" : "#ffd98a"; c.lineWidth = (4 + beat) * s; c.beginPath(); c.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * share); c.stroke();
   }
+  c.globalAlpha = 1;
+  const pict = Art.lanterns[l.gold ? (l.lit ? "goldLit" : "gold") : l.lit ? "lit" : "dim"];
+  const build = l.gold ? 0 : 0.09 * Math.sin(l.i * 2.4); // folded by hand: some are squat, some are tall
+  c.save(); c.translate(x, y - 24 * s * big); c.rotate(calm ? 0 : Math.sin(clock * 1.6 + l.i * 2) * 0.05 + (l.push || 0) * Math.sin(14 * age) * 0.2 * Math.exp(-4 * age)); c.scale(s * big * (1 + build + 0.24 * wob), s * big * (1 - build - 0.18 * wob));
+  c.globalAlpha = seen; c.drawImage(pict, -36, -12, 72, 84);
+  if (l.lit) { c.globalAlpha = weak * (0.35 + 0.65 * share); c.drawImage(Art.light("255,246,200"), -20, 6, 40, 40); }
+  c.restore(); c.globalAlpha = 1;
 }
+// The same cut star as in the counter.
+function spark(r, colour) { c.fillStyle = colour; c.beginPath(); for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, q = i % 2 ? r * 0.56 : r; c.lineTo(Math.cos(a) * q, Math.sin(a) * q); } c.closePath(); c.fill(); }
 function drawTrail() {
   const s = scale, f = mine(), rgb = f.glow;
   trail.forEach((p, i) => {
@@ -428,9 +438,9 @@ function draw() {
   c.save(); if (shake > 0) c.translate(Math.sin(clock * 90) * 7 * shake, Math.cos(clock * 77) * 5 * shake);
   if (mode === "play" || mode === "end") {
     const near = (i) => i > 4 && i >= game.lanterns[0].i ? game.lantern(i) : null;
-    if (run.last !== run.far && near(run.last)) drawMark(near(run.last), "Last flight", "#f7f3df"); if (near(run.far)) drawMark(near(run.far), "Farthest", "#d8f56a");
+    if (run.last !== run.far && near(run.last)) drawMark(near(run.last), "Last time", "#f7f3df"); if (near(run.far)) drawMark(near(run.far), "Farthest", "#d8f56a");
   }
-  if (mode !== "home") for (const b of game.bits) if (!b.taken) { const x = X(b.x), y = Y(b.y + (calm ? 0 : 3 * Math.sin(clock * 2.4 + b.x))); if (y < -30 || y > high + 30) continue; c.globalAlpha = clamp(since / 0.3, 0, 1); c.fillStyle = "rgba(11,47,54,.7)"; c.beginPath(); c.arc(x, y, 6.4 * s, 0, TAU); c.fill(); shine("216,245,106", x, y, 21 * s, 0.9 * clamp(since / 0.3, 0, 1)); c.fillStyle = "#f7ffd0"; c.beginPath(); c.arc(x, y, 4.2 * s, 0, TAU); c.fill(); }
+  if (mode !== "home") for (const b of game.bits) if (!b.taken) { const x = X(b.x), y = Y(b.y + (calm ? 0 : 3 * Math.sin(clock * 2.4 + b.x))); if (y < -30 || y > high + 30) continue; const seen = clamp(since / 0.3, 0, 1); shine("216,245,106", x, y, 21 * s, 0.9 * seen); c.save(); c.globalAlpha = seen; c.translate(x, y); c.rotate(calm ? 0.2 : 0.2 + 0.25 * Math.sin(clock * 1.7 + b.y)); spark(9.6 * s, "#12303a"); spark(7.6 * s, "#d8f56a"); spark(3.6 * s, "#fbffe0"); c.restore(); }
   for (const l of game.lanterns) if (mode !== "home" || l.i < 1) drawLantern(l); // the title has the sky to itself
   for (const q of flashes) { const u = q.t / q.long; shine(q.rgb, X(q.x), Y(q.y), (q.from + (q.to - q.from) * u) * s, q.a * (1 - u)); }
   drawGuide(); drawFly();
