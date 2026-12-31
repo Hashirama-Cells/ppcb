@@ -1,5 +1,5 @@
 {
-const { W, STEP, GOLD } = Core, { Wild: Game, FLIP } = Wild; // up to 67 points a flight goes by core.js, step for step
+const { W, STEP, GOLD, Game } = Core;
 const $ = (id) => document.getElementById(id);
 const canvas = $("view"), c = canvas.getContext("2d");
 const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -9,11 +9,21 @@ const many = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // ---- what is remembered on this phone
 const KEY = "duskfly-v1";
 const save = { best: 0, far: 0, last: 0, sparks: 0, owned: ["lime"], fly: "lime", sound: true, buzz: true, runs: 0,
-  found67: 0, doorMost: 0, bent: 0, taught: 0 }; // has been past 67; the most things broken in a flight through the door; flights in which bounces were shown; what is known of the crack: 1 what it does, 2 what it means to have none
+  found67: 0, doorMost: 0, bent: 0, taught: 0 }; // the last four are from an older game. They are kept as they are, so that no old save loses anything.
 try { Object.assign(save, JSON.parse(localStorage.getItem(KEY)) || {}); } catch { /* starts fresh */ }
 for (const k of ["best", "far", "last", "sparks", "runs", "found67", "doorMost", "bent", "taught"]) if (!Number.isFinite(save[k]) || save[k] < 0) save[k] = 0;
 if (!Array.isArray(save.owned) || !save.owned.includes("lime")) save.owned = ["lime"];
-const keep = () => { try { localStorage.setItem(KEY, JSON.stringify(save)); } catch { /* plays on without */ } };
+// ---- the bug fights: what stays between runs (book), and the run that is being fought or waits to be gone on with
+const book = Duel.cleanBook(save.dusk?.book);
+if (!save.dusk) book.short = save.found67 || save.runs >= 5 ? 5 : Math.floor(save.runs); // whoever has played a lot is not locked out of the fights
+let climbNow = save.dusk?.run ? Duel.Climb.load(save.dusk.run, book) : null; // nothing, if it is damaged
+const amount = (v) => (Number.isFinite(v) && v >= 0 ? v : 0);
+let replay = !!(climbNow && save.dusk.replay), paid = climbNow ? amount(save.dusk.paid) : 0; // paid: sparks of this run that are in the purse already
+let before = climbNow ? { best: amount(save.dusk.before?.best), far: amount(save.dusk.before?.far), last: amount(save.dusk.before?.last), sparks: amount(save.dusk.before?.sparks) } : { best: 0, far: 0, last: 0, sparks: 0 }; // how things stood when the run began
+// Everything goes into one save. If the phone is full, the oldest runs of the history make room.
+function keep() {
+  try { save.dusk = { book, run: climbNow ? climbNow.save() : null, replay, paid, before }; Duel.store(book, (text) => localStorage.setItem(KEY, text), (b) => ({ ...save, dusk: { ...save.dusk, book: b } })); } catch { /* plays on without */ }
+}
 Sound.set(save.sound);
 const buzz = (pattern) => { if (save.buzz) try { navigator.vibrate?.(pattern); } catch { /* not every phone can */ } };
 
@@ -39,7 +49,7 @@ function fit() {
   canvas.width = Math.round(wide * dpr); canvas.height = Math.round(high * dpr);
   c.setTransform(dpr, 0, 0, dpr, 0, 0);
   scale = Math.min(wide / W, high / 560); left = (wide - W * scale) / 2;
-  Art.paint(wide, scale, dpr); Glass.bake(scale * dpr);
+  Art.paint(wide, scale, dpr);
 }
 // The fixed words are cut first, then every button and page gets its piece of paper.
 for (const [id, text] of [["start-text", "Tap to fly"], ["paused-title", "Paused"], ["shop-title", "Fireflies"], ["ad-title", "Test ad"]]) Paper.write($(id), text);
@@ -58,15 +68,16 @@ const STARS = Array.from({ length: 90 }, (_, i) => { const r = Core.rng(i + 40);
 const shine = (rgb, x, y, r, a = 1) => { if (a <= 0 || r <= 0) return; c.globalAlpha = Math.min(1, a); c.drawImage(Art.light(rgb), x - r, y - r, r * 2, r * 2); c.globalAlpha = 1; };
 
 // ---- the state of the program
-let game = new Game(1), mode = "home", camera = 0, sky = 0, clock = 0, shake = 0, moon = 1, side = 1, stretch = 0, spare = 0, flat = 0;
+let game = new Game(1), mode = "home", camera = 0, sky = 0, clock = 0, shake = 0, moon = 1, side = 1, stretch = 0, spare = 0;
 let trail = [], dust = [], words = [], rings = [], flashes = [], wipe = null;
 let pace = 1, since = 9, dark = 0, ticks = 0, tickAge = 9, hint = 0, deaf = 0, readyAt = 0, notedUntil = 0, noteRank = 0, found = 0;
-let run = { before: 0, far: 0, last: 0, passed: false, paid: 0, gifted: false, top: 0, first: false, guide: false, had: new Set() };
-// What counts: points, but things broken in a flight through the door, which has its own record.
-const tally = () => (game.door ? game.wild.broken : game.score);
+let run = { before: 0, far: 0, last: 0, passed: false, paid: 0, gifted: false, top: 0 };
+// blocked: seconds until the rival lands, once a flight has got far enough; -1 while flying.
+// bout: the climb on the screen. ending: the same, once it is lost and its end card is up.
+let blocked = -1, bout = null, ending = null;
 const isOpen = (id) => !$(id).hidden;
 
-function note(text, loud = false) { const box = $("note"), on = box.classList; if (box.dataset.says === text && on.contains("on") && on.contains("loud") === loud) return; Paper.write(box, text); box.className = loud ? "on loud" : "on"; if (game.wild) Glass.fit(box); }
+function note(text, loud = false) { const box = $("note"), on = box.classList; if (box.dataset.says === text && on.contains("on") && on.contains("loud") === loud) return; Paper.write(box, text); box.className = loud ? "on loud" : "on"; }
 // One line under the score. More important news replaces less important news.
 function say(text, rank = 0, loud = false, long = 1300) {
   const now = performance.now(); if (now < notedUntil && rank < noteRank) return;
@@ -74,27 +85,35 @@ function say(text, rank = 0, loud = false, long = 1300) {
 }
 function settleNote() {
   if (performance.now() < notedUntil) return;
-  const close = mode === "play" && !game.door && run.before >= 10 && !run.passed && run.before - game.score <= 5;
+  const close = mode === "play" && run.before >= 10 && !run.passed && run.before - game.score <= 5;
   if (close) note(`Best: ${run.before}`); else $("note").classList.remove("on");
 }
 
-function newRun(fromTitle, door = false) {
-  $("scraps").replaceChildren(); const angle = game.fly.angle, turnsLeft = game.fly.dir;
-  game = new Game((Date.now() ^ (Math.random() * 1e9)) >>> 0, save.runs < 2 && !door, door); game.saves = door ? 0 : 3; Glass.reset();
+function newRun(fromTitle) {
+  leaveFights(); $("scraps").replaceChildren(); const angle = game.fly.angle, turnsLeft = game.fly.dir;
+  game = new Game((Date.now() ^ (Math.random() * 1e9)) >>> 0, save.runs < 2); game.saves = 3;
   if (fromTitle && turnsLeft === 1) game.startAt(angle); else trail = [];
-  dust = []; words = []; rings = []; flashes = []; camera = 0; spare = 0; pace = 1; ticks = 0; hint = 0; stretch = 0; since = fromTitle ? 0 : 9; notedUntil = 0; found = flat = 0;
+  dust = []; words = []; rings = []; flashes = []; camera = 0; spare = 0; pace = 1; ticks = 0; hint = 0; stretch = 0; since = fromTitle ? 0 : 9; notedUntil = 0; found = 0;
   if (!fromTitle) { sky = game.climbed; side = 1; }
-  run = { before: door ? save.doorMost : save.best, far: door ? 0 : save.far, last: door ? 0 : save.last, passed: false, paid: 0, gifted: false, top: 0, first: !door && !save.found67, guide: false, had: new Set() };
+  run = { before: save.best, far: save.far, last: save.last, passed: false, paid: 0, gifted: false, top: 0 };
   mode = "play"; $("home").classList.add("gone"); $("end").hidden = true; $("top").hidden = false; Paper.write($("score"), String(game.score)); $("score").className = ""; $("note").className = ""; $("sound").hidden = true; $("pause").hidden = false;
-  Sound.wind(1, 0); if (door) moon = 0.45; hearAll(); // the door opens with the flip already waiting
+  Sound.wind(1, 0); hearAll();
 }
 function goHome() {
-  game = new Game(1); Glass.reset(); trail = []; dust = []; words = []; rings = []; flashes = []; camera = sky = spare = 0; pace = 1; since = 9; side = 1; moon = 1; mode = "home";
+  leaveFights(); game = new Game(1); trail = []; dust = []; words = []; rings = []; flashes = []; camera = sky = spare = 0; pace = 1; since = 9; side = 1; moon = 1; mode = "home";
   $("home").classList.remove("gone"); $("end").hidden = true; $("top").hidden = true; $("pause").hidden = true; $("sound").hidden = false; tellHome(); Sound.wind(1, 0);
 }
+const flyOf = (id) => FLIES.find((f) => f.id === id) || FLIES[0];
+// Where a run stands, in words: a run from the title door has no lantern, it counts its fights.
+const where = (d) => (d.door ? `fight ${d.wins + 1}` : `lantern ${d.at + d.wins}`);
+let sure = false; // Give up asks once more
 function tellHome() {
   $("best").firstElementChild.textContent = save.best ? `Best: ${save.best}` : ""; $("best").hidden = !save.best; $("sparks").textContent = save.sparks; $("hud").hidden = false;
-  $("door").hidden = !save.found67; $("door").querySelector("small").textContent = save.doorMost ? `Broke ${save.doorMost}` : "Go back in"; $("door").setAttribute("aria-label", `Start at 67 points.${save.doorMost ? ` Most things broken: ${save.doorMost}.` : ""}`);
+  const d = climbNow?.d;
+  Paper.write($("start-text"), d ? "Tap to go on" : "Tap to fly"); $("wait").hidden = !d; sure = false; $("give-up").firstElementChild.textContent = "Give up";
+  if (d) $("wait-text").textContent = d.stage === "over" ? "Your last fight is over" : `${flyOf(d.fly).name} is waiting on ${where(d)}`;
+  $("give-up").hidden = !d || d.stage === "over";
+  $("door").hidden = !!d || !Duel.doorOpen(book); $("door").querySelector("small").textContent = book.doorMost ? `Won ${book.doorMost}` : "Pick a fight"; $("door").setAttribute("aria-label", `Fight right away.${book.doorMost ? ` Most fights won: ${book.doorMost}.` : ""}`);
   const f = wanted(), can = f && save.sparks >= f.cost;
   $("tag-name").textContent = !f ? "Fireflies" : can ? `Wake up ${f.name}` : `Next: ${f.name}`; $("tag-more").textContent = !f ? "All six are awake" : can ? "You have the sparks" : `${save.sparks} of ${many(f.cost, "spark")}`;
   $("tag-bar").hidden = !f || can; if (f) pile($("tag-bar"), save.sparks / f.cost);
@@ -114,6 +133,69 @@ function tellSwitches() {
   for (const b of document.querySelectorAll("[data-switch]")) { const k = b.dataset.switch; b.querySelector("span").textContent = `${k === "sound" ? "Sound" : "Buzz"} ${save[k] ? "on" : "off"}`; b.setAttribute("aria-pressed", save[k]); b.hidden = k === "buzz" && !navigator.vibrate; }
 }
 
+// ---- from flying to fighting. The first catch at lantern 20 or later ends the flying for this run.
+const newSeed = () => (Date.now() ^ (Math.random() * 1e9)) >>> 0;
+function enterFight() {
+  blocked = -1; ending = null; mode = "fight"; trail = []; words = []; notedUntil = 0; $("note").classList.remove("on"); $("home").classList.add("gone"); $("end").hidden = true; $("top").hidden = true; $("sound").hidden = true; $("pause").hidden = false; $("purse").style.visibility = "hidden"; Sound.wind(0.5, 1);
+}
+function startFight() {
+  save.last = game.climbed; bank();
+  before = { best: run.before, far: run.far, last: run.last, sparks: game.sparks }; replay = false; paid = 0;
+  const climb = new Duel.Climb({ seed: newSeed(), fly: save.fly, at: game.climbed, score: game.score, revived: game.revived, key: Date.now().toString(36) }, book);
+  climb.stamp = Date.now(); enterFight(); bout = climb; fightChanged(climb);
+  Arena.block(climb.d.rivals[0].k, game.climbed);
+}
+// A run of fights with no flight before it: from the door on the title, or a past one again.
+function startRun(entry = null, o = null) {
+  replay = !!entry; paid = 0;
+  const climb = new Duel.Climb(entry ? { replay: entry } : o || { seed: newSeed(), fly: save.fly, door: true, key: Date.now().toString(36) }, book);
+  before = { best: climb.d.door ? book.doorMost : save.best, far: climb.d.door ? 0 : save.far, last: climb.d.door ? 0 : save.last, sparks: 0 };
+  climb.stamp = Date.now(); enterFight(); bout = climb; fightChanged(climb); Arena.open(climb);
+}
+function goOn() { enterFight(); bout = climbNow; Arena.open(climbNow); }
+function leaveFights() { blocked = -1; bout = null; ending = null; Between.close(); Arena.close(); $("purse").style.visibility = ""; }
+function dropRun() { climbNow = null; replay = false; paid = 0; keep(); }
+// Called after every change to a run, before it is shown: what it has earned goes into the purse and the records, and all of it is saved.
+function fightChanged(climb) {
+  const d = climb.d; climbNow = climb;
+  if (!replay) {
+    if (d.sparks > paid) { save.sparks += d.sparks - paid; paid = d.sparks; }
+    if (!d.door) { save.far = Math.max(save.far, d.at + d.wins); save.best = Math.max(save.best, d.points); if (d.stage === "over") save.last = d.at + d.wins; }
+  }
+  keep();
+}
+// A lost fight ends the run. The break ad comes here, before the card, and never inside a run.
+function fightLost(climb, e) {
+  const d = climb.d; ending = climb; mode = "end"; $("pause").hidden = true; Between.close();
+  if (e && !d.revived) Ads.flightEnded(); // a run with a second chance counts once
+  setTimeout(async () => {
+    if (mode !== "end" || ending !== climb) return;
+    if (e && !document.hidden) await Ads.pause({ rounds: save.runs + 1, best: !replay && (d.door ? d.wins > before.best : d.points > before.best) });
+    if (ending === climb) Between.news(climb, () => showFightEnd(climb));
+  }, e ? (calm ? 400 : 700) : 0);
+}
+function showFightEnd(climb) {
+  const d = climb.d, score = d.points, up = d.door ? d.wins : d.at + d.wins;
+  run = { before: before.best, far: before.far, last: before.last, passed: false, paid: 0, gifted: false, top: 0 };
+  const best = !replay && (d.door ? d.wins > before.best : score > before.best) && (d.door ? d.wins : d.wins > 0), lost = Arena.LOST[d.by] || "The light went out";
+  const low = innerHeight < 360; // no room beside the words for the flags
+  told = { now: d.at + d.wins, last: low ? 0 : before.last, far: low ? 0 : before.far, fly: flyOf(d.fly), label: d.door ? `You won ${many(d.wins, "fight")}.` : `You reached lantern ${d.at + d.wins}.` };
+  Arena.close();
+  const BLOWS = { heart: "dust", puff: "Puff", spit: "Spit Take", snatch: "lantern" }, move = Object.hasOwn(Duel.MOVES, d.blow) ? Duel.MOVES[d.blow].name : BLOWS[d.blow];
+  const by = Duel.KINDS[d.by]?.name, ended = d.blow === "night" ? "The long night ended it" : !by ? "" : move ? `Ended by ${by}'s ${move}` : `Ended by ${by}`;
+  endWords({
+    record: best, head: best ? (d.door ? "Most fights yet" : "New best!") : lost,
+    bestLine: d.door ? `${d.wins === 1 ? "Fight" : "Fights"} won` : best ? (before.best ? `Old best: ${before.best}` : "Something to beat") : before.best ? `Best: ${before.best}` : "",
+    points: d.door || !before.best ? "" : before.best === 1 ? "point" : "points",
+    reached: d.door ? `${many(score, "point")}\n${before.best ? `Most fights before: ${before.best}` : "First time through the door"}` : `${many(up, "lantern")} up\n${d.wins ? `${many(d.wins, "bug")} beaten` : "No bugs beaten"}`,
+    why: ended,
+    news: d.news.length ? `New: ${d.news.map((id) => Duel.UNLOCKS[id].name).join(", ")}` : "",
+    cards: d.cards,
+  });
+  found = replay ? 0 : before.sparks + d.sparks; showEndCard(d.door ? d.wins : score, best); // by the door the big number is fights, which is its record
+  if (best && score >= 5) { Sound.best(1, 0); buzz([20, 60, 20, 60, 40]); }
+}
+
 // ---- the end of a flight
 const WHY = { // the next line each time, so none comes twice in a row
   near: ["Just missed it", "Missed by a whisker", "Nearly had that one"], side: ["Off into the dark", "Nothing out there", "Wrong way home"],
@@ -121,43 +203,48 @@ const WHY = { // the next line each time, so none comes twice in a row
   rock: ["Flattened by a rock", "That rock was marked", "Hit by a rock"], moth: ["A moth ate the light", "Moths had your light", "Eaten dark by a moth"],
 };
 // Puts what this flight has earned so far into the save. run.paid keeps sparks from being counted twice.
-function bank() { save.sparks += game.sparks - run.paid; run.paid = game.sparks; if (game.door) save.doorMost = Math.max(save.doorMost, tally()); else { save.best = Math.max(save.best, game.score); save.far = Math.max(save.far, game.climbed); } keep(); }
+function bank() { save.sparks += game.sparks - run.paid; run.paid = game.sparks; save.best = Math.max(save.best, game.score); save.far = Math.max(save.far, game.climbed); keep(); }
 function ended(e) {
   mode = "end"; $("pause").hidden = true;
   found = game.sparks;
-  const lastTime = run.last, isRecord = tally() > run.before && tally() > run.top; run.top = Math.max(run.top, tally());
-  if (!game.door) save.last = game.climbed; bank();
+  const lastTime = run.last, isRecord = game.score > run.before && game.score > run.top; run.top = Math.max(run.top, game.score);
+  save.last = game.climbed; if (!game.revived) Duel.flightEnded(book, game.climbed); bank();
   if (!game.revived) Ads.flightEnded(); // a flight with a second chance counts once
   const flight = game;
   setTimeout(async () => {
     if (mode !== "end" || game !== flight) return;
     // The break ad comes here, before the card, and never when a flight starts: Google Play forbids that.
-    if (!document.hidden) await Ads.pause({ rounds: save.runs + 1, best: run.passed || (game.door && isRecord) });
+    if (!document.hidden) await Ads.pause({ rounds: save.runs + 1, best: run.passed });
     showEnd(e, lastTime, isRecord);
   }, calm ? 300 : 450);
 }
 let offer = null, offerFrom = 0;
+// What the picture on the end card is of.
+let told = { now: 0, last: 0, far: 0, fly: FLIES[0], label: "" };
 function showEnd(e, lastTime, isRecord) {
-  const { before } = run, { door, wild } = game, score = tally(), gap = before - score, lines = WHY[e.near <= 12 ? "near" : e.by || e.why], why = lines[save.runs % lines.length];
-  const best = score > before && before >= 5; const head = best ? (door ? "Biggest mess yet" : "New best!") : before >= 10 && gap > 0 && gap <= 5 ? `${gap} from your best` : before >= 10 && gap === 0 ? "Same as your best" : game.climbed >= 5 && lastTime > 0 && game.climbed > lastTime ? "Beat last time" : why;
-  $("end").classList.toggle("record", best); $("end").classList.toggle("glass", !!wild); Paper.write($("headline"), head); $("headline").className = head.length > 14 ? "long" : "";  $("reached").textContent = game.climbed ? `${many(game.climbed, "lantern")} up` : ""; joy = null;
-  $("why").textContent = head === why ? "" : why; $("end-best").textContent = score > before ? (before ? `Old best: ${before}` : "Something to beat") : before ? `Best: ${before}` : "Everyone starts at 0";
-  $("points").textContent = !before ? "" : before === 1 ? "point" : "points"; if (wild) tellWreck(head === why ? "" : why); else $("haul").replaceChildren(); $("final").className = score > 999 ? "wide" : score > 99 ? "long" : ""; Paper.write($("final"), String(score)); $("sparks").textContent = save.sparks; $("top").hidden = true; $("end").hidden = false; $("end").scrollTop = 0; $("scraps").replaceChildren(); picture = null; reached = calm ? 1 : 0; tellNext(found); offer = pickOffer(); tellOffer(false); countUp(score, best);
-  readyAt = performance.now() + 250; offerFrom = readyAt + 450; // a last tap of the game must not press a button, and even less open an ad
+  const { before } = run, score = game.score, gap = before - score, lines = WHY[e.near <= 12 ? "near" : e.by || e.why], why = lines[save.runs % lines.length];
+  const best = score > before && before >= 5; const head = best ? "New best!" : before >= 10 && gap > 0 && gap <= 5 ? `${gap} from your best` : before >= 10 && gap === 0 ? "Same as your best" : game.climbed >= 5 && lastTime > 0 && game.climbed > lastTime ? "Beat last time" : why;
+  told = { now: game.climbed, last: run.last, far: run.far, fly: mine(), label: `You reached lantern ${game.climbed}.` };
+  endWords({ record: best, head, bestLine: score > before ? (before ? `Old best: ${before}` : "Something to beat") : before ? `Best: ${before}` : "Everyone starts at 0", points: !before ? "" : before === 1 ? "point" : "points", reached: game.climbed ? `${many(game.climbed, "lantern")} up` : "", why: head === why ? "" : why, news: "", cards: {} });
+  showEndCard(score, best);
   if (isRecord && score >= 5) { Sound.best(1, 0); buzz([20, 60, 20, 60, 40]); }
 }
-// Past 67 the page tells another story: what was broken, what ended it, and what was still in the bag. why: empty if the heading says it already.
-function tellWreck(why) {
-  const { door, wild } = game, { before } = run, trick = wild.combos.length ? `Best trick: ${Wild.COMBOS[wild.combos[wild.combos.length - 1]].name}` : "";
-  if (door) { $("end-best").textContent = wild.broken === 1 ? "thing broken" : "things broken"; $("points").textContent = ""; $("reached").textContent = before ? (wild.broken > before ? `Before: ${before}` : `Most: ${before}`) : trick; } else $("reached").textContent = `Broke ${many(wild.broken, "thing")}`;
-  $("why").textContent = why || (trick === $("reached").textContent ? "" : trick); Glass.haul($("haul"), run.had);
+// The words of the end card, for a flight and for a lost fight.
+function endWords({ record, head, bestLine, points, reached: up, why, news, cards }) {
+  $("end").classList.toggle("record", record); $("end").classList.toggle("fought", !!ending); Paper.write($("headline"), head); $("headline").className = head.length > 24 ? "long two" : head.length > 14 ? "long" : "";
+  $("end-best").textContent = bestLine; $("points").textContent = points; $("reached").textContent = up; $("why").textContent = why; $("end-news").textContent = news;
+  Between.row($("haul"), cards); joy = null;
+}
+function showEndCard(score, best) {
+  $("final").className = score > 999 ? "wide" : score > 99 ? "long" : ""; Paper.write($("final"), String(score)); $("sparks").textContent = save.sparks; $("top").hidden = true; $("end").hidden = false; $("end").scrollTop = 0; $("scraps").replaceChildren(); picture = null; reached = calm ? 1 : 0; tellNext(found); offer = pickOffer(); tellOffer(false); countUp(score, best);
+  readyAt = performance.now() + 250; offerFrom = readyAt + 450; // a last tap of the game must not press a button, and even less open an ad
 }
 // The score counts up while the firefly climbs past its marks.
 function countUp(n, crowned) {
   const from = performance.now() + (calm ? 0 : 160), // the page lands first
-     long = calm ? 0 : Math.min(850, 300 + 30 * n), box = $("final"), flight = game;
+     long = calm ? 0 : Math.min(850, 300 + 30 * n), box = $("final"), flight = ending || game;
   const tick = (now) => {
-    if (!isOpen("end") || game !== flight) return;
+    if (!isOpen("end") || (ending || game) !== flight) return;
     const u = long ? clamp((now - from) / long, 0, 1) : 1, e = 1 - (1 - u) ** 3; Paper.write(box, String(Math.round(n * e))); showClimb(e);
     if (u < 1) requestAnimationFrame(tick); else if (!calm) { box.animate([{ transform: "scale(1)" }, { transform: "scale(1.12)", offset: 0.35 }, { transform: "scale(1)" }], { duration: 260, easing: "ease-out" }); if (crowned) Paper.scraps($("scraps"), box); }
   };
@@ -174,20 +261,25 @@ function showClimb(u = reached) {
   const p = $("climb"), w = p.offsetWidth, h = p.offsetHeight, name = `${w} ${h}`;
   if (picture?.name !== name) {
     // On the smallest phones the last lines of words give way to the buttons.
-    const words = [...$("said").children], room = $("end").querySelector(".ground"), beside = game.wild && room.offsetLeft > w * 0.3, floor = beside ? p.getBoundingClientRect().bottom - 30 : [...room.children].find((e) => e.offsetHeight)?.getBoundingClientRect().top ?? 1e9, bag = $("haul"); for (const q of words) q.style.display = ""; bag.classList.remove("short");
-    if (!game.wild) { for (const q of words.slice(1).reverse()) if (q.textContent && q.getBoundingClientRect().bottom > floor - 2) q.style.display = "none"; }
-    else for (const q of [words[game.door ? 1 : 0], bag, words[2]]) { const low = Math.max(...words.filter((o) => o.textContent && o.offsetHeight).map((o) => o.getBoundingClientRect().bottom), bag.offsetHeight ? bag.getBoundingClientRect().bottom + 1 : 0); if (low <= floor - 2) break; if (q === bag) bag.classList.add("short"); else q.style.display = "none"; } // what ended the flight goes last; before that the bag shows one row
+    const lines = [$("end-best").parentElement, $("reached"), $("why"), $("end-news"), $("haul")], room = $("end").querySelector(".ground"), floor = [...room.children].find((e) => e.offsetHeight)?.getBoundingClientRect().top ?? 1e9;
+    const under = room.offsetLeft > w * 0.3 ? p.getBoundingClientRect().bottom - 30 : floor; for (const q of lines) q.style.display = "";
+    for (const q of [$("end-news"), $("why"), $("haul"), $("reached")]) { if (Math.max(0, ...lines.filter((o) => o.offsetHeight).map((o) => o.getBoundingClientRect().bottom)) <= under - 2) break; q.style.display = "none"; }
     const g = $("end").querySelector(".ground"), box = inPicture(g, p), head = inPicture($("stamp"), p), n = inPicture($("final"), p), said = inPicture($("said"), p), r = (said.y - 5 - head.y - head.h * 0.45) / 2; // the moon of a new best fills the room between the ribbon and the words
-    picture = { name, show: Paper.climb(p, { w, h, ground: box, now: game.climbed, last: run.last, far: run.far, fly: mine(), glass: !!game.wild, best: $("end").classList.contains("record"), head: head.y + head.h, text: said.y + said.h, wall: Math.max(n.x + n.w, ...[...$("said").children].map((q) => { const d = document.createRange(); d.selectNodeContents(q); return d.getBoundingClientRect().width + said.x; })), sun: { x: Math.max(n.x + n.w / 2, r * 0.92), y: said.y - 5 - r, r } }) };
-    p.setAttribute("aria-label", `You reached lantern ${game.climbed}.${run.last ? ` Last time: ${run.last}.` : ""}${run.far ? ` Farthest before: ${run.far}.` : ""}`);
+    const wide = (q) => { const d = document.createRange(); d.selectNodeContents(q); return d.getBoundingClientRect().width + said.x; };
+    picture = { name, show: Paper.climb(p, { w, h, ground: box, now: told.now, last: told.last, far: told.far, fly: told.fly, best: $("end").classList.contains("record"), head: head.y + head.h, text: said.y + said.h, wall: Math.max(n.x + n.w, ...[...$("said").querySelectorAll("p")].map(wide), $("haul").offsetHeight ? $("haul").offsetWidth + said.x : 0), sun: { x: Math.max(n.x + n.w / 2, r * 0.92), y: said.y - 5 - r, r } }) };
+    p.setAttribute("aria-label", `${told.label}${told.last ? ` Last time: ${told.last}.` : ""}${told.far ? ` Farthest before: ${told.far}.` : ""}`);
   }
   picture.show(u);
 }
 // At most one ad is offered, the one that is worth most to the player.
 function pickOffer() {
   const f = wanted(), lacks = f ? f.cost - save.sparks : 0;
+  if (ending) { // after a lost fight the second chance is worth the most
+    if (!ending.d.revived) return { what: "revive", text: "Try that fight again", small: "Watch an ad" };
+    return f && !run.gifted && lacks > 0 && (lacks <= GIFT || save.runs >= 3) ? { what: "sparks", text: lacks <= GIFT ? `Get ${GIFT} sparks for ${f.name}` : `Get ${GIFT} sparks`, small: "Watch an ad" } : null;
+  }
   if (f && !run.gifted && lacks > 0 && lacks <= GIFT) return { what: "sparks", text: `Get ${GIFT} sparks for ${f.name}`, small: "Watch an ad" };
-  if (!game.revived && (game.climbed >= 5 || (run.before >= 10 && tally() >= run.before - 5))) return { what: "revive", text: game.wild && Object.keys(game.wild.powers).length ? `Go on with ${many(Object.keys(game.wild.powers).length, "power")}` : `Keep going from ${game.score}`, small: "Watch an ad" };
+  if (!game.revived && (game.climbed >= 5 || (run.before >= 10 && game.score >= run.before - 5))) return { what: "revive", text: `Keep going from ${game.score}`, small: "Watch an ad" };
   if (f && !run.gifted && lacks > 0 && save.runs >= 3) return { what: "sparks", text: `Get ${GIFT} sparks`, small: "Watch an ad" };
   return null;
 }
@@ -210,43 +302,61 @@ const hold = () => { readyAt = performance.now() + 350; };
 const press = (id, what, noise = "button") => { const b = typeof id === "string" ? $(id) : id; b.addEventListener("click", (e) => { if (e.timeStamp < readyAt || (id === "offer" && e.timeStamp < offerFrom) || wipe || isOpen("ad")) return; Sound.wake(); if (noise) { Sound[noise](); hold(); } what(); }); };
 function again() {
   if (mode !== "end") return;
-  const { door } = game; hold(); countRun(); mode = "wait"; $("end").hidden = true; wipeTo(() => { lighten(); newRun(false, door); }, 0.1, 0.16);
+  const lost = ending, door = !!lost?.d.door; hold(); countRun(); if (lost) dropRun(); mode = "wait"; $("end").hidden = true; wipeTo(() => { lighten(); if (door) startRun(); else newRun(false); }, 0.1, 0.16);
 }
 press("again", again);
 // A tap beside the card also plays again, a little later than the button, so that no offer is missed by accident.
 $("end").addEventListener("click", (e) => { if (e.target === $("end") && e.timeStamp > readyAt + (offer ? 280 : 0) && !wipe) { Sound.wake(); Sound.button(); again(); } });
-press("to-home", () => { if (mode !== "end") return; countRun(); mode = "wait"; $("end").hidden = true; wipeTo(goHome, 0.16, 0.2); }, "leave");
+press("to-home", () => { if (mode !== "end") return; countRun(); if (ending) dropRun(); mode = "wait"; $("end").hidden = true; wipeTo(goHome, 0.16, 0.2); }, "leave");
 function countRun() { save.runs++; keep(); }
-press("door", () => { if (mode !== "home") return; $("home").classList.add("gone"); wipeTo(() => newRun(false, true), 0.16, 0.16); });
+press("door", () => { if (mode !== "home" || climbNow || !Duel.doorOpen(book)) return; $("home").classList.add("gone"); mode = "wait"; wipeTo(() => startRun(), 0.16, 0.16); });
+press("give-up", () => {
+  if (mode !== "home" || !climbNow || climbNow.d.stage === "over") return;
+  if (!sure) { sure = true; $("give-up").firstElementChild.textContent = "Tap again to give up"; return; }
+  const d = climbNow.d; if (!d.door && !replay) save.last = d.at + d.wins; countRun(); dropRun(); tellHome();
+}, "leave");
 press("offer", async () => {
-  if (!offer) return; const { what } = offer;
+  if (!offer) return; const { what } = offer, lost = ending;
   if (what === "sparks") {
     if (!(await Ads.reward(many(GIFT, "spark")))) return hold();
     run.gifted = true; save.sparks += GIFT; keep(); tellNext(GIFT); offer = pickOffer(); tellOffer(); $("sparks").textContent = save.sparks; Sound.pick(); return hold();
   }
-  if (!(await Ads.reward("one more chance in this flight")) || !game.revive()) return hold();
-  trail = []; mode = "play"; pace = 0.25; ticks = 0; spare = 0; deaf = 0.3; $("end").hidden = true; $("top").hidden = false; $("pause").hidden = false; say("Once more", 5, true, 800); Sound.revive(); Sound.wind(1, 0);
+  if (lost) {
+    if (!(await Ads.reward("one more go at this fight")) || ending !== lost || !lost.revive()) return hold();
+    fightChanged(lost); enterFight(); bout = lost; Arena.open(lost, "Once more"); Sound.revive(); hold();
+  } else {
+    if (!(await Ads.reward("one more chance in this flight")) || !game.revive()) return hold();
+    trail = []; mode = "play"; pace = 0.25; ticks = 0; spare = 0; deaf = 0.3; $("end").hidden = true; $("top").hidden = false; $("pause").hidden = false; say("Once more", 5, true, 800); Sound.revive(); Sound.wind(1, 0);
+  }
   if (document.hidden) rest(); // whoever left during the ad comes back to a pause
 });
-press("unlock", () => { const f = wanted(); $("unlock").disabled = true; if (!f || !buy(f)) return; hold(); $("sparks").textContent = save.sparks; joy = f; offer = pickOffer(); tellOffer(); tellNext(); const flight = game; setTimeout(() => { if (joy !== f || game !== flight || !isOpen("end")) return; joy = null; tellNext(); $("unlock").disabled = true; setTimeout(() => { $("unlock").disabled = false; }, 400); }, 2600); }, null);
+press("unlock", () => { const f = wanted(); $("unlock").disabled = true; if (!f || !buy(f)) return; hold(); $("sparks").textContent = save.sparks; joy = f; offer = pickOffer(); tellOffer(); tellNext(); const flight = ending || game; setTimeout(() => { if (joy !== f || (ending || game) !== flight || !isOpen("end")) return; joy = null; tellNext(); $("unlock").disabled = true; setTimeout(() => { $("unlock").disabled = false; }, 400); }, 2600); }, null);
 function flip(what) { save[what] = !save[what]; keep(); if (what === "sound") { Sound.set(save.sound); if (save.sound) Sound.pick(); } else if (save.buzz) buzz(28); tellSwitches(); }
 press("sound", () => flip("sound"), null);
 for (const b of document.querySelectorAll("[data-switch]")) press(b, () => flip(b.dataset.switch), null);
-press("open-shop", () => { $("shop").hidden = false; $("hud").hidden = true; const f = wanted(); looks = f && save.sparks >= f.cost ? f.id : save.fly; showShop(); });
+press("open-shop", () => { $("shop").hidden = false; $("hud").hidden = true; const f = wanted(); looks = f && save.sparks >= f.cost ? f.id : save.fly; Pages.show("flies"); showShop(); });
 press("close-shop", () => { $("shop").hidden = true; tellHome(); }, "leave");
 press("earn", async () => { if (await Ads.reward(many(GIFT, "spark"))) { save.sparks += GIFT; keep(); showShop(); Sound.pick(); } hold(); });
-press("resume", () => { $("paused").hidden = true; $("pause").hidden = false; pace = 0.25; $("pause").blur(); });
-// Home from a pause ends the flight. Its score and sparks are already in the save, and it does not count towards the break ad.
-press("quit", () => { if (mode !== "play") return; bank(); if (game.climbed) { if (!game.door) save.last = game.climbed; countRun(); } mode = "wait"; $("paused").hidden = true; wipeTo(goHome, 0.16, 0.2); }, "leave");
+press("resume", () => { $("paused").hidden = true; $("pause").hidden = false; pace = 0.25; $("pause").blur(); Arena.resume(); });
+// Home from a pause ends a flight. Its score and sparks are already in the save, and it does not count towards the break ad.
+// A run of fights is not ended by it: it waits on the title.
+press("quit", () => {
+  if (mode !== "play" && mode !== "fight") return;
+  if (mode === "fight") keep(); else { bank(); if (game.climbed) { save.last = game.climbed; countRun(); } }
+  mode = "wait"; $("paused").hidden = true; wipeTo(goHome, 0.16, 0.2);
+}, "leave");
 let byKeys = false; addEventListener("keydown", () => { byKeys = true; }, true); addEventListener("pointerdown", () => { byKeys = false; }, true);
 // A rest: by the button, by Escape or by leaving the game.
 function rest() {
-  if (mode !== "play" || isOpen("paused")) return;
-  bank(); wipe = null; $("paused-text").textContent = game.wild ? (game.wild.broken ? `${mine().name} broke ${many(game.wild.broken, "thing")} so far` : `${mine().name} has broken nothing yet`) : game.score ? `${mine().name} is napping on ${many(game.score, "point")}` : `${mine().name} is napping already`; $("paused").hidden = false; $("pause").hidden = true; if (byKeys) $("resume").focus({ preventScroll: true }); showRest();
+  if ((mode !== "play" && mode !== "fight") || isOpen("paused")) return;
+  if (wipe?.what) { const w = wipe.what; wipe = null; w(); } else wipe = null; // what the picture was closing on happens now
+  if (mode !== "play" && mode !== "fight") return;
+  if (mode === "fight") keep(); else bank(); Arena.pause();
+  $("paused-text").textContent = mode === "fight" ? `${flyOf(bout.d.fly).name} is waiting on ${where(bout.d)}` : game.score ? `${mine().name} is napping on ${many(game.score, "point")}` : `${mine().name} is napping already`; $("paused").hidden = false; $("pause").hidden = true; if (byKeys) $("resume").focus({ preventScroll: true }); showRest();
 }
-function showRest() { const p = $("rest"), g = $("paused").querySelector(".ground"), words = inPicture($("paused-text"), p); Paper.rest(p, p.offsetWidth, p.offsetHeight, inPicture(g, p), mine(), words.y + words.h); }
+function showRest() { const p = $("rest"), g = $("paused").querySelector(".ground"), words = inPicture($("paused-text"), p); Paper.rest(p, p.offsetWidth, p.offsetHeight, inPicture(g, p), mode === "fight" ? flyOf(bout.d.fly) : mine(), words.y + words.h); }
 press("pause", rest);
-addEventListener("keydown", (e) => { if (e.code === "Escape" && !e.repeat) { if (isOpen("paused")) $("resume").click(); else if (isOpen("ad")) return; else if (isOpen("shop")) $("close-shop").click(); else rest(); } });
+addEventListener("keydown", (e) => { if (e.code === "Escape" && !e.repeat) { if (isOpen("paused")) $("resume").click(); else if (isOpen("ad") || isOpen("news")) return; else if (Pages.open) $("book-back").click(); else if (isOpen("shop")) $("close-shop").click(); else rest(); } });
 
 // The collector's page: one firefly large in front, all six below. looks: the one in front.
 let looks = save.fly;
@@ -272,18 +382,18 @@ function showShop(said = "") {
   }));
   if (focused >= 0) $("flies").children[focused].focus({ preventScroll: true });
   [...$("flies").children].forEach((b, i) => Paper.window(b.firstElementChild, FLIES[i], { own: save.owned.includes(FLIES[i].id) }));
-  drawHero();
+  Pages.kit(big); drawHero();
 }
 $("hero").addEventListener("click", () => $("flies").children[FLIES.findIndex((f) => f.id === looks)].click());
 const drawHero = () => Paper.window($("hero"), FLIES.find((f) => f.id === looks), { big: 1, flap: calm ? 0.2 : Math.sin(clock * 42), clock: calm ? 0 : clock });
 const hop = (far) => { if (!calm) $("hero").animate([{ transform: `scale(${far ? 0.9 : 0.96})` }, { transform: `scale(${far ? 1.05 : 1.015})`, offset: 0.45 }, { transform: "scale(1)" }], { duration: far ? 420 : 220, easing: "ease-out" }); };
 
 function tapped(at = performance.now()) {
-  if (["shop", "end", "ad", "paused"].some(isOpen) || at < readyAt) return;
+  if (["shop", "end", "ad", "paused", "news"].some(isOpen) || at < readyAt || blocked >= 0) return;
   Sound.wake();
-  if (mode === "home" && !wipe) { newRun(true); hold(); Sound.button(); } else if (mode === "play" && deaf <= 0 && Glass.stand <= 0) game.tap();
+  if (mode === "home" && !wipe) { if (climbNow) goOn(); else newRun(true); hold(); Sound.button(); } else if (mode === "play" && deaf <= 0) game.tap();
 }
-canvas.addEventListener("pointerdown", (e) => { e.preventDefault(); tapped(e.timeStamp); });
+canvas.addEventListener("pointerdown", (e) => { e.preventDefault(); if (mode === "fight") Arena.tap(e.clientX, e.clientY, e.timeStamp); else tapped(e.timeStamp); });
 addEventListener("keydown", (e) => { if (e.repeat || e.target.closest?.("button") || !["Space", "Enter", "ArrowUp"].includes(e.code)) return; e.preventDefault(); if (isOpen("end") && !isOpen("ad")) { if (e.timeStamp > readyAt && !wipe) again(); } else tapped(e.timeStamp); });
 document.addEventListener("visibilitychange", () => { if (!document.hidden) return; try { navigator.vibrate?.(0); } catch { /* nothing to stop */ } rest(); });
 
@@ -300,13 +410,13 @@ const pop = (size, long) => { if (!calm) $("score").animate([{ transform: "scale
 
 // A new best is news once in a flight.
 function tellBest() {
-  if (run.before < 5 || run.passed || tally() <= run.before) return; run.passed = true; say(game.door ? "Biggest mess yet" : "New best!", 4, true, 1600); Sound.best(0.5, 0.25); if (!game.door) $("score").className = "best";
+  if (run.before < 5 || run.passed || game.score <= run.before) return; run.passed = true; say("New best!", 4, true, 1600); Sound.best(0.5, 0.25); $("score").className = "best";
 }
-function caught(e, flips) {
+function caught(e) {
   const l = game.lantern(e.i) || game.here, back = Math.atan2(-e.vy, -e.vx);
   l.born = clock; l.push = Math.sign(e.vx) || 1; ticks = 0; tickAge = 9;
   Paper.write($("score"), String(game.score));
-  if (!flips) Sound.catch(game.climbed, e.streak, e.hops); buzz(e.hops > 1 ? [15, 35, 28] : e.streak > 1 ? [18, 40, 28] : e.isBullseye ? 28 : 18);
+  Sound.catch(game.climbed, e.streak, e.hops); buzz(e.hops > 1 ? [15, 35, 28] : e.streak > 1 ? [18, 40, 28] : e.isBullseye ? 28 : 18);
   flash(e.x, e.y, "255,226,184", 70, 130, 0.7, 0.24); ring(e.x, e.y, "#ffe6b8", l.reach, 30, 3, 0.18);
   puff(e.fx, e.fy, "255,200,135", e.isBullseye ? 12 : 10, 140, back, 0.9);
   if (e.isBullseye) { puff(e.fx, e.fy, mine().glow, 12, 170, back, 0.9); ring(e.x, e.y, "#e9ff8a", 22, 112, 6, 0.42); pop(1.35, 320); if (save.fly === "gold") puff(e.x, e.y, "255,214,64", 12, 190); } else pop(1.18, 240);
@@ -317,9 +427,9 @@ function caught(e, flips) {
   const passed = (mark) => mark > 4 && e.from < mark && e.i >= mark;
   if (passed(run.last) && run.last !== run.far) { say("Beat last time", 1); Sound.mark(); }
   if (passed(run.far)) { say("Farthest yet!", 2, true); Sound.mark(); }
-  if (e.gold) { if (!game.wild) say(NAMES[Math.floor(e.i / GOLD) % 4], 3, true, 1500); Sound.sky(); puff(e.x, e.y, "255,214,64", 16, 150); tellSparks(); }
-  if (!game.door) tellBest();
-  if (!game.wild && game.score >= 60 && !run.hint) { run.hint = true; Glass.hint(); } // a hairline in a corner of the sky, and not a word
+  if (e.gold) { say(NAMES[Math.floor(e.i / GOLD) % 4], 3, true, 1500); Sound.sky(); puff(e.x, e.y, "255,214,64", 16, 150); tellSparks(); }
+  tellBest();
+  if (!bout && blocked < 0 && game.climbed >= 20) blocked = 0.6; // let the catch play, then somebody is in the way
 }
 // A caught spark flies along a bow into the counter, and the counter jumps a little.
 let carried = 0;
@@ -330,15 +440,13 @@ function carry(x, y) {
 }
 const tellSparks = () => { $("sparks").textContent = save.sparks + game.sparks - run.paid; };
 // Everything that has happened in the rules since the last look.
-function hearAll() { const news = game.events.splice(0), flips = news.some((e) => e.type === "wild"); for (const e of news) hear(e, flips); }
-function hear(e, flips) {
+function hearAll() { for (const e of game.events.splice(0)) hear(e); }
+function hear(e) {
   if (e.type === "go") Sound.go();
   if (e.type === "spark") { Sound.spark(game.sparks); puff(e.x, e.y, "216,245,106", 8, 80); ring(e.x, e.y, "#e9ff8a", 6, 30, 3, 0.25); tellSparks(); carry(X(e.x), Y(e.y)); }
-  if (e.type === "catch") caught(e, flips);
+  if (e.type === "catch") caught(e);
   if (e.type === "near") { const l = game.lantern(e.i); if (l) l.missed = clock; Sound.near(); }
-  if (e.type === "back") { hint = 1.6; ticks = 0; if (!game.wild) Sound.back(); if (e.saves !== undefined) say(e.saves ? `Saved! ${e.saves} left` : "That was the last one", 3, true, 1600); }
-  if (e.type === "pick") { run.had.add(e.id); ticks = 0; }
-  if (game.wild) { Glass.hear(e); if (e.type === "smash" && game.door) tellBest(); }
+  if (e.type === "back") { hint = 1.6; ticks = 0; Sound.back(); if (e.saves !== undefined) say(e.saves ? `Saved! ${e.saves} left` : "That was the last one", 3, true, 1600); }
   if (e.type === "over") {
     const f = game.fly, x = clamp(f.x, 14, W - 14), y = Math.max(f.y, camera - (high * 0.3 - 14) / scale), l = game.here;
     if (e.why === "out") { Sound.out(); for (let i = 0; i < (calm ? 2 : 7); i++) dust.push({ x: l.x + (Math.random() - 0.5) * 16, y: l.y + 22, vx: (Math.random() - 0.5) * 14, vy: 34 + Math.random() * 22, t: -i * 0.04, long: 0.9, rgb: "200,210,200", r: 6 + i, up: 6 }); } else Sound.miss();
@@ -391,7 +499,7 @@ function drawMark(l, text, colour) {
   c.globalAlpha = seen; const flag = new Path2D(Paper.line(Paper.flag(w + 6, size * 1.8, 3).map(([a, b]) => [onLeft ? px + a : px + w - a, y - size * 0.9 + b]))); c.save(); c.translate(2.5, 3.5); c.fillStyle = "rgba(3,18,24,.4)"; c.fill(flag); c.restore(); c.fillStyle = colour; c.fill(flag); c.fillStyle = "#12303a"; c.textAlign = "center"; c.fillText(text, px + w / 2, y + size * 0.36); c.globalAlpha = 1;
 }
 function drawLantern(l) {
-  const s = scale, p = now(l), y = Y(p.y); if (y < -100 * s || y > high + 110 * s || (l.dead && game.wild && l.i !== game.at)) return;
+  const s = scale, p = now(l), y = Y(p.y); if (y < -100 * s || y > high + 110 * s) return;
   const f = game.fly, isHere = l.i === game.at && f.mode === "orbit", age = l.born === undefined ? 9 : clock - l.born, share = isHere && Number.isFinite(l.burn) ? clamp(f.left / l.burn, 0, 1) : 1;
   const wob = Math.exp(-9 * age) * Math.cos(26 * age) * (calm ? 0 : 1), x = X(p.x) + (l.push || 0) * 7 * wob * s, big = l.gold ? 1.2 : 1;
   const enters = l.i > game.at ? clamp((since - 0.07 * (l.i - 1)) / 0.12, 0, 1) : 1, seen = enters * (l.i > game.at ? clamp((y - 60) / 90, 0.25, 1) : 1);
@@ -411,11 +519,11 @@ function drawLantern(l) {
     c.strokeStyle = share < 0.3 ? "#ff5a3c" : "#ffd98a"; c.lineWidth = (4 + beat) * s; c.beginPath(); c.arc(x, y, r, -Math.PI / 2, -Math.PI / 2 + TAU * share); c.stroke();
   }
   c.globalAlpha = 1;
-  const pict = Art.lanterns[l.bare ? (l.lit ? "wireLit" : "wire") : l.gold ? (l.lit ? "goldLit" : "gold") : l.lit ? "lit" : "dim"];
+  const pict = Art.lanterns[l.gold ? (l.lit ? "goldLit" : "gold") : l.lit ? "lit" : "dim"];
   const build = l.gold ? 0 : 0.09 * Math.sin(l.i * 2.4); // folded by hand: some are squat, some are tall
   c.save(); c.translate(x, y - 24 * s * big); c.rotate(calm ? 0 : Math.sin(clock * 1.6 + l.i * 2) * 0.05 + (l.push || 0) * Math.sin(14 * age) * 0.2 * Math.exp(-4 * age)); c.scale(s * big * (1 + build + 0.24 * wob), s * big * (1 - build - 0.18 * wob));
   c.globalAlpha = seen; c.drawImage(pict, -36, -12, 72, 84);
-  if (l.lit && !l.bare) { c.globalAlpha = weak * (0.35 + 0.65 * share); c.drawImage(Art.light("255,246,200"), -20, 6, 40, 40); }
+  if (l.lit) { c.globalAlpha = weak * (0.35 + 0.65 * share); c.drawImage(Art.light("255,246,200"), -20, 6, 40, 40); }
   c.restore(); c.globalAlpha = 1;
 }
 // The same cut star as in the counter.
@@ -440,8 +548,8 @@ function drawFly() {
   const f = game.fly, s = scale, p = now(f), x = X(p.x), y = Y(p.y), l = game.here, tired = f.mode === "orbit" && Number.isFinite(l.burn) && f.left / l.burn < 0.3;
   shine(mine().glow, x, y, (40 + (calm ? 0 : 3 * Math.sin(clock * 9))) * s * size, 0.9);
   const land = clock - (l.born ?? -9), squash = !calm && f.mode === "orbit" && land < 0.2 ? 0.2 * (1 - land / 0.2) : 0, roll = (side < 0 ? -1 : 1) * Math.max(0.25, Math.abs(side));
-  c.save(); c.translate(x, y); c.rotate(heading()); c.scale(1.3 * s * size * (1 + 0.22 * stretch - squash - 0.55 * flat), 1.3 * s * size * roll * (1 - 0.15 * stretch + squash + 0.5 * flat));
-  if (game.wild) Glass.gear(); Art.bug(c, mine().glow, calm ? 0.3 : Math.sin(clock * 42), { tired, blink: !calm && clock % 3 < 0.1, helmet: !!game.wild && game.has("head") > 0 }); c.restore();
+  c.save(); c.translate(x, y); c.rotate(heading()); c.scale(1.3 * s * size * (1 + 0.22 * stretch - squash), 1.3 * s * size * roll * (1 - 0.15 * stretch + squash));
+  Art.bug(c, mine().glow, calm ? 0.3 : Math.sin(clock * 42), { tired, blink: !calm && clock % 3 < 0.1 }); c.restore();
 }
 // New players see where a tap would take them, on the first lanterns.
 function drawGuide() {
@@ -454,38 +562,40 @@ function drawGuide() {
   }
 }
 function draw() {
+  if (inFight() && !Arena.landing) { Arena.draw(); return drawWipe(); } // the fight covers the whole picture
   part = game.over || mode === "end" ? 1 : clamp(spare / STEP, 0, 1);
-  if (!Glass.isUp || Glass.fading) drawSky(); if (Glass.isUp) Glass.sky();
+  drawSky();
   const shade = clamp((1 - moon) / 0.5, 0, 1); // wide screens: beside the way up lies shade, on the title the forest is open
-  if (left > 1 && shade > 0.01) for (const [x, far] of [[0, left], [wide - left, left + 1]]) { c.fillStyle = `rgba(${Glass.isUp ? "8,3,12" : "4,24,31"},${0.55 * shade})`; c.fillRect(x, 0, far, high); c.fillStyle = `rgba(${Glass.isUp ? "8,3,12" : "4,24,31"},${0.35 * shade})`; c.fillRect(x ? x : left - 3, 0, 3, high); }
+  if (left > 1 && shade > 0.01) for (const [x, far] of [[0, left], [wide - left, left + 1]]) { c.fillStyle = `rgba(4,24,31,${0.55 * shade})`; c.fillRect(x, 0, far, high); c.fillStyle = `rgba(4,24,31,${0.35 * shade})`; c.fillRect(x ? x : left - 3, 0, 3, high); }
   const s = scale;
   c.save(); if (shake > 0) c.translate(Math.sin(clock * 90) * 7 * shake, Math.cos(clock * 77) * 5 * shake);
   if (mode === "play" || mode === "end") {
     const near = (i) => i > 4 && i >= game.lanterns[0].i ? game.lantern(i) : null;
     if (run.last !== run.far && near(run.last)) drawMark(near(run.last), "Last time", "#f7f3df"); if (near(run.far)) drawMark(near(run.far), "Farthest", "#d8f56a");
   }
-  if (game.wild) Glass.behind();
   if (mode !== "home") for (const b of game.bits) if (!b.taken) { const x = X(b.x), y = Y(b.y + (calm ? 0 : 3 * Math.sin(clock * 2.4 + b.x))); if (y < -30 || y > high + 30) continue; const seen = clamp(since / 0.3, 0, 1); shine("216,245,106", x, y, 21 * s, 0.9 * seen); c.save(); c.globalAlpha = seen; c.translate(x, y); c.rotate(calm ? 0.2 : 0.2 + 0.25 * Math.sin(clock * 1.7 + b.y)); spark(9.6 * s, "#12303a"); spark(7.6 * s, "#d8f56a"); spark(3.6 * s, "#fbffe0"); c.restore(); }
   for (const l of game.lanterns) if (mode !== "home" || l.i < 1) drawLantern(l); // the title has the sky to itself
   for (const q of flashes) { const u = q.t / q.long; shine(q.rgb, X(q.x), Y(q.y), (q.from + (q.to - q.from) * u) * s, q.a * (1 - u)); }
-  if (game.wild) { Glass.over(); if (run.guide && mode === "play") Glass.guide(); }
   drawGuide(); drawFly();
   for (const q of rings) if (q.t > 0) { const u = q.t / q.long, e = 1 - (1 - u) ** 3; c.globalAlpha = 1 - u; c.strokeStyle = q.rgb; c.lineWidth = Math.max(0.5, q.line * (1 - u * 0.8)) * s; c.beginPath(); c.arc(X(q.x), Y(q.y), (q.from + (q.to - q.from) * e) * s, 0, TAU); c.stroke(); c.globalAlpha = 1; }
   for (const d of dust) if (d.t > 0) shine(d.rgb, X(d.x), Y(d.y), d.r * s * 1.7, 1 - d.t / d.long);
-  if (game.wild) Glass.front();
   for (const w of words) {
-    const k = calm ? 1 : w.t < 0.1 ? 0.6 + 6 * w.t : Math.max(1, 1.2 - (w.t - 0.1) * 2), g = Paper.print(w.text, Math.round((w.big ? 34 : 30) * s), w.big ? "#d8f56a" : "#fff1d2", game.wild ? DUSKY : undefined), half = g.w / 2 * k;
-    c.save(); c.globalAlpha = clamp((1.1 - w.t) / 0.3, 0, 1); c.translate(clamp(X(w.x), left + half, left + W * s - half), (w.pin ? high * 0.7 + 92 * s : Y(w.y)) + 10 * s * (1 - Math.exp(-w.t * 5))); c.scale(k, k); c.drawImage(g.p, -g.w / 2, -g.h / 2, g.w, g.h); c.restore();
+    const k = calm ? 1 : w.t < 0.1 ? 0.6 + 6 * w.t : Math.max(1, 1.2 - (w.t - 0.1) * 2), g = Paper.print(w.text, Math.round((w.big ? 34 : 30) * s), w.big ? "#d8f56a" : "#fff1d2"), half = g.w / 2 * k;
+    c.save(); c.globalAlpha = clamp((1.1 - w.t) / 0.3, 0, 1); c.translate(clamp(X(w.x), left + half, left + W * s - half), Y(w.y) + 10 * s * (1 - Math.exp(-w.t * 5))); c.scale(k, k); c.drawImage(g.p, -g.w / 2, -g.h / 2, g.w, g.h); c.restore();
   }
   c.restore();
-  Glass.top();
   if (gone > 0) { c.fillStyle = `rgba(4,22,29,${0.3 * clamp(gone / 0.25, 0, 1)})`; c.fillRect(0, 0, wide, high); }
-  if (wipe) { const p = now(game.fly), full = Math.hypot(wide, high), r = wipe.t < wipe.shut ? full * (1 - wipe.t / wipe.shut) : full * clamp((wipe.t - wipe.shut) / wipe.open, 0, 1); c.fillStyle = "#06202a"; c.beginPath(); c.rect(0, 0, wide, high); c.arc(X(p.x), clamp(Y(p.y), 0, high), r, 0, TAU, true); c.fill(); }
+  if (mode === "fight") Arena.draw(); // the rival lands on top of the flight
+  drawWipe();
 }
+function drawWipe() {
+  if (!wipe) return; const p = now(game.fly), full = Math.hypot(wide, high), r = wipe.t < wipe.shut ? full * (1 - wipe.t / wipe.shut) : full * clamp((wipe.t - wipe.shut) / wipe.open, 0, 1);
+  c.fillStyle = "#06202a"; c.beginPath(); c.rect(0, 0, wide, high); c.arc(X(p.x), clamp(Y(p.y), 0, high), r, 0, TAU, true); c.fill();
+}
+const inFight = () => mode === "fight" || (mode === "end" && !!ending);
 
-const DUSKY = { back: "#1d1226" }; // the edge of words in the glass sky
 const LIMITS = [0.3, 0.22, 0.15, 0.09, 0.04]; // how much light is left at each warning tick
-let before = 0, count = 0, shopFrame = 0, times = [];
+let lastFrame = 0, count = 0, shopFrame = 0, times = [];
 // A phone that cannot keep up gets a slightly coarser picture. It changes between flights, never during one.
 let first = 0, settled = false; // first: the pace before the picture got coarser
 function lighten() {
@@ -494,21 +604,23 @@ function lighten() {
   else if (middle > 0.024) { first = first || middle; sharp = sharp > 1.4 ? 1.4 : 1; fit(); }
 }
 function advance(dt) {
+  if (blocked >= 0 && mode === "play" && (blocked -= dt) <= 0) return startFight();
   if (wipe) { wipe.t += dt; if (wipe.what && wipe.t >= wipe.shut) { const w = wipe.what; wipe.what = null; w(); } else if (wipe.t >= wipe.shut + wipe.open) wipe = null; }
-  clock += dt; since += dt; shake = Math.max(0, shake - dt * 3); tickAge += dt; hint = Math.max(0, hint - dt); deaf = Math.max(0, deaf - dt); pace = Math.min(1, pace + dt * 1.5); flat = Math.max(0, flat - dt * 7);
-  if (Glass.stand > 0) { spare = 0; pace = Math.min(pace, 0.25); } else if (game.choice) pace = 1; // the flip, a combo and a broken power stop the game for a moment
-  if ((mode === "play" || mode === "home") && Glass.stand <= 0) for (spare += dt * pace; spare >= STEP; spare -= STEP) {
+  clock += dt;
+  if (inFight()) return Arena.advance(dt);
+  since += dt; shake = Math.max(0, shake - dt * 3); tickAge += dt; hint = Math.max(0, hint - dt); deaf = Math.max(0, deaf - dt); pace = Math.min(1, pace + dt * 1.5);
+  if (mode === "play" || mode === "home") for (spare += dt * pace; spare >= STEP; spare -= STEP) {
     game.step(); if (game.events.length) hearAll();
-    if (game.over || Glass.stand > 0) { spare = 0; break; }
+    if (game.over) { spare = 0; break; }
     if (++count % 2 === 0) trail.push({ x: game.fly.x, y: game.fly.y, t: clock, n: count / 2 });
   }
-  Glass.advance(dt); trail = trail.filter((p) => clock - p.t < 0.37); gone = game.over ? gone + dt : 0;
+  trail = trail.filter((p) => clock - p.t < 0.37); gone = game.over ? gone + dt : 0;
   const f = game.fly, l = game.here, heads = Math.cos(heading());
   if (mode === "play" && f.mode === "orbit" && !game.over && ticks < LIMITS.length && f.left / l.burn < LIMITS[ticks]) { Sound.tick(ticks); if (ticks > 1) buzz(15); ticks++; tickAge = 0; }
   if (f.mode === "orbit" && Math.abs(heads) > 0.2) f.faces = heads < 0 ? -1 : 1;
   side = calm ? f.faces || 1 : side + ((f.faces || 1) - side) * ease(dt, 14); stretch += ((f.mode === "air" && !calm ? 1 : 0) - stretch) * ease(dt, 30);
   const goal = f.mode === "air" && !game.over ? Math.max(clamp(f.y - 20, l.y, l.y + 120), f.y - (high * 0.7 / scale - 180)) : l.y; // a long flight stays on the screen
-  moon += ((mode === "home" ? 1 : 0.45) - moon) * ease(dt, 4); if (!Glass.cracking) camera += (goal - camera) * ease(dt, game.wild?.rocket ? 13 : 5); sky += (game.climbed - sky) * ease(dt, 1.5);
+  moon += ((mode === "home" ? 1 : 0.45) - moon) * ease(dt, 4); camera += (goal - camera) * ease(dt, 5); sky += (game.climbed - sky) * ease(dt, 1.5);
   for (const d of dust) { d.t += dt; if (d.t < 0) continue; d.x += d.vx * dt; d.y += d.vy * dt; const slow = 0.96 ** (dt * 60); d.vx *= slow; d.vy = d.vy * slow + d.up * dt; } dust = dust.filter((d) => d.t < d.long);
   for (const list of [words, rings, flashes]) for (const o of list) o.t += dt;
   words = words.filter((w) => w.t < 1.1); rings = rings.filter((q) => q.t < q.long); flashes = flashes.filter((q) => q.t < q.long);
@@ -516,22 +628,30 @@ function advance(dt) {
 }
 function frame(time) {
   requestAnimationFrame(frame);
-  const took = (time - before) / 1000 || 0, dt = clamp(took, 0, 0.05); before = time;
+  const took = (time - lastFrame) / 1000 || 0, dt = clamp(took, 0, 0.05); lastFrame = time;
   if (isOpen("paused") || isOpen("ad")) return;
   if (mode === "play" && dt > 0 && times.length < 600) times.push(took);
   advance(dt); draw();
   if (isOpen("shop") && !calm && ++shopFrame % 2 === 0) drawHero();
 }
-// What glass.js may use of all this.
-Glass.link({
-  c, X, Y, now, shine, ring, puff, say, buzz, skyAt, hearAll, get wide() { return wide; }, get high() { return high; }, get scale() { return scale; }, get left() { return left; }, get sharp() { return sharp; }, get clock() { return clock; }, get game() { return game; }, get glow() { return mine().glow; }, get first() { return run.first; },
-  word(text) { words = words.filter((w) => !w.big); words.push({ x: game.here.x, pin: true, t: 0, text, big: true }); }, // the name of a trick takes the place of "Skipped", below the lantern, where it covers nothing
-  shake(v) { if (!calm) shake = Math.max(shake, v); }, squash() { if (!calm) flat = 1; }, slow() { pace = 0.25; deaf = 0.4; }, // the second tap of a double tap on a card must not fly off
-  free: (e) => e.timeStamp >= readyAt && !wipe && !isOpen("ad") && !isOpen("paused"), found(door) { if (!door && !save.found67) { save.found67 = 1; keep(); } }, score() { Paper.write($("score"), String(game.score)); pop(1.35, 320); if (!game.door) tellBest(); },
-  get taught() { return save.taught; }, teach(n) { if (save.taught < n) { save.taught = n; keep(); } }, get mode() { return mode; },
-  bent() { if (!run.guide && save.bent < 2) { run.guide = true; save.bent++; keep(); } }, // bounces and the twin are shown as a dotted line in the first two flights that have them
+Arena.link({
+  c, flies: FLIES, buzz, get wide() { return wide; }, get high() { return high; },
+  paid: () => !replay,
+  ahead() { const l = game.lantern(game.at + 1) || game.here; return [X(l.x), clamp(Y(l.y), high * 0.2, high * 0.55)]; }, // the next lantern, where the rival comes down
+  arrived() { Arena.open(bout); },
+  price: (id) => (save.owned.includes(id) ? 0 : FLIES.find((f) => f.id === id)?.cost || 0), // a rival nobody has woken yet can be woken
 });
-fit(); addEventListener("resize", () => { fit(); draw(); if (mode === "home") tellHome(); if (isOpen("shop")) showShop($("shop-text").textContent); if (isOpen("paused")) showRest(); if (isOpen("end")) tellNext(); showClimb(); });
-if (location.hash === "#test") window.firefly = { newRun, get game() { return game; }, get mode() { return mode; }, get run() { return run; }, save, tapped, advance, draw, quiet() { words = []; rings = []; flashes = []; dust = []; notedUntil = 0; camera = game.here.y; sky = game.climbed; } };
+Between.link({ flies: FLIES, buzz, changed: (climb) => fightChanged(climb), next: (events) => Arena.rise(events) });
+Pages.link({
+  flies: FLIES, save, book, keep, awake: () => showShop(),
+  waiting: () => climbNow?.d.key,
+  again(entry) {
+    if (climbNow || mode !== "home") return false;
+    Pages.show("flies"); $("shop").hidden = true; $("home").classList.add("gone"); mode = "wait"; wipeTo(() => startRun(entry), 0.16, 0.16); return true;
+  },
+});
+Object.assign(Arena.hooks, { changed: fightChanged, pick: (climb) => Between.pick(climb), lost: fightLost, news: (climb, then) => Between.news(climb, then) });
+fit(); addEventListener("resize", () => { fit(); Arena.resize(); draw(); if (mode === "home") tellHome(); if (isOpen("shop")) showShop($("shop-text").textContent); if (isOpen("paused")) showRest(); if (isOpen("end")) tellNext(); showClimb(); Between.resize(); });
+if (location.hash === "#test") window.firefly = { newRun, book, goHome, get climb() { return Arena.climb || bout || climbNow; }, fights(o = {}) { leaveFights(); startRun(null, o); return bout; }, get game() { return game; }, get mode() { return mode; }, get run() { return run; }, save, tapped, advance, draw, quiet() { words = []; rings = []; flashes = []; dust = []; notedUntil = 0; camera = game.here.y; sky = game.climbed; } };
 tellHome(); requestAnimationFrame(frame);
 }

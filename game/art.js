@@ -23,8 +23,6 @@ const Art = (() => {
     dim: { paper: ["#c4dccd", "#97beb0", "#6f9c92"], ribs: "rgba(18,57,63,.35)", metal: "#c9a45c", threads: "#c9a45c" },
     gold: { paper: ["#fff0b8", "#ffd95a", "#f0b23a"], ribs: "rgba(140,84,10,.4)", metal: "#7a2c1b", threads: "#ffe9a0" },
     goldLit: { paper: ["#ffb02e", "#ffe27a", "#ff9f2e"], ribs: "rgba(150,70,10,.4)", metal: "#7a2c1b", threads: "#ffd640" },
-    // After 67: the glass is gone, only the wire is left.
-    wire: { ribs: "#d9b98f", metal: "#d9b98f", threads: "#8d6a5a" }, wireLit: { ribs: "#ffc58a", metal: "#ffc58a", threads: "#ff7d52", flame: true },
   };
   const lanterns = {};
   function hangLanterns(size) {
@@ -102,7 +100,7 @@ const Art = (() => {
   });
 
   // The firefly, seen from the side and looking right. About 28 units long.
-  function bug(g, rgb, flap = 0.2, { tired = false, blink = false, body = "#17333b", face = "#2c6068", angry = false, helmet = false } = {}) {
+  function bug(g, rgb, flap = 0.2, { tired = false, blink = false, body = "#17333b", face = "#2c6068", angry = false } = {}) {
     g.lineCap = "round";
     g.strokeStyle = "rgba(255,255,255,.5)"; g.lineWidth = 1.2; g.beginPath(); g.ellipse(-4.6, 0.3, 8.8, 6.6, 0, 0, TAU); g.moveTo(11.6, -0.4); g.ellipse(5, -0.4, 6.6, 6.4, 0, 0, TAU); g.stroke();
     g.fillStyle = "rgba(240,252,255,.55)"; g.strokeStyle = "rgba(255,255,255,.9)"; g.lineWidth = 0.7;
@@ -117,7 +115,6 @@ const Art = (() => {
     if (angry) { g.strokeStyle = "#12081a"; g.lineWidth = 2; g.beginPath(); g.moveTo(3, -4.6); g.lineTo(9.6, -2.2); g.stroke(); }
     g.strokeStyle = body; g.lineWidth = 1.2; g.beginPath(); g.moveTo(6, -5); g.quadraticCurveTo(7, -9, 10.5, -9.5); g.moveTo(4, -5.3); g.quadraticCurveTo(4, -9.5, 7, -11); g.stroke();
     oval(`rgb(${rgb})`, 10.5, -9.5, 1.3, 1.3); oval(`rgb(${rgb})`, 7, -11, 1.3, 1.3);
-    if (helmet) { g.fillStyle = "#1d1226"; g.beginPath(); g.moveTo(-2.6, -2.6); g.lineTo(-1.4, -7.2); g.lineTo(3, -9.6); g.lineTo(8, -8.6); g.lineTo(11.4, -4.4); g.lineTo(13.6, -3); g.closePath(); g.fill(); g.fillStyle = "#ff8a4c"; g.beginPath(); g.moveTo(-1.6, -3.6); g.lineTo(-0.6, -6.6); g.lineTo(3.2, -8.6); g.lineTo(7.6, -7.7); g.lineTo(10.6, -4.2); g.closePath(); g.fill(); g.fillStyle = "#ffd9ae"; g.fillRect(2.2, -8.2, 1.9, 4.3); }
   }
   // Small shapes for the trails.
   const [star, sg] = sheet(32, 32); sg.translate(16, 16); sg.fillStyle = "#effcff"; sg.beginPath(); for (let k = 0; k < 8; k++) { const r = k % 2 ? 3.4 : 14, a = k * Math.PI / 4; sg.lineTo(Math.cos(a) * r, Math.sin(a) * r); } sg.fill();

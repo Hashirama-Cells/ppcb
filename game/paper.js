@@ -128,10 +128,9 @@ const Paper = (() => {
   // How high this flight went. Everything that stands still is painted once; the returned function moves the firefly up its way, 0 to 1.
   // now, last and far count lanterns, and the flags say so. ground is the box that belongs to the buttons.
   // head: where the heading ends. foot of the words: text. sun: the middle of the score, for a new best.
-  // glass: the flight went past 67, so the sky on the page is the broken one.
-  const PLUM = { sky: ["#54203c", "#1f1229", "#1f1229", "#1f1229"], edge: ["#7a3a54", "#3d2549", "#3d2549", "#3d2549"], firs: ["#6e3350", "#421a36", "#5a2c4c", "#26102c"] }, TEAL = { sky: SKY, edge: EDGE, firs: ["#4b857d", "#1f585b", "#2b666a", "#0d363e"] };
-  function climb(p, { w, h, ground, now, last, far, fly, best, head, text, sun, wall = 0, glass = false }) {
-    const look = glass ? PLUM : TEAL, [f1, f2, f3, f4] = look.firs;
+  const TEAL = { sky: SKY, edge: EDGE, firs: ["#4b857d", "#1f585b", "#2b666a", "#0d363e"] };
+  function climb(p, { w, h, ground, now, last, far, fly, best, head, text, sun, wall = 0 }) {
+    const look = TEAL, [f1, f2, f3, f4] = look.firs;
     const back = document.createElement("canvas"), g = easel(back, w, h), beside = ground.x > w * 0.3, foot = beside ? h - 24 : ground.y - 2, right = beside ? ground.x - 8 : w;
     const k = right > 450 ? 1.45 : right < 300 ? 0.9 : 1, edge = line(sheet(w, h, 8, 1.6, 5));
     // The flags. After a new best or a farthest climb only the old mark counts.
@@ -148,8 +147,7 @@ const Paper = (() => {
       const high = Math.floor(now / 12) % 4, sky = now < 12 ? 1 : high; g.fillStyle = look.sky[0]; g.fillRect(0, 0, w, h);
       glow(g, "255,170,120", right * 0.62, foot + 6, right * 0.6, 0.55);
       const y = Math.min(text + 12, foot - 12), d = bows(w, y, 33 + now), low = sky || 1; fill(g, "rgba(3,18,24,.26)", d, 2, 5); fill(g, look.edge[low], d, 0, 1.5); fill(g, look.sky[low], d);
-      if (glass) cracks(g, right * 0.8, Math.min(y * 0.6, foot * 0.4), Math.max(right, y), now);
-      if (low !== 3 || glass) { const r = Core.rng(6 + now); g.fillStyle = "#ffe6b8"; for (let i = 0; i < 13; i++) { g.globalAlpha = 0.3 + r() * 0.45; star(g, right * (0.52 + r() * 0.47), 10 + r() * (y - 16), 1.5 + r() * 2.1); } g.globalAlpha = 1; }
+      if (low !== 3) { const r = Core.rng(6 + now); g.fillStyle = "#ffe6b8"; for (let i = 0; i < 13; i++) { g.globalAlpha = 0.3 + r() * 0.45; star(g, right * (0.52 + r() * 0.47), 10 + r() * (y - 16), 1.5 + r() * 2.1); } g.globalAlpha = 1; }
       if (best) { // the moon behind the score
         const { x, y: m, r } = sun; g.save(); g.beginPath(); g.rect(0, 0, w, Math.max(y - 4, 0)); g.clip();
         g.restore(); const disc = (a, b, c, n, seed) => line(round(c * 2, c * 2, seed, n).map(([q, z]) => [q + a - c, z + b - c]));
