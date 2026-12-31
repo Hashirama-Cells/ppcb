@@ -526,11 +526,15 @@ async function startSound() {
   starting = true;
   const Context = window.AudioContext || window.webkitAudioContext;
   if (!Context) return;
-  audio = new Context();
-  audio.resume();
-  soundTo = await mixer(audio);
-  soundTo.rain(level);
-  soundTo.master.gain.value = muted ? 0 : 0.9;
+  try {
+    audio = new Context();
+    audio.resume().catch(() => {});
+    soundTo = await mixer(audio);
+    soundTo.rain(level);
+    soundTo.master.gain.value = muted ? 0 : 0.9;
+  } catch { // no sound on this phone; the fight goes on without it
+    audio = null; starting = false;
+  }
 }
 // the whole soundtrack of a recording, as a WAV file in base64
 async function soundtrack(seconds) {
@@ -990,7 +994,8 @@ async function start() {
   fighters = [newFighter(0, "firefly"), newFighter(1, "moth")];
   resize();
   addEventListener("resize", resize);
-  setLevel(1, false);
+  setLevel(window.claude?.hot?.data?.level || 1, false);
+  window.claude?.hot?.snapshot?.(() => ({ level }));
   fight.wait = 0.9;
   if (film) {
     document.body.classList.add("film");
@@ -1019,5 +1024,5 @@ async function start() {
   requestAnimationFrame(frame);
   window.bugs = { setLevel, get level() { return level; }, fighters: () => fighters };
 }
-start();
+if (window.claude?.hot?.ready) window.claude.hot.ready(() => start()); else start();
 })();
