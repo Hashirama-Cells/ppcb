@@ -7,18 +7,19 @@
     window: 15, // two lanterns this close land on the same bead
     hp: 40, glow: 2, cap: 3, spark: 4, star: 10, heart: 3, big: 8, dusk: 12, night: 36, knots: 8, loose: 4, breaths: 3,
     lag: 45, // once the string runs, ticks a rival stays dark after his lantern has gone: the player's moment to get in first
+    rest: 45, // and ticks the player stays dark after theirs, so that a fast thumb is not a second lantern
     motes: { spark: 0.14, moth: 0.12, star: 0.025 }, slow: 2.0, quick: 1.1, quicker: 0.1, // seconds a bead takes when it runs
   };
 
   // size: how many beads out it hangs, which is also how bright it is. pow: what it does before the glow of the one it faces.
   const move = (id, name, size, pow, line, fx) => ({ id, name, size, pow, line, ...fx });
   const MOVES = Object.fromEntries([
-    move("blink", "Blink", 1, 2, "Quick one. Lands next bead.", { base: true }),
+    move("blink", "Blink", 1, 2, "Quick one. Twice running it is weak.", { base: true }),
     move("glow", "Glow", 2, 6, "Two beads out. Hits harder.", { base: true }),
     move("blaze", "Blaze", 3, 11, "Big one. You shine while it comes.", { base: true }),
     // Norm
     move("tidy", "Tidy", 2, 5, "Neat. Your next one comes sooner.", { soon: 1 }),
-    move("ontime", "Right On Time", 1, 2, "Lands with his. Yours wins.", { meet: true }),
+    move("ontime", "Right On Time", 1, 2, "Lands with his. Both hit.", { meet: true }),
     move("same", "Same Again", 1, 0, "What he said. Same size, from you.", { copy: true }),
     // Clem
     move("nibble", "Nibble", 1, 3, "Bites a bead off his light.", { nibble: true }),
@@ -26,7 +27,7 @@
     move("crumbs", "Crumbs", 1, 1, "Eats the sparks ahead. Yum.", { crumbs: true }),
     // Inga
     move("frost", "Frost", 1, 4, "His lantern slides one bead back.", { slide: true }),
-    move("still", "Hold Still", 2, 10, "Same bead? His goes out.", { eats: true }),
+    move("still", "Hold Still", 2, 9, "Same bead? His goes out.", { eats: true }),
     move("drift", "Drift", 1, 3, "Sparks and moths all slide one back.", { drift: true }),
     // Radish
     move("dust", "Dust", 1, 0, "Just dust. Do not step on it.", { dust: true }),
@@ -58,13 +59,13 @@
   const KINDS = {
     lime: { name: "Norm", own: ["tidy", "ontime"], extra: "same", passive: "Moths leave him alone.", habit: { tidy: 2, glow: 2 }, likes: "Likes it tidy.", tell: "Never hangs a fake." },
     peach: { name: "Clem", own: ["nibble", "gulp"], extra: "crumbs", passive: "Sparks count double for her.", habit: { gulp: 4 }, likes: "Likes to gulp.", tell: "Hungry: near one. Full: far one." },
-    ice: { name: "Inga", own: ["frost", "still"], extra: "drift", passive: "Her glow never counts past 2.", habit: { still: 3, frost: 2 }, likes: "Likes to hold still.", tell: "Never the same size twice in a row." },
+    ice: { name: "Inga", own: ["frost", "still"], extra: "drift", passive: "Her glow never counts past 2.", habit: { still: 3, frost: 2 }, likes: "Likes to hold still.", tell: "Never the same size twice. Else near." },
     rose: { name: "Radish", own: ["dust", "kiss"], extra: "puff", passive: "Leaves a heart behind. Says it is dust.", habit: { dust: 3, kiss: 2 }, likes: "Likes leaving dust.", tell: "Takes turns: near, far, near." },
-    snow: { name: "Gran", own: ["again", "snow"], extra: "knit", passive: "Hit her and hers comes sooner.", habit: { snow: 3, again: 2 }, likes: "Likes snow.", tell: "Likes it the way it was last time." },
+    snow: { name: "Gran", own: ["again", "snow"], extra: "knit", passive: "Hit her and hers comes sooner.", habit: { snow: 3, again: 2 }, likes: "Likes snow.", tell: "Likes it how it was last time. Else far." },
     gold: { name: "Gilbert", own: ["twice", "gild"], extra: "polish", passive: "After his big ones you start late.", habit: { gild: 4, twice: 2 }, likes: "Likes gold. Likes it a lot.", tell: "Just hit him? Near one. If not, far." },
     moth: { name: "Moth", bug: true, own: ["flap", "thud", "slam"], passive: "Moths do not mind moths.", habit: { slam: 5, blaze: 5 }, likes: "Likes big ones.", tell: "Cannot lie. Not bright enough." },
     wisp: { name: "Wisp", bug: true, own: ["flit", "hop", "fade"], passive: "Too light to drag.", habit: { flit: 3, fade: 2 }, likes: "Likes quick ones.", tell: "Always the far one." },
-    spider: { name: "Spider", bug: true, own: ["pluck", "web", "wrap"], passive: "Every hit of hers drags a little.", habit: { web: 4 }, likes: "Likes her web.", tell: "The one on a marked bead." },
+    spider: { name: "Spider", bug: true, own: ["pluck", "web", "wrap"], passive: "Every hit of hers drags a little.", habit: { web: 4 }, likes: "Likes her web.", tell: "The one on a marked bead. Else near." },
   };
   const FLIES = ["lime", "peach", "ice", "rose", "snow", "gold"], BUGS = ["moth", "wisp", "spider"];
 
@@ -79,7 +80,7 @@
     back: { name: "Take Back", kind: "turns", line: "Once a fight, a big hit never was." },
     snatch: { name: "Pickpocket", kind: "turns", line: "Once a fight: his lantern hits him.", open: true },
     mouth: { name: "Big Mouth", kind: "rules", line: "Twice a fight, a tie goes to you." },
-    hook: { name: "Hook", kind: "rules", line: "Your Blink drags his lantern back." },
+    hook: { name: "Hook", kind: "rules", line: "Blink drags his lantern. Extras tear it." },
     eyes: { name: "Sharp Eyes", kind: "rules", line: "His glow counts double for you." },
     torn: { name: "Torn Paper", kind: "rules", line: "After your Blaze, he starts late." },
     spit: { name: "Spit Take", kind: "rules", line: "What you swallow hits him, doubled.", open: true },
@@ -149,7 +150,7 @@
     };
   }
   function fight(a, b, o = {}) { return { seed: (o.seed || 1) >>> 0, t: 0, no: 0, motes: o.motes === false ? 0 : 1, stars: o.stars ? 1 : 0, night: o.night || "", marks: {}, f: [a, b], over: null, log: o.log === false ? null : [] }; }
-  const copyF = (f) => ({ ...f, l: f.l ? { ...f.l } : null, use: { ...f.use } });
+  const copyF = (f) => ({ ...f, l: f.l ? { ...f.l, ghost: f.l.ghost && { ...f.l.ghost } } : null, use: { ...f.use } });
   const copy = (s) => ({ ...s, marks: { ...s.marks }, f: [copyF(s.f[0]), copyF(s.f[1])], log: null });
 
   // What is on bead n: x is what everybody sees (spark, moth, star), h0/h1 a heart left by a side, s0/s1 a spark for one side only.
@@ -172,8 +173,10 @@
 
   // Glow: how many beads the lantern a bug has hanging has been there. A shining bug is easy to hit.
   function glowOf(f, t) { return f.l ? Math.min(f.k === "ice" ? 2 : T.cap, Math.max(0, Math.floor((t - f.l.hung) / BEAT))) : 0; }
+  // A Blink straight after a Blink is a flicker nobody falls for: half as hard, nothing from the other one's shine, no second strike. So a fast thumb is no plan.
+  const stale = (s, i, L) => L.id === "blink" && s.f[i].prev?.id === "blink";
   // The glow that lantern L gets to use: that of the lantern it was hung against, if it is still there when L lands.
-  function facing(s, i, L) { const d = s.f[1 - i]; return d.l && d.l.no === L.aim && d.l.due >= L.due - T.window ? glowOf(d, L.due) : 0; }
+  function facing(s, i, L) { const d = s.f[1 - i]; return !stale(s, i, L) && d.l && d.l.no === L.aim && d.l.due >= L.due - T.window ? glowOf(d, L.due) : 0; }
   // What lantern L of side i does when it lands. Known before anybody chooses.
   function harm(s, i, L) {
     const me = s.f[i], d = s.f[1 - i], n = beadOf(L.due), m = moteAt(s, n);
@@ -183,6 +186,7 @@
     if (m.x === "star") x += T.star;
     if (m.x === "moth" && me.k !== "lime" && me.k !== "moth") x = Math.floor(x / 2);
     if (d.guard) x = Math.ceil(x / 2);
+    if (stale(s, i, L)) x = Math.floor(x / 2);
     return x;
   }
   // Which of two lanterns that land on one bead stays lit: 0, 1 or -1 for both.
@@ -247,7 +251,12 @@
     return n;
   }
   function heal(s, i, n, why) { const f = s.f[i], k = Math.min(n, f.max - f.hp); if (k > 0 && f.hp > 0) { f.hp += k; log(s, { type: "heal", side: i, n: k, why }); } }
-  function push(s, i, beads, why) { const L = s.f[i].l; if (s.f[i].k === "wisp") return; L.due += beads * BEAT; L.wait += beads; L.pushed += beads; log(s, { type: "push", side: i, beads, why }); }
+  // A lantern that is dragged or hurried takes its paper twin along, so that neither gives itself away.
+  function shift(L, beads) {
+    for (const q of [L, L.ghost]) if (q) { q.due += beads * BEAT; q.wait += beads; }
+    if (L.ghost && L.ghost.clue.mark) L.ghost.clue = { ...L.ghost.clue, mark: L.ghost.clue.mark + beads * BEAT };
+  }
+  function push(s, i, beads, why) { const L = s.f[i].l; if (s.f[i].k === "wisp") return; shift(L, beads); L.pushed += beads; log(s, { type: "push", side: i, beads, why }); }
   const tech = (s, id) => log(s, { type: "tech", id });
 
   // The rival's lantern goes up when he is free and no longer dark.
@@ -268,7 +277,7 @@
     const t = nextLanding(s);
     s.t = Math.max(s.t, t);
     const up = s.f.map((f) => !!f.l && f.l.due - t <= T.window), L = s.f.map((f, i) => (up[i] ? f.l : null)), n = beadOf(t), under = moteAt(s, n);
-    const before = [s.f[0].hp, s.f[1].hp];
+    const before = [s.f[0].hp, s.f[1].hp], guarded = [s.f[0].guard, s.f[1].guard];
     for (const i of [0, 1]) if (up[i]) L[i].due = t;
     const won = up[0] && up[1] ? eater(s, L[0], L[1]) : -1, eaten = [won === 1, won === 0];
     if (won >= 0 && L[0].size === L[1].size && !MOVES[L[won].id].eats) s.f[won].use.mouth--; // a tie that a big mouth settled
@@ -291,22 +300,24 @@
         if (count(d, "spit")) { if (hurt(s, i, (L[i].pow + me.plus) * 2 * count(d, "spit"), "spit") && i) tech(s, "spit"); }
         continue;
       }
-      const strikes = 1 + (L[i].id === "blink" ? count(me, "echo") : 0);
+      const strikes = 1 + (L[i].id === "blink" && !stale(s, i, L[i]) ? count(me, "echo") : 0);
       let dealt = 0;
       for (let k = 0; k < strikes; k++) {
         if (dmg[i] >= T.big && d.use.back > 0) { d.use.back--; log(s, { type: "back", side: 1 - i }); continue; }
         dealt += hurt(s, 1 - i, dmg[i], "flash");
       }
-      if (d.guard) d.guard = 0;
+      if (guarded[1 - i]) d.guard = 0;
       if (!i) {
         if (L[i].size === 1 && lit[i] >= 2 && m.base) tech(s, "bright");
         if (dealt >= 20) tech(s, "big");
         if (me.run === 2) tech(s, "double");
       }
       if (dealt > 0) {
-        if (d.k === "snow" && d.l && d.l.due - t > BEAT) { d.l.due -= BEAT; d.l.wait--; log(s, { type: "soon", side: 1 - i }); }
+        if (d.k === "snow" && d.l && d.l.due - t > BEAT) { shift(d.l, -1); log(s, { type: "soon", side: 1 - i }); }
         for (let k = 0; k < Math.min(40, count(me, "embers") * strikes); k++) mark(s, n + 2 + k, i ? "s1" : "s0", 1); // farther than anybody can hang
-        if (L[i].id === "blink" && d.l && d.l.pushed < count(me, "hook") * strikes) push(s, 1 - i, 1, "hook");
+        if (L[i].id === "blink" && d.l && !d.l.hooked && count(me, "hook")) {
+          d.l.hooked = 1; d.l.pow = Math.max(0, d.l.pow - (count(me, "hook") - 1)); push(s, 1 - i, 1, "hook");
+        }
         if (me.k === "spider" && d.l && d.l.pushed < 1) push(s, 1 - i, 1, "web");
       }
       if (m.soon) { me.soon += m.soon; log(s, { type: "soon", side: i }); }
@@ -314,7 +325,7 @@
       if (m.sip) heal(s, i, Math.min(6, Math.floor(dealt / 2)), "gulp");
       if (m.slide && d.l && d.l.pushed < 1 + count(me, "hook")) push(s, 1 - i, 1, "slide");
       if (m.snow) { d.slow += m.snow; log(s, { type: "slow", side: 1 - i }); }
-      if (m.nibble && d.l && d.l.size > 1) { d.l.size--; d.l.pow = Math.max(0, d.l.pow - 4); log(s, { type: "nibble", side: 1 - i, size: d.l.size }); }
+      if (m.nibble && d.l && d.l.size > 1) { for (const q of [d.l, d.l.ghost]) if (q) { q.size = Math.max(1, q.size - 1); q.pow = Math.max(0, q.pow - 4); } log(s, { type: "nibble", side: 1 - i, size: d.l.size }); }
       if (m.knit) { me.guard = 1; log(s, { type: "guard", side: i }); }
       if (m.dust) { for (const k of [1, 2]) mark(s, n + k, i ? "h1" : "h0", 1); log(s, { type: "dust", side: i, beads: [n + 1, n + 2] }); }
       if (m.puff) { let k = 0; for (let b = n; b <= n + 40; b++) if (moteAt(s, b)[i ? "h1" : "h0"]) { mark(s, b, i ? "h1" : "h0", 0); k++; } if (k) hurt(s, 1 - i, k * (T.heart + 1), "puff"); }
@@ -468,6 +479,8 @@
       }
     }
     out.win = c.over === 0; out.lose = c.over === 1;
+    // yours has landed and his is still on the string: what it will do is said too, so that no button looks free
+    out.later = c.over === null && c.f[1].l && !c.f[0].l ? harm(c, 1, c.f[1].l) : 0;
     return out;
   }
 
@@ -603,7 +616,7 @@
       d.rival = d.rivals[i]; d.stage = "fight"; d.used2 = {}; d.moment = ""; d.tricked = 0; d.blow = ""; this._his = "";
       const R = d.rival, lesson = d.wins === 0 ? d.lesson : 2;
       const moves = lesson === 0 ? ["blink", "blaze"] : lesson === 1 ? ["blink", "glow", "blaze"] : d.moves;
-      const me = fighter(d.fly, { hp: d.hp, max: T.hp, moves, c: d.cards, letgo: d.knots >= T.loose ? 1 : 0, breath: T.breaths });
+      const me = fighter(d.fly, { hp: d.hp, max: T.hp, moves, c: d.cards, letgo: d.knots >= T.loose ? 1 : 0, breath: T.breaths, lag: d.live ? T.rest : 0 });
       // the Moth of the first two fights anybody has does nothing clever
       const plain = lesson === 0 ? ["flap", "blaze"] : lesson === 1 && R.k === "moth" ? ["flap", "thud", "blaze"] : undefined;
       const him = fighter(R.k, { hp: R.hp, plus: R.plus, moves: plain, c: R.cards, drop: R.drop, depth: R.depth, sly: R.sly, lag: d.live ? T.lag : 0 });
@@ -617,7 +630,7 @@
 
     // ---- choosing. Each returns true if it did something.
     // Is the player's lantern slot free, so that a flash can be hung?
-    free() { const s = this.d.fight; return this.d.stage === "fight" && !!s && !s.f[0].l && (!!this.d.live || !!s.f[1].l); }
+    free() { const s = this.d.fight; return this.d.stage === "fight" && !!s && !s.f[0].l && (this.d.live ? s.f[0].dark <= s.t : !!s.f[1].l); }
     choose(id) {
       if (!this.free() || barred(this.d.fight, 0, id)) return false;
       const s = this.d.fight;
@@ -687,7 +700,8 @@
       const d = this.d, s = d.fight; if (d.stage !== "fight") return [];
       return s.f[0].moves.map((id) => {
         const why = barred(s, 0, id), m = MOVES[id], out = { id, name: m.name, line: m.line, why };
-        if (why || !this.free()) return out;
+        if (why || !this.free() && !(d.live && !s.f[0].l)) return out; // while you are dark the numbers are there to read
+        if (id === "blink" && s.f[0].last?.id === "blink") out.stale = 1;
         const two = shown(s, 1).length > 1;
         return Object.assign(out, foresee(s, id, two ? 0 : undefined), two ? { or: foresee(s, id, 1) } : null);
       });
@@ -754,7 +768,7 @@
       this._emit({ type: "offer", cards: cards.slice() });
     }
     canReroll() { return this.d.stage === "pick" && this.has("reroll") && !this.d.used.reroll; }
-    reroll() { if (!this.canReroll()) return false; this.d.used.reroll++; this.d.held = ""; this._deal(1); return true; }
+    reroll() { if (!this.canReroll()) return false; this.d.used.reroll++; this._deal(1); return true; }
     canBanish() { return this.d.stage === "pick" && this.has("banish") && !this.d.used.banish && this._pool().length > 4; }
     banish(i) {
       const d = this.d; if (!this.canBanish() || !d.offer[i]) return false;

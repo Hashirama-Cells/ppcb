@@ -82,7 +82,7 @@ const DOES = {
   glow() { const s = set(); hang(s, 1, "blaze"); const L = hang(s, 0, "glow"); assert.equal(L.wait, 2); assert.equal(L.size, 2); },
   blaze() { const s = set(); hang(s, 1, "blaze"); hang(s, 0, "blaze"); assert.equal(s.f[0].puffed, 1); },
   tidy() { const s = set(); hang(s, 1, "blaze"); hang(s, 0, "tidy"); land(s); assert.equal(hang(s, 0, "glow").wait, 1); },
-  ontime() { const s = set(); hang(s, 1, "blaze"); const L = hang(s, 0, "ontime"); assert.equal(L.due, s.f[1].l.due); const log = land(s); assert.ok(log.some((e) => e.type === "swallow" && e.side === 0) === false); assert.equal(L.size, 3); assert.ok(hurts(log, 1) > 0); },
+  ontime() { const s = set(); hang(s, 1, "blaze"); const L = hang(s, 0, "ontime"); assert.equal(L.due, s.f[1].l.due); const log = land(s); assert.ok(log.some((e) => e.type === "swallow" && e.side === 0) === false); assert.equal(L.size, 3); assert.ok(hurts(log, 1) > 0 && hurts(log, 0) > 0); },
   same() { const s = set("lime", "snow", { a: { moves: ["blink", "blaze", "same"] } }); hang(s, 1, "blaze"); const L = hang(s, 0, "same"); assert.equal(L.size, 3); assert.equal(L.pow, pow("blaze")); },
   nibble() { const s = set("peach"); hang(s, 1, "blaze"); hang(s, 0, "nibble"); land(s); assert.equal(s.f[1].l.size, 2); assert.equal(s.f[1].l.pow, pow("blaze") - 4); },
   gulp() { const s = set("peach", "lime", { a: { hp: 20, max: 40 } }); hang(s, 1, "blaze"); hang(s, 0, "gulp"); land(s); assert.ok(s.f[0].hp > 20); },
@@ -155,7 +155,7 @@ test("every pair does together what neither does alone", () => {
     gulp(c) { const s = held(c); hang(s, 1, "glow"); hang(s, 0, "glow"); const log = land(s); return log.filter((e) => e.why === "spit").reduce((n, e) => n + e.n, 0); },
     double(c) { const s = held(c); hang(s, 1, "blaze"); hang(s, 0, "blink"); return hurts(land(s), 1) - 2 * pow("blink") - 2 * D.T.glow; },
     trail(c) { const s = held(c); hang(s, 1, "blaze"); hang(s, 0, "blink"); land(s); return Object.values(s.marks).filter((m) => m.s0).length - 1; },
-    rush(c) { const s = held(c); s.f[0].c = c; hang(s, 1, "blaze"); for (let k = 0; k < 3; k++) { hang(s, 0, "blink"); land(s); if (!s.f[1].l) hang(s, 1, "blink"); } hang(s, 0, "blink"); return hurts(land(s), 1) - pow("blink") - 3 * D.T.spark; },
+    rush(c) { const s = held(c); hang(s, 1, "blaze"); hang(s, 0, "blaze"); land(s); hang(s, 1, "blink"); hang(s, 0, "blink"); return hurts(land(s), 1) - pow("blink") - 2 * D.T.spark; },
   };
   for (const [id, p] of Object.entries(D.PAIRS)) {
     const [a, b] = p.needs, both = play[id]({ [a]: 1, [b]: 1 }), alone = Math.max(play[id]({ [a]: 1 }), play[id]({ [b]: 1 }), 0);
