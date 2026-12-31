@@ -205,6 +205,8 @@ const Roto = (() => {
     const size = f.size || 1, act = f.act || "idle", when = t - ago / FPS;
     const dur = seconds(act, size), u = clamp((f.p || 0) - ago / FPS / dur, 0, 1);
     const rest = stance(f.kind, when, i), worn = clamp(f.tired || 0, 0, 1);
+    const trip = (when + i * 2.3) % 4.5;
+    if (act === "idle" && trip < 0.6) { const k = Math.sin((trip / 0.6) * Math.PI); rest.side += k * 0.24; rest.hy -= k * 0.05; rest.hx += k * 0.07; rest.nr -= k * 0.3; rest.ra = [rest.ra[0] + k * 0.3, rest.ra[1] + k * 0.45, rest.ra[2]]; }
     if (worn > 0.45 && (act === "idle" || act === "taunt")) { rest.lean += worn * 0.2; rest.hy -= worn * 0.07; rest.np += worn * 0.1; }
     switch (act) {
       case "taunt": return taunt(rest, when, i);
@@ -296,7 +298,8 @@ const Roto = (() => {
         const [x0, y0] = pts[k], [x1, y1] = pts[(k + 1) % pts.length], len = Math.hypot(x1 - x0, y1 - y0), m = Math.max(1, Math.round(len / step));
         const nx = len ? (y1 - y0) / len : 0, ny = len ? -(x1 - x0) / len : 0;
         for (let j = 0; j < m; j++) {
-          const q = j / m, d = (Math.sin(s * 0.19 + a) * 0.7 + Math.sin(s * 0.57 + b) * 0.45) * A;
+          const q = j / m, r = rnd(n * 1.7 + k * 13.1 + j * 7.7);
+          const d = (Math.sin(s * 0.19 + a) * 0.7 + Math.sin(s * 0.57 + b) * 0.45 + (r - 0.5) * 1.3 + (r > 0.955 ? 2.4 : 0)) * A; // tremor, and a snag now and then
           out.push([x0 + (x1 - x0) * q + nx * d, y0 + (y1 - y0) * q + ny * d]);
           s += len / m;
         }
@@ -333,6 +336,23 @@ const Roto = (() => {
     g.translate(sh, sh * 1.35); g.fillStyle = SHADE; g.fill(p); g.translate(-sh, -sh * 1.35);
     g.fillStyle = colour; g.fill(p);
     if (holes && holes.length) { const h = new Path2D(); for (const s of holes) trace(h, s); g.fillStyle = HOLE; g.fill(h); }
+  }
+  // What a hurried painter leaves behind. seed changes with the drawing, so it all crawls a little.
+  function flaws(g, shapes, seed) {
+    const p = new Path2D(); let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+    for (const s of shapes) { trace(p, s); for (const [x, y] of s) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } }
+    g.save(); g.clip(p);
+    g.strokeStyle = "rgba(10,36,43,.5)"; g.lineCap = "round";
+    const n = clamp(Math.round(((x1 - x0) * (y1 - y0)) / 900), 1, 14);
+    for (let k = 0; k < n; k++) { // dry streaks, all pulled the same way
+      const x = mix(x0, x1, rnd(seed + k * 3.1)), y = mix(y0, y1, rnd(seed + k * 5.3)), len = 3 + rnd(seed + k) * 11;
+      g.lineWidth = 0.6 + rnd(seed + k * 9) * 1.6; g.beginPath(); g.moveTo(x, y); g.lineTo(x + len * 0.45, y + len); g.stroke();
+    }
+    g.restore();
+    g.save(); g.translate(-2.5 + rnd(seed) * 1.5, -2 + rnd(seed + 1) * 1.5);
+    g.strokeStyle = "rgba(6,22,28,.75)"; g.lineWidth = 1.2; g.lineJoin = "round";
+    g.setLineDash([14 + rnd(seed + 2) * 40, 10 + rnd(seed + 3) * 34]); g.lineDashOffset = rnd(seed + 4) * 90; g.stroke(p);
+    g.restore();
   }
 
   // ======================================================================= wings and feelers
@@ -651,8 +671,9 @@ const Roto = (() => {
 
     // ---- paste them down, far first
     groups.sort((a, b) => b.z - a.z);
-    for (const q of groups) {
+    for (const [n, q] of groups.entries()) {
       layer(g, q.shapes, q.holes, colour, sh);
+      flaws(g, q.shapes, (calm ? 0 : frame * 31) + i * 977 + n * 57);
       if (q.extra) { g.beginPath(); for (const s of q.extra) trace(g, s); g.fillStyle = colour; g.fill(); }
       if (q.z === hz - 0.015) drawFace(g, L, J, P, f, i, t, cut, colour);
     }
@@ -1025,9 +1046,10 @@ const Roto = (() => {
       const tall = { ice: 2.42, gold: 2.22, rose: 2.1, lime: 2.12, peach: 1.95, snow: 1.8, moth: 2.12, wisp: 2.6, spider: 2.0 }[f.kind] || 2.1;
       const head = project(L, [spot.x, tall * B.h, spot.z]);
       const w = small ? 92 : 112, h = small ? 34 : 39;
-      const x = Math.round(clamp(head[0] - w / 2 + (i ? 4 : -6), 6, L.W - w - 6)), y = Math.round(Math.max(i ? 8 : 40, head[1] - h));
+      const x = Math.round(clamp(head[0] - w / 2 + (i ? 14 : -22), 6, L.W - w - 6)), y = Math.round(Math.max(i ? 8 : 40, head[1] - h - (i ? 30 : 34)));
       const colour = f.colour || COLOURS[f.kind], max = f.max || 40, hp = clamp(f.hp ?? max, 0, max), share = hp / max, tired = clamp(f.tired || 0, 0, 1);
       const cut = cutter(i + 4, 0.7);
+      g.save(); g.translate(x + w / 2, y + h / 2); g.rotate(i ? 0.035 : -0.045); g.translate(-x - w / 2, -y - h / 2);
       piece(g, cut([[x, y + 2], [x + w - 1, y], [x + w, y + h - 3], [x + w * 0.56, y + h - 2], [x + w * 0.5, y + h + 5], [x + w * 0.43, y + h - 2], [x + 2, y + h]], 16), "#f3e6c8", 1);
       g.fillStyle = "#12303a"; g.textBaseline = "alphabetic"; g.textAlign = "left"; g.font = `700 ${small ? 13 : 15}px ${FONT}`;
       g.fillText(f.name || NAMES[f.kind] || "", x + 7, y + (small ? 14 : 16), w - 34);
@@ -1040,6 +1062,7 @@ const Roto = (() => {
       const ty = by + (small ? 9 : 11), sw = (bw - 8) / 5, left = Math.round((1 - tired) * 5);
       for (let k = 0; k < 5; k++) { g.fillStyle = k < left ? (tired > 0.55 ? "#d8731f" : "#2c7f95") : "rgba(18,48,58,.2)"; g.fillRect(bx + k * (sw + 2), ty, sw, small ? 3 : 4); }
       if (tired >= 0.99 || f.act === "winded") word(g, "Winded", x + w / 2, y - 9, small ? 12 : 14, "#ffb59a");
+      g.restore();
       out.push({ x, y, w, h });
     });
     return out;
@@ -1072,7 +1095,12 @@ const Roto = (() => {
       if (f.act === "burst" && f.p < BURST_AT) {
         cuteBug(g, L, f, i, t, calm, frame, f.p / BURST_AT);
         const J = skeleton(L, f, i, stance(f.kind, t, i)); shots.J[i] = J; shots.chest[i] = J.w(J.chest); shots.head[i] = J.w(J.head); shots.hands[i] = { l: J.w(J.lHand), r: J.w(J.rHand) };
-      } else figure(g, L, f, i, frame, t, calm, shots);
+      } else {
+        const spot = L.spots[i], [fx, fy] = project(L, [spot.x, 0, spot.z]), off = calm ? 0 : rnd(frame * 3.7 + i * 11) - 0.5;
+        g.save(); g.translate(fx, fy); g.rotate(off * 0.022); g.scale(1 + off * 0.04, 1 - off * 0.04); g.translate(-fx, -fy);
+        figure(g, L, f, i, frame, t, calm, shots);
+        g.restore();
+      }
       if (f.act === "burst") pop(g, L, f, i, (f.p - BURST_AT + 0.02) / 0.32, frame);
     }
     scraps(g, L, now, shots, frame, calm);
