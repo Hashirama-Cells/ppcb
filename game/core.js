@@ -11,7 +11,9 @@
 
   function rng(seed) {
     let a = seed >>> 0;
-    return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    const next = () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+    next.state = (v) => (v === undefined ? a : (a = v >>> 0)); // so that a run can be kept and taken up again
+    return next;
   }
   const ramp = (i, from, to, a, b) => a + (b - a) * Math.max(0, Math.min(1, (i - from) / (to - from)));
 
@@ -30,7 +32,7 @@
     };
   }
 
-  // Names with a _ belong to the rules alone; wild.js, the game after 67 points, changes some of them.
+  // Names with a _ belong to the rules alone; wild.js, the cards, changes some of them.
   class Game {
     // kind: for somebody new. A miss on the first three lanterns brings the firefly back.
     constructor(seed = 1, kind = false) {
@@ -152,7 +154,7 @@
     _end(why) {
       if (this.saves > 0 && this.climbed < SAFE) {
         this.saves--;
-        if (why === "out") { const l = this.here; l.lit = true; l.dead = false; this.fly.left = l.burn + 2; this.streak = 0; this.events.push({ type: "back" }); } else this._back();
+        if (why === "out") { const l = this.here; l.lit = true; l.dead = false; this.fly.left = l.burn + 2; this.streak = 0; this.events.push({ type: "back" }); } else { this._back(); this.fly.left = Math.max(this.fly.left, this.here.burn); } // or the light dies on the way home and takes a second one
         this.events[this.events.length - 1].saves = this.saves;
         return;
       }

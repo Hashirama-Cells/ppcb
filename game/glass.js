@@ -1,4 +1,4 @@
-// How the game after 67 points looks and sounds: the sky of glass, everything that breaks, the powers, the cards. The rules and all their words are in wild.js.
+// How the cards look and sound: the powers, everything that breaks, the guests, and the rare sky of glass. The rules and all their words are in wild.js.
 const Glass = (() => {
   const { POWERS, COMBOS, THREATS } = Wild, { W } = Core, $ = (id) => document.getElementById(id);
   const TAU = Math.PI * 2, clamp = (v, a, b) => Math.max(a, Math.min(b, v)), calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -67,10 +67,11 @@ const Glass = (() => {
   }
 
   // ---- the state of the picture
-  let stand = 0, flip = null, bits = [], slabs = [], bangs = [], extras = [], open = false, asked = null, cards = [], chain = null, moonAge = 0, last = {}, bounceNo = 0, strikes = 0, tease = 0, loud = 0, kitLook = "", kitCrack = null, tellKitSoon = false, rung = {}, lesson = null, later = null, free = 0, noteBox = null;
+  let stand = 0, flip = null, bits = [], slabs = [], bangs = [], extras = [], open = false, asked = null, cards = [], chain = null, moonAge = 0, last = {}, bounceNo = 0, strikes = 0, loud = 0, kitLook = "", kitCrack = null, tellKitSoon = false, rung = {}, lesson = null, later = null, free = 0, noteBox = null;
   let pane = null, cells = [], holes = new Set(), wreck = 0, nextHole = 30, stamps = [], paneAt = null;
+  let armed = ""; // "hold" or "toss": the next card tapped is kept, or thrown out
   function reset() {
-    stand = 0; flip = null; bits = []; slabs = []; bangs = []; extras = []; open = false; asked = null; chain = null; moonAge = 0; last = {}; bounceNo = strikes = tease = loud = 0; kitLook = ""; rung = {}; pane = null; cells = []; holes = new Set(); wreck = 0; nextHole = 30; stamps = []; tellKitSoon = false; lesson = later = null; free = 0; noteBox = null; $("note").style.fontSize = "";
+    stand = 0; flip = null; bits = []; slabs = []; bangs = []; extras = []; open = false; asked = null; chain = null; moonAge = 0; last = {}; bounceNo = strikes = loud = 0; kitLook = ""; rung = {}; pane = null; cells = []; holes = new Set(); wreck = 0; nextHole = 30; stamps = []; tellKitSoon = false; lesson = later = null; free = 0; noteBox = null; armed = ""; $("note").style.fontSize = "";
     $("cards").hidden = $("combo").hidden = $("kit").hidden = $("meter").hidden = true; $("top").classList.remove("glass", "dealing", "flip");
   }
   // One row for every message: a long one gets smaller letters. Only what a new pair does may take two.
@@ -121,8 +122,8 @@ const Glass = (() => {
     const most = S.sharp <= 1 || calm ? 36 : 110;
     for (let i = 0; i < n && bits.length < most; i++) { const a = Math.random() * TAU, v = force * (0.35 + Math.random() * 0.8), r = 3.5 + Math.random() * 6; bits.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v + up, a, va: (Math.random() - 0.5) * 16, p: [r, 0, -r * (0.3 + Math.random() * 0.5), r * (0.4 + Math.random() * 0.5), -r * (0.2 + Math.random() * 0.6), -r * (0.3 + Math.random() * 0.6)], colour: colours[i % colours.length], t: 0, long: 0.5 + Math.random() * 0.45 }); }
   }
-  const WHY = { domino: ORANGE, rubber: LIME, twin: LIME, head: LIME, flop: ORANGE, egg: CREAM, cut: ORANGE, company: ORANGE, home: PINK, house: PINK, loser: PINK, table: PINK, crack: CREAM, moon: CREAM, rock: CREAM, soldout: PINK };
-  const OF = { domino: "domino", flop: "flop", egg: "egg", cut: "cut", home: "home", loser: "loser", company: "company" }; // the power behind a bang
+  const WHY = { turn: ORANGE, lunch: ORANGE, domino: ORANGE, rubber: LIME, twin: LIME, head: LIME, flop: ORANGE, egg: CREAM, cut: ORANGE, company: ORANGE, home: PINK, house: PINK, loser: PINK, table: PINK, crack: CREAM, moon: CREAM, rock: CREAM, soldout: PINK };
+  const OF = { turn: "turn", domino: "domino", flop: "flop", egg: "egg", cut: "cut", home: "home", loser: "loser", company: "company" }; // the power behind a bang
   const often = (name, gap) => { if (S.clock - (rung[name] ?? -9) < gap) return false; rung[name] = S.clock; return true; };
   const shout = (id, text = COMBOS[id].name, gap = 2.6) => { if (often(id, gap)) S.word(text); };
 
@@ -130,7 +131,8 @@ const Glass = (() => {
   function hear(e) {
     const game = S.game, w = game.wild; if (!w) return;
     switch (e.type) {
-      case "wild": return begin(e.door);
+      case "wild": $("top").classList.add("glass"); $("note").className = ""; tellKitSoon = true; return;
+      case "glass": return begin();
       case "offer": asked = game.choice; open = false; break;
       case "go": bounceNo = strikes = 0; chain = null; if (w.twin) Sound.hum(); break;
       case "pick": Sound.take(e.shiny); S.buzz(24); if (e.id === "rubber" || e.id === "twin") S.bent(); break;
@@ -172,7 +174,6 @@ const Glass = (() => {
         S.say(!n ? "The moon went hungry." : n === 1 ? `The moon ate ${names[0]}.` : `The moon ate ${n} powers.`, 7, true, 2300); break;
       }
       case "moonbroken": moonAway(true); Sound.moonfall(); S.shake(1); S.buzz([50, 30, 120]); S.say("You broke the moon.", 7, true, 1800); S.word(`Moon +${e.points}`); for (let i = 0; i < 3; i++) knockOut(Math.random() * S.wide, Math.random() * S.high * 0.6); S.score(); break;
-      case "soldout": S.say("Sold out. Have a bang.", 5, true, 1800); break;
       case "back": game.here.lit = true; break;
       default: return;
     }
@@ -202,11 +203,16 @@ const Glass = (() => {
   }
 
   // ---- the flip. Everything stands still, a crack runs over the sky, and the sky comes down.
-  function begin(door) {
-    const { game } = S, first = !door && S.first, x = S.X(game.here.x), y = S.Y(game.here.y), run = first ? 0.42 : door ? 0.3 : 0.22;
+  function begin() {
+    const { game } = S, x = S.X(game.here.x), y = S.Y(game.here.y), run = 0.34;
     paneAt = { x: x / S.wide, y: clamp(y / S.high, 0.2, 0.85), seed: game.at * 97 + game.score }; cutPane();
-    flip = { t: 0, run: calm ? 0 : run, long: first ? 2 : door ? 1.05 : 0.75, first, door, x, y, done: false }; stand = flip.long;
-    asked = game.choice; $("top").classList.add("glass"); $("top").classList.toggle("flip", !door); $("note").className = ""; if (!calm) Sound.crackle(run); S.found(door);
+    flip = { t: 0, run: calm ? 0 : run, long: 1.5, x, y, done: false }; stand = flip.long; $("top").classList.add("flip"); $("note").className = ""; if (!calm) Sound.crackle(run);
+  }
+  // A run taken up again: the same sky, and the same powers in their row.
+  function resume() {
+    const { game } = S, w = game.wild; if (!w) return; $("top").classList.add("glass"); tellKit();
+    if (w.glassed) { paneAt = { x: 0.5, y: 0.6, seed: w.from * 97 + 5 }; cutPane(); }
+    if (game.choice) { asked = game.choice; open = false; }
   }
   function shatter() {
     flip.done = true; Sound.shatter(); Sound.slam(); S.buzz([40, 30, 110]); S.shake(1); if (calm) return;
@@ -218,18 +224,33 @@ const Glass = (() => {
 
   // ---- cards
   function deal() {
-    const { game } = S, ch = game.choice, w = game.wild; open = true; asked = null; $("cards").hidden = false; $("top").classList.add("dealing"); $("cards").className = calm ? "still down shut" : "down shut";
-    Paper.write($("deal"), ch.gift ? "Moon loot." : w.cards ? "Pick one." : "Pick one. Break things.");
+    const { game } = S, ch = game.choice, w = game.wild; open = true; asked = null; armed = ""; $("cards").hidden = false; $("top").classList.add("dealing"); $("cards").className = calm ? "still down shut" : "down shut";
+    Paper.write($("deal"), ch.take > 1 ? "Take two." : ch.gift ? "Lucky you." : w.cards ? "Pick one." : "Pick a power.");
     cards.forEach((el, n) => {
-      const card = ch.cards[n], p = POWERS[card.id], line = card.again ? p.shiny : p.line, mate = card.combo && COMBOS[card.combo].needs.find((id) => id !== card.id), more = mate ? `${card.shiny ? "Shiny! " : ""}With ${POWERS[mate].name}: ${COMBOS[card.combo].name}!` : card.again ? "You have it. This one shines." : card.shiny ? `Shiny: ${p.shiny}` : "";
-      el.className = `card ${card.kind}${card.shiny ? " shiny" : ""}${mate ? " mate" : ""}`; el.querySelector(".pic").innerHTML = icon(card.id, { shiny: card.shiny }); Paper.write(el.querySelector("strong"), p.name); el.querySelector("em").textContent = line;
+      const card = ch.cards[n]; el.hidden = !card; if (!card) return;
+      const p = POWERS[card.id], line = card.shiny ? p.shiny : p.line, mate = card.combo && COMBOS[card.combo].needs.find((id) => id !== card.id);
+      const more = card.held ? "Kept for next time." : mate ? `${card.shiny ? "Shiny! " : ""}With ${POWERS[mate].name}: ${COMBOS[card.combo].name}!` : card.gold ? "Gold: two levels at once." : card.level > 2 ? `Level ${card.level}. It keeps growing.` : card.again ? "You have it. This one shines." : card.shiny ? "A shiny one." : "";
+      el.className = `card ${card.kind}${card.shiny ? " shiny" : ""}${mate ? " mate" : ""}${card.gold ? " gold" : ""}`; el.querySelector(".pic").innerHTML = icon(card.id, { shiny: card.shiny }); Paper.write(el.querySelector("strong"), p.name); el.querySelector("em").textContent = line;
       el.querySelector("small").innerHTML = more ? `${mate ? icon(mate, { shiny: w.powers[mate] > 1 }) : ""}<span></span>` : ""; if (more) el.querySelector("small span").textContent = more; el.setAttribute("aria-label", `${p.name}${card.shiny ? ", shiny" : ""}. ${line} ${more}`); el.disabled = false; el.style.setProperty("--n", n);
     });
-    Sound.deal(); tellKit();
+    Sound.deal(); tellKit(); tellLuck();
+  }
+  // The buttons that push luck about, only those the run still has.
+  function tellLuck() {
+    const { game } = S; let any = false;
+    for (const b of $("luck").children) { const how = b.dataset.luck, n = game.left[how]; b.hidden = !n; any ||= n > 0; b.querySelector("b").textContent = armed === how ? "Which card?" : { reroll: "Deal again", hold: "Keep one", toss: "Throw out" }[how]; b.querySelector("i").textContent = armed === how ? "" : n > 1 ? `x${n}` : ""; b.setAttribute("aria-pressed", armed === how); }
+    $("luck").hidden = !any; $("top").classList.toggle("lucky", any); $("cards").classList.toggle("lucky", any); $("cards").classList.toggle("arming", !!armed);
+  }
+  function push(how) {
+    const { game } = S; if (!open || !game.choice || game.choice.wait > 0) return;
+    if (how === "reroll") { if (game.reroll()) { open = false; S.hearAll(); } return; }
+    armed = armed === how ? "" : how; Sound.pick(); tellLuck(); $("cards").classList.toggle("arming", !!armed);
   }
   function take(n) {
-    const { game } = S; if (!open || !game.pick(n)) return; open = false; $("cards").classList.add("gone"); cards.forEach((el, i) => { el.classList.toggle("taken", i === n); el.disabled = true; });
-    const mine = game; setTimeout(() => { if (!open && S.game === mine) $("cards").hidden = true; }, calm ? 60 : 240); $("top").classList.remove("dealing"); S.slow(); S.hearAll();
+    const { game } = S; if (!open || !game.choice) return;
+    if (armed) { if (game[armed](n)) { open = false; S.hearAll(); } else Sound.no(); return; }
+    if (!game.pick(n)) return; open = false; $("cards").classList.add("gone"); cards.forEach((el, i) => { el.classList.toggle("taken", i === n); el.disabled = true; });
+    const mine = game; setTimeout(() => { if (!open && S.game === mine && !mine.choice) $("cards").hidden = true; }, calm ? 60 : 240); $("top").classList.remove("dealing"); S.slow(); S.hearAll();
   }
   // The first power anybody picks: it gets its crack in large, says what that means, and flies into the row.
   function teach(id) {
@@ -250,7 +271,7 @@ const Glass = (() => {
   // ---- the row of powers. The cracked one breaks next; a red frame: nothing saves you now.
   function tellKit() {
     const w = S.game.wild, box = $("kit"); tellKitSoon = false; if (!w) return; const ids = Object.keys(w.powers), pairs = w.combos.map((c) => COMBOS[c].needs), free = ids.filter((id) => !pairs.some((p) => p.includes(id)));
-    const one = (id) => `<i class="pw${w.crack === id ? " crack" : ""}" data-id="${id}" title="${POWERS[id].name}">${icon(id, { shiny: w.powers[id] > 1, crack: w.crack === id, empty: w.stolen === id })}${id === "rocket" || id === "home" ? "<u><b></b></u>" : ""}</i>`;
+    const one = (id) => `<i class="pw${w.crack === id ? " crack" : ""}" data-id="${id}" title="${POWERS[id].name}">${icon(id, { shiny: w.powers[id] > 1, crack: w.crack === id, empty: w.stolen === id })}${id === "rocket" || id === "home" ? "<u><b></b></u>" : ""}${w.powers[id] > 2 ? `<s>${w.powers[id]}</s>` : ""}</i>`;
     const look = pairs.map((p) => `<span class="duo">${p.map(one).join("")}</span>`).join("") + free.map(one).join(""); box.hidden = !ids.length; $("meter").hidden = false; box.classList.toggle("bare", !w.crack);
     if (look !== kitLook) { kitLook = look; box.innerHTML = look; } box.setAttribute("aria-label", ids.length ? `Your powers: ${ids.map((id) => POWERS[id].name).join(", ")}` : ""); last.gauge = {}; tellMeter(); tellGauges(); measure();
   }
@@ -265,7 +286,7 @@ const Glass = (() => {
 
   // ---- one picture later
   function advance(dt) {
-    const { game } = S, w = game.wild; if (tease) tease += dt;
+    const { game } = S, w = game.wild;
     if (stand > 0) stand = Math.max(0, stand - dt);
     if (flip) { flip.t += dt; if (!flip.done && flip.t >= flip.run) shatter(); if (flip.t > flip.long + 0.25) { flip = null; $("top").classList.remove("flip"); } }
     if (!$("combo").hidden && stand <= 0) { $("combo").hidden = true; $("top").classList.remove("dealing"); if (lesson) taught(); else S.say($("combo").querySelector("p").textContent, 5, false, 2400); }
@@ -285,7 +306,7 @@ const Glass = (() => {
   const put = (name, x, y, turn = 0, sx = 1, sy = sx) => { const { c, scale } = S, { p, size } = sprites[name], q = size * scale; c.save(); c.translate(x, y); if (turn) c.rotate(turn); c.scale(sx, sy); c.drawImage(p, -q / 2, -q / 2, q, q); c.restore(); };
   // The moon, the bangs, falling sky and the stars of glass: behind the lanterns, and darker than every ring.
   function behind() {
-    const { c, scale: s, game, X, Y, high } = S, w = game.wild; if (!w || whole()) return; if (w.moon) drawMoon(w.moon); drop(false);
+    const { c, scale: s, game, X, Y, high } = S, w = game.wild; if (!w) return; if (w.moon) drawMoon(w.moon); drop(false);
     for (const st of w.stars) { if (st.gone) continue; const y = Y(st.y); if (y < -20 || y > high + 20) continue; const k = (st.x * 7 + st.y * 3) % 3 | 0, { p, size } = sprites[`star${k}`], q = size * s; c.drawImage(p, X(st.x) - q / 2, y - q / 2, q, q); }
     for (const q of bangs) {
       const u = clamp(q.t / q.long, 0, 1), e = 1 - (1 - u) ** 3, x = X(q.x), y = Y(q.y), r = q.r * s;
@@ -311,7 +332,7 @@ const Glass = (() => {
   }
   // Around the lanterns: marks, bangs, glass in flight, the guests.
   function over() {
-    const { c, scale: s, game, X, Y, high, clock } = S, w = game.wild; if (!w || whole()) return; const now = S.now;
+    const { c, scale: s, game, X, Y, high, clock } = S, w = game.wild; if (!w) return; const now = S.now;
     for (const m of w.foes) if (m.kind === "rock") {
       const l = game.lantern(m.i); if (!l) continue; const p = now(l), x = X(p.x), y = Y(p.y); if (y < -160 * s || y > high + 120) continue; const u = clamp(m.wait / m.long, 0, 1), q = 25 * s;
       c.fillStyle = `rgba(5,2,8,${0.5 * (1 - u)})`; c.beginPath(); c.arc(x, y, l.reach * s * (0.4 + 0.6 * (1 - u)), 0, TAU); c.fill();
@@ -365,7 +386,6 @@ const Glass = (() => {
     const { c, scale: s, wide, high } = S;
     if (open || !$("combo").hidden) { c.fillStyle = "rgba(8,3,12,.5)"; c.fillRect(0, 0, wide, high); }
     drop(true);
-    if (tease && !S.game.wild) { const k = calm ? 1 : clamp(tease / 0.25, 0, 1); c.save(); c.globalAlpha = 0.6; c.strokeStyle = "#fff6e6"; c.lineWidth = 1.3; c.beginPath(); c.moveTo(wide, high * 0.2); for (const [a, b] of [[0.05, 0.215], [0.085, 0.2], [0.13, 0.235], [0.16, 0.23], [0.2, 0.262]]) if (a <= 0.2 * k + 0.001) c.lineTo(wide - a * W * s, high * b); c.stroke(); c.restore(); }
     if (!flip) return; const t = flip.t, end = flip.long;
     if (!flip.done) { // the crack runs, faster and faster
       const u = clamp(t / flip.run, 0, 1), reach = 0.1 + 0.9 * u * u; c.lineJoin = "miter"; for (const [colour, wide_, o] of [["rgba(6,20,26,.6)", 5, 2], ["#fff6e6", 2.4, 0]]) { c.strokeStyle = colour; c.lineWidth = wide_; c.beginPath(); for (const cell of cells) { const [a, b] = [cell.points[0], cell.points[1]], da = Math.hypot(a[0] - flip.x, a[1] - flip.y), db = Math.hypot(b[0] - flip.x, b[1] - flip.y), far = reach * Math.hypot(wide, high) * 0.8; if (da > far) continue; const k = db > far ? (far - da) / (db - da) : 1; c.moveTo(a[0] + o, a[1] + o); c.lineTo(a[0] + (b[0] - a[0]) * k + o, a[1] + (b[1] - a[1]) * k + o); if (k === 1 && cell.points.length > 3 && far > db * 1.15) c.lineTo(cell.points[2][0] + o, cell.points[2][1] + o); } c.stroke(); }
@@ -374,10 +394,8 @@ const Glass = (() => {
     const q = t - flip.run, away = clamp((t - end) / 0.18, 0, 1);
     if (q < 0.09 && !calm) { c.fillStyle = `rgba(255,246,230,${0.75 * (1 - q / 0.09)})`; c.fillRect(0, 0, wide, high); }
     const say = (text, size, y, from, turn, colour) => { const p = q - from; if (p < 0) return; const g = Paper.print(text, size, colour, { back: INK }), fits = Math.min(1, wide * 0.95 / g.w), k = fits * (calm ? 1 : 1 + 0.9 * Math.max(0, 1 - p / 0.1)); c.save(); c.globalAlpha = Math.min(1, p / 0.05) * (1 - away); c.translate(wide / 2, y); c.rotate(turn); c.scale(k, k); c.drawImage(g.p, -g.w / 2, -g.h / 2, g.w, g.h); c.restore(); };
-    const big = Math.round(Math.min(wide * 0.8, high * 0.44)), line = Math.round(clamp(high * 0.05, 26, 40)), y = high * 0.27;
-    if (!flip.door) say("67", big, y, 0, -0.05, "#ff8a4c");
-    if (flip.first && !open) say("Oh. The sky is glass.", line, y + big * 0.52, 0.14, 0.015, CREAM);
-    if ((flip.first || flip.door) && !open) say("And you are the stone.", line, flip.door ? y : y + big * 0.52 + line * 1.25, flip.first ? 0.55 : 0.05, -0.02, LIME);
+    const line = Math.round(clamp(high * 0.05, 26, 40)), y = high * 0.34;
+    if (!open) { say("Oh. The sky is glass.", line, y, 0.05, 0.015, CREAM); say("And you are the stone.", line, y + line * 1.3, 0.5, -0.02, LIME); }
   }
   // Where a tap leads, off the walls and by the twin: shown in the first two flights with such a power.
   function guide() {
@@ -397,9 +415,10 @@ const Glass = (() => {
     document.body.insertAdjacentHTML("beforeend", '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs><clipPath id="half-a"><path d="M-20 -20H58L44 22 60 40 38 60 54 78 44 120H-20Z"/></clipPath><clipPath id="half-b"><path d="M130 -20H58L44 22 60 40 38 60 54 78 44 120H130Z"/></clipPath></defs></svg>');
     addEventListener("pointerdown", () => { if (open && S.game.choice) S.game.hush(); }, true);
     // A finger must come down on a card that already lies open. A tap left over from the flight never counts.
+    for (const b of $("luck").children) { let down = false; b.addEventListener("pointerdown", () => { down = open && !!S.game.choice && S.game.choice.wait <= 0; }); b.addEventListener("click", (e) => { if ((down || e.detail === 0) && S.free(e)) push(b.dataset.luck); down = false; }); }
     cards.forEach((el, n) => { let down = false; el.addEventListener("pointerdown", () => { down = open && !!S.game.choice && S.game.choice.wait <= 0; }); el.addEventListener("click", (e) => { const keys = e.detail === 0; if ((down || keys) && S.free(e)) take(n); down = false; }); });
     addEventListener("keydown", (e) => { const n = "123".indexOf(e.key); if (!open || e.repeat || !S.free(e)) return; if (S.game.choice?.wait > 0) S.game.hush(); else if (n >= 0 && e.key) take(n); });
   }
-  return { link, bake, reset, fit, hear, advance, sky, behind, over, front, top, guide, gear, haul, icon, take,
-    get stand() { return stand; }, get cracking() { return !!flip && !flip.done; }, get open() { return open; }, get isUp() { return !whole(); }, get fading() { return calm && !!flip && flip.t < 0.4; }, hint() { tease = 0.001; Sound.tink(); } };
+  return { link, bake, reset, resume, fit, hear, advance, sky, behind, over, front, top, guide, gear, haul, icon, take,
+    get stand() { return stand; }, get cracking() { return !!flip && !flip.done; }, get open() { return open; }, get isUp() { return !whole(); }, get fading() { return calm && !!flip && flip.t < 0.4; } };
 })();

@@ -138,7 +138,7 @@ const Paper = (() => {
     const yet = now > far, marks = [];
     if (far > 0) marks.push({ i: far, text: yet ? "Before" : "Farthest", colour: yet ? "#f3e6c8" : "#d8f56a" });
     if (!yet && !best && last > 0 && last !== far && last !== now) marks.push({ i: last, text: "Last time", colour: "#f3e6c8" });
-    const font = (weight) => { g.font = `${weight} ${13 * k}px Fredoka, "Trebuchet MS", sans-serif`; }, tall = 37 * k;
+    const font = (weight) => { g.font = `${weight} ${13 * k}px "Patrick Hand", casual, "Trebuchet MS", sans-serif`; }, tall = 37 * k;
     for (const m of marks) { m.more = `lantern ${m.i}`; font(700); const a = g.measureText(m.text).width; font(500); m.wide = Math.max(a, g.measureText(m.more).width) + 25 * k; m.x = right - m.wide - 7 * k; }
     const roof = head + 26 * k, base = foot - 21 * k, top = Math.max(now, far, yet ? 0 : last, 8), up = (i) => base - (i / top) * (base - roof), swing = 14 * k, mid = Math.max(Math.min(right * 0.7, ...marks.map((m) => m.x - 24 * k - swing)), wall + 14 * k + swing); // clear of the words
     // As many lanterns as there is room for, the last one always the one that was reached.
