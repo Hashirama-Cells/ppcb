@@ -1,4 +1,5 @@
 // The cards: what a run is made of, without drawing or sound. A first pick comes after a few lanterns, then another every few.
+// Also here: the burst of each firefly, and the lamps that change it.
 // Until the first card a flight is exactly the one in core.js. Everything random in the cards comes from a second generator, seeded by the flight's own.
 (function (root, make) { if (typeof module === "object" && module.exports) module.exports = make(require("./core.js")); else root.Wild = make(root.Core); })(typeof self !== "undefined" ? self : this, function (Core) {
   const { Game, W, EDGE, FAR, GRACE, STEP, SAFE, rng } = Core;
@@ -47,6 +48,23 @@
     snow: { lines: ["A dotted line shows where she goes.", "Reads slowly: two cards, not three."], line: true, cards: 2, open: true },
     gold: { lines: ["Shiny cards turn up much more often.", "But they only come every 6 lanterns."], shiny: 0.55, every: 6 },
   };
+  // Burst: a glow that fills with every catch and is let go by hand, when the player likes. Each firefly has its own.
+  const BURSTS = {
+    lime: { id: "bang", name: "Big Bang", line: "Big Bang: everything breaks." },
+    peach: { id: "rush", name: "Lunch Rush", line: "Lunch Rush: through 3, with bangs." },
+    ice: { id: "snap", name: "Cold Snap", line: "Cold Snap: nothing burns down." },
+    rose: { id: "love", name: "Love Bomb", line: "Love Bomb: bouncy walls. Bang!" },
+    snow: { id: "old", name: "Old Days", line: "Old Days: slow, dots, one free miss." },
+    gold: { id: "rain", name: "Gold Rush", line: "Gold Rush: sparks and shiny cards." },
+  };
+  // One lamp is carried at a time. None is better than another. cost: how much more the glow must hold; power: how strong a burst is.
+  const LAMPS = {
+    plain: { name: "Plain Lamp", line: "Nothing special.", cost: 1, power: 1 },
+    greedy: { name: "Greedy Lamp", line: "Sparks fill it. Catches: bullseyes.", cost: 1, power: 1 },
+    hot: { name: "Hot Lamp", line: "Stronger burst. Fills slower.", cost: 1.5, power: 1.5 },
+    quick: { name: "Quick Lamp", line: "Fills faster. Weaker burst.", cost: 0.67, power: 0.65 },
+    echo: { name: "Echo Lamp", line: "Bursts twice. Fills much slower.", cost: 1.8, power: 1 },
+  };
   // Rules a player can make harder before a run, each as often as liked.
   const HARD = {
     wick: { name: "Short Wick", line: "Lanterns burn out faster." },
@@ -72,11 +90,16 @@
     twist: { golden: 0.14, hands: 0.1, glass: 0.12 }, // chance of each at a pick, once it has been found
     rocket: [60, 40], reaches: [4, 6], rest: 6, // things a rocket costs, lanterns it climbs, seconds between two
     home: [20, 12], homeMore: 8, // things until Homesick works again, more after each time
+    // Burst. The glow holds first, then step more after every burst, up to cap: a catch gives 1, a bullseye 2.
+    glow: { first: 8, step: 2, cap: 16, echo: 3, half: 0.5, // an echo comes this long after, at this strength
+      time: { snap: 6, love: 8, old: 8 }, slow: { snap: 0.5, old: 0.6 }, // seconds, and how fast one still circles
+      reach: 520, rush: 3, lunch: 110, love: 150, walls: 9, sparks: 10, rain: 7, deal: 1.6 }, // Big Bang, Lunch Rush, Love Bomb, Gold Rush
     star: [46, 74], big: 34, egg: [140, 200], flop: [190, 250], cut: [165, 230], twin: 160, head: 150, wall: [0, 130], pinball: 170, company: [220, 290], // how far bangs reach
   };
   // Powers stack without end: past the two listed steps each one adds as much as the second did. Only bangs grow like that:
   // what keeps a firefly in the air (bounces, lanterns flown through, turns, a rocket's reach) stops at the second step.
   const grow = (a, n) => (n <= a.length ? a[n - 1] || 0 : a[a.length - 1] + (n - a.length) * (a[a.length - 1] - a[a.length - 2]));
+  const fresh = () => ({ fill: 0, used: 0, kind: "", last: "", t: 0, long: 0, echo: 0, rush: false, forgive: 0, shine: 0, rain: [] });
   const pack = (o) => JSON.stringify(o, (k, v) => (v === Infinity ? "inf" : v)), unpack = (t) => JSON.parse(t, (k, v) => (v === "inf" ? Infinity : v));
 
   class Wild extends Game {
@@ -85,6 +108,7 @@
     constructor(seed = 1, kind = false, opts = {}) {
       super(seed, kind); this.opts = opts; this.kit = KITS[opts.fly] || KITS.lime; this.hard = opts.hard || {}; this.wild = null; this.choice = null;
       this.left = { reroll: (opts.reroll || 0) + (this.kit.reroll || 0), toss: opts.toss || 0, hold: opts.hold || 0 };
+      this.burst = fresh(); this.redealt = false;
       for (const l of this.lanterns) this._fit(l);
       this.fly.radius = this.here.orbit; this.fly.spin = this.here.turn; this._place(true);
       if (this.kit.open || this.hardness) { this._open(); this.wild.due = this.kit.every || TUNE.first; }
@@ -102,20 +126,22 @@
     }
 
     _open() {
-      this.wild = { luck: rng(Math.floor(this.random() * 4294967296)), from: this.at, due: this.at, t: 0, powers: {}, combos: [], crack: null, stolen: null,
+      // The sky of one day is the same for everybody, whenever the cards open: then no lantern may depend on that moment.
+      const from = this.opts.day && !this.kit.open ? this.kit.every || TUNE.first : this.at;
+      this.wild = { luck: rng(this.opts.day ? Math.imul(this.opts.day, 2246822519) >>> 0 : Math.floor(this.random() * 4294967296)), from, due: this.at, t: 0, powers: {}, combos: [], crack: null, stolen: null,
         broken: 0, chain: 0, best: 0, meter: 0, need: TUNE.need[0], bonus: 0, cards: 0, offers: 0, saved: 0, moonsBroken: 0, charge: {}, homes: 0, gift: false, pity: false, cardsAt: 0, safe: 0, way: 0, open: 0, slivers: 0, turned: 0, rocketAt: 0, banned: [], held: null, glassed: false,
         stars: [], blasts: [], splinters: [], hits: [], foes: [], twin: null, rocket: null, next: 3, met: {}, quiet: 0, moon: null, moons: 0, moonAt: 0 };
-      for (const l of this.lanterns) if (l.i > this.at) this._glaze(l);
+      for (const l of this.lanterns) if (l.i > from) this._glaze(l);
       this.events.push({ type: "wild" });
     }
-    _hang() { super._hang(); if (!this.kit) return; const l = this.lanterns[this.lanterns.length - 1]; this._fit(l); if (this.wild) this._glaze(l); }
+    _hang() { super._hang(); if (!this.kit) return; const l = this.lanterns[this.lanterns.length - 1]; this._fit(l); if (this.wild && l.i > this.wild.from) this._glaze(l); }
     // Lanterns after the first card: a little kinder at first, then faster and faster, with glass stars below them.
     _glaze(l) {
       const w = this.wild, kind = this.hardness ? 0 : Math.max(0, 1 - (l.i - w.from) / TUNE.ease.over); // nobody who asked for it harder is helped
       l.reach += TUNE.ease.reach * kind; l.burn += TUNE.ease.burn * kind; l.turn += Math.min(TUNE.faster, TUNE.spin * Math.sqrt(Math.max(0, l.i - 40))) - TUNE.ease.turn * kind; l.reach -= Math.min(16, Math.max(0, l.i - 60) * 0.12);
       this._stars(l, TUNE.stars * (w.glassed ? 2 : 1));
     }
-    _stars(l, n) { const w = this.wild; for (let k = 0; k < n; k++) w.stars.push({ x: 14 + w.luck() * (W - 28), y: l.y - w.luck() * 185, gone: false }); }
+    _stars(l, n) { const w = this.wild, luck = this.opts.day ? rng((Math.imul(this.opts.day, 977) + Math.imul(l.i, 7919)) >>> 0) : w.luck; for (let k = 0; k < n; k++) w.stars.push({ x: 14 + luck() * (W - 28), y: l.y - luck() * 185, gone: false }); }
     // The rare one: the sky is glass from here on, and twice as full of things to break.
     _glass() { const w = this.wild; w.glassed = true; for (const l of this.lanterns) if (l.i > this.at) this._stars(l, TUNE.stars); this.events.push({ type: "glass" }); }
 
@@ -144,7 +170,9 @@
       if (w.cards && !w.combos.length) sure(pool.find((id) => !w.powers[id] && w.powers[this._other(id)])); // whoever has no pair yet is shown one
       while (cards.length < count && cards.length < pool.length) cards.push(this._draw(cards));
       if (gift) cards[0] = this._card(cards[0].id, true);
-      let take = again ? again.take : 1;
+      const shine = again ? again.shine || 0 : this.burst.shine; if (!again) this.burst.shine = 0; // Gold Rush
+      if (shine) cards.forEach((c, k) => { if (!c.shiny) cards[k] = this._card(c.id, true); });
+      let take = again ? again.take : shine > 1 ? 2 : 1;
       if (!again) {
         w.offers++; w.meter = 0;
         if (w.offers > 1 && twists.includes("hands") && r() < TUNE.twist.hands) take = 2;
@@ -153,7 +181,8 @@
       if (twists.includes("golden") && r() < TUNE.twist.golden) { const k = Math.floor(r() * cards.length); cards[k] = this._card(cards[k].id, true, true); }
       for (let k = cards.length - 1; k > 0; k--) { const j = Math.floor(r() * (k + 1)); [cards[k], cards[j]] = [cards[j], cards[k]]; }
       for (const c of cards) c.held = w.held === c.id;
-      this.choice = { cards, wait: again ? TUNE.lock : TUNE.shut + TUNE.lock, gift, take }; const f = this.fly; f.px = f.x; f.py = f.y; for (const l of this.lanterns) l.px = l.x; // the picture stands still
+      take = Math.min(take, cards.length);
+      this.choice = { cards, wait: again ? TUNE.lock : TUNE.shut + TUNE.lock, gift, take, shine }; const f = this.fly; f.px = f.x; f.py = f.y; for (const l of this.lanterns) l.px = l.x; // the picture stands still
       this.events.push({ type: "offer", cards, gift, take, again: !!again });
     }
     // Takes card n, but not in the first moments: such a tap was meant for flying. step() counts them.
@@ -169,10 +198,17 @@
     }
     // Three ways to push luck about, each only as often as the run allows.
     _may(how, n) { const q = this.choice; return !!q && q.wait <= 0 && !this.over && this.left[how] > 0 && (n === undefined || !!q.cards[n]); }
-    reroll() { if (!this._may("reroll")) return false; this.left.reroll--; const q = this.choice; this._offer(q.gift, { take: q.take }); return true; }
+    reroll() { if (!this._may("reroll")) return false; this.left.reroll--; const q = this.choice; this._offer(q.gift, { take: q.take, shine: q.shine }); return true; }
+    // Once in a run, when no reroll is left: other cards, for an ad the player chose.
+    canRedeal() { return !!this.choice && !this.over && !this.redealt && this.left.reroll <= 0; }
+    redeal() {
+      const q = this.choice; if (!this.canRedeal() || q.wait > 0) return false; const w = this.wild, old = q.cards.map((c) => c.id), banned = w.banned.slice(), stay = [w.held, w.cards ? null : this.opts.start]; // a kept card stays, and so does the one every first choice is promised
+      if (this._pool().filter((id) => !old.includes(id)).length >= (this.kit.cards || 3)) { w.banned.push(...old.filter((id) => !stay.includes(id))); } // none of the same again, if the deck has enough
+      this.redealt = true; this._offer(q.gift, { take: q.take, shine: q.shine }); w.banned = banned; return true;
+    }
     toss(n) {
       if (!this._may("toss", n)) return false; const w = this.wild, q = this.choice, gone = q.cards[n].id; if (this._pool().length <= q.cards.length) return false;
-      this.left.toss--; w.banned.push(gone); if (w.held === gone) w.held = null; const rest = q.cards.filter((c, k) => k !== n); q.cards[n] = this._draw(rest); q.wait = TUNE.lock;
+      this.left.toss--; w.banned.push(gone); if (w.held === gone) w.held = null; const rest = q.cards.filter((c, k) => k !== n); q.cards[n] = this._draw(rest); if (q.shine && !q.cards[n].shiny) q.cards[n] = this._card(q.cards[n].id, true); q.wait = TUNE.lock;
       this.events.push({ type: "offer", cards: q.cards, gift: q.gift, take: q.take, again: true }); return true;
     }
     hold(n) {
@@ -193,14 +229,16 @@
       const { random, opts, kit, hard, events, wild, fly, ...rest } = this;
       // Things still to be broken, by their place in the run; one that has left its list is kept whole.
       const name = (o) => { const k = o.kind ? wild.foes.indexOf(o) : o.reach ? (this.lantern(o.i) === o ? o.i : -1) : wild.stars.indexOf(o); return k < 0 ? ["o", o] : [o.kind ? "f" : o.reach ? "l" : "s", k]; };
-      return pack({ ...rest, opts, seed: random.state(), fly: { ...fly, skip: fly.skip && [...fly.skip] }, wild: wild && { ...wild, luck: wild.luck.state(), hits: wild.hits.map((h) => ({ at: h.at, o: name(h.o) })) } });
+      return pack({ ...rest, opts, seed: random.state(), fly: { ...fly, skip: fly.skip && [...fly.skip] }, wild: wild && { ...wild, luck: wild.luck.state(), hits: wild.hits.map((h) => ({ at: h.at, o: name(h.o), soft: h.soft })) } });
     }
     static load(text) {
       const { opts, seed, fly, wild, ...rest } = unpack(text), g = new Wild(1, rest.kind, opts);
       Object.assign(g, rest); g.random.state(seed); g.events.length = 0;
+      // A run kept before there were bursts has none: it starts with an empty glow. A damaged one does too.
+      const b = { ...fresh(), ...rest.burst }; g.burst = [b.fill, b.used, b.t, b.long, b.echo, b.forgive, b.shine].every(Number.isFinite) && Array.isArray(b.rain) ? { ...b, rain: b.rain.filter((q) => q && [q.x, q.y, q.ty, q.age].every(Number.isFinite)) } : fresh();
       g.fly = { ...fly, skip: fly.skip ? new Set(fly.skip) : undefined };
       g.wild = null; if (wild) { const luck = rng(0); luck.state(wild.luck); g.wild = { ...wild, luck, hits: [] };
-        for (const { at, o: [kind, n] } of wild.hits) { g.wild.hits.push({ o: kind === "f" ? g.wild.foes[n] : kind === "l" ? g.lantern(n) : kind === "s" ? g.wild.stars[n] : n, at }); } }
+        for (const { at, o: [kind, n], soft } of wild.hits) { g.wild.hits.push({ o: kind === "f" ? g.wild.foes[n] : kind === "l" ? g.lantern(n) : kind === "s" ? g.wild.stars[n] : n, at, soft }); } }
       if (g.choice) g.choice.wait = TUNE.lock;
       if (!g._whole()) throw new Error("not a run");
       return g;
@@ -253,6 +291,81 @@
     }
     _splinters(l, n, from, gap, life) { for (let k = 0; k < n; k++) { const a = from + k * gap; this.wild.splinters.push({ x: l.x, y: l.y, vx: Math.cos(a) * 750, vy: Math.sin(a) * 750, life }); } }
 
+    // ---- the burst. The glow fills by flying and is let go by hand. It does not fill while a burst runs, so none can feed the next.
+    get lamp() { return LAMPS[this.opts.lamp] || LAMPS.plain; }
+    glowNeed() { const g = TUNE.glow; return Math.round(Math.min(g.cap, g.first + g.step * this.burst.used) * this.lamp.cost); }
+    glowShare() { return Math.min(1, this.burst.fill / this.glowNeed()); }
+    bursting() { const b = this.burst; return b.t > 0 || b.echo > 0 || b.rush || b.rain.length > 0 || b.forgive > 0; } // a miss that is still to be forgiven counts too
+    canBurst() { return !this.over && !this.choice && !this.bursting() && !this.wild?.rocket && this.glowShare() >= 1; }
+    // How fast one circles, as a share: Cold Snap and Old Days slow it down.
+    get slowed() { const b = this.burst; return (b && b.t > 0 && TUNE.glow.slow[b.kind]) || 1; }
+    _feed(n) { if (n > 0 && !this.bursting()) this.burst.fill = Math.min(this.glowNeed(), this.burst.fill + n); }
+    fireBurst() {
+      if (!this.canBurst()) return false; const b = this.burst, f = this.fly, kind = (BURSTS[this.opts.fly] || BURSTS.lime).id;
+      if (!this.wild) { // before the first card: the sky is hung now, and the first pick stays where it was
+        this._open(); this.wild.due = Math.max(this.at + 1, this.kit.every || TUNE.first);
+        if (f.mode === "air") Object.assign(f, { skip: new Set(), arm: 0, since: 0, bounces: this.bounces, pierce: 0 });
+      }
+      b.used++; b.fill = 0; b.last = kind; this._fire(kind, this.lamp.power, false);
+      if (this.opts.lamp === "echo") b.echo = TUNE.glow.echo;
+      return true;
+    }
+    _fire(kind, k, echo) {
+      const w = this.wild, b = this.burst, f = this.fly, g = TUNE.glow;
+      this.events.push({ type: "burst", id: kind, power: k, echo, x: f.x, y: f.y });
+      if (kind === "bang") this._bigBang(k);
+      if (kind === "rush") this._rush(Math.max(1, Math.round(g.rush * k) - this.wear));
+      if (g.time[kind]) { b.kind = kind; b.t = b.long = g.time[kind] * k; }
+      if (kind === "love" && f.mode === "air" && !w.rocket) { f.bounces = this.bounces; this._redoom(); }
+      if (kind === "old" && !this.wear) b.forgive = 1; // very high up the old days are no help
+      if (kind === "rain") this._rain(Math.round(g.sparks * k));
+      if (kind === "rain" && !echo) { w.gift = true; w.cardsAt = w.t + g.deal; w.due = this.at + this.every; b.shine = k > 1 ? 2 : k < 1 ? 0 : 1; } // the next cards come at once, ahead of their time, not on top
+    }
+    // Everything on the screen that can break, breaks, the nearest first. Lanterns lose their glass but burn as long as before.
+    _bigBang(k) {
+      const w = this.wild, l = this.here, x = l.x, y = l.y + 150, r = TUNE.glow.reach * k, top = l.y + SEE * Math.max(1, k);
+      const far = (o) => Math.hypot(o.x - x, o.y - y), near = (o) => o.y < top && far(o) < r;
+      if (k > 1) for (let n = 0; n < 16; n++) w.stars.push({ x: 14 + w.luck() * (W - 28), y: l.y + 30 + w.luck() * (SEE - 40), gone: false }); // hot: more to break
+      for (const o of [...w.stars.filter((s) => !s.gone && near(s)), ...this.lanterns.filter((q) => q.i > this.at && !q.bare && near(q)), ...w.foes.filter(near)]) w.hits.push({ o, at: this.time + 0.05 + far(o) / 1400, soft: true });
+      this.events.push({ type: "blast", x, y, r: Math.min(r, 430), why: "burst" });
+    }
+    // Straight through the next n lanterns, each with a bang, onto the one after.
+    _rush(n) {
+      const w = this.wild, f = this.fly, to = this.at + n + 1, leaving = f.mode === "orbit" && !f.home, v = this.here.speed, a = this.aim();
+      while (this.lanterns[this.lanterns.length - 1].i < to + 1) this._hang();
+      w.rocket = { from: this.at, i: this.at + 1, to, rush: true }; this.burst.rush = true; w.twin = null; w.chain = 0; w.turned = 0; this.quick = -1;
+      if (f.mode !== "air") Object.assign(f, { mode: "air", vx: a.x * v, vy: a.y * v, px: f.x, py: f.y });
+      Object.assign(f, { home: false, air: 0, since: 0, doom: null, skip: new Set(), arm: 0, pierce: 0, bounces: this.bounces });
+      if (leaving) this._leave();
+    }
+    // Sparks fall from above: most onto the ring one circles, the rest along the way up.
+    _rain(n) {
+      const w = this.wild, l = this.here, next = this.lantern(this.at + 1) || l;
+      for (let i = 0; i < n; i++) {
+        const way = i % 5 > 2, a = i * 2.4 + w.luck(), u = 0.25 + 0.5 * w.luck();
+        const x = way ? l.x + (next.x - l.x) * u + (w.luck() - 0.5) * 40 : l.x + Math.cos(a) * l.orbit, ty = way ? l.y + (next.y - l.y) * u : l.y + Math.sin(a) * l.orbit;
+        this.burst.rain.push({ x: clamp(x, 14, W - 14), y: ty + 190 + i * 26, ty, age: 0 });
+      }
+    }
+    // After something changed in mid-air: will this flight still miss?
+    _redoom() {
+      const f = this.fly, p = this._trace(f.x, f.y, f.vx, f.vy, f.bounces, f.skip, (f.air - f.since) * this.here.speed, f.arm);
+      f.doom = p.lands || this.canTurn() ? null : { ...p, when: f.air + p.when, end: f.air + clamp(p.when + 0.2, 0.45, 1), told: false };
+    }
+    _glowStep(dt) {
+      const b = this.burst, f = this.fly;
+      if (b.t > 0 && (b.t = Math.max(0, b.t - dt)) === 0) this.events.push({ type: "burstend", id: b.kind });
+      if (b.echo > 0 && !b.t && (b.echo -= dt) <= 0) { // the echo waits for a burst that lasts to be over first
+        if (this.wild.rocket || f.home) b.echo = dt; else { b.echo = 0; this._fire(b.last, this.lamp.power * TUNE.glow.half, true); }
+      }
+      if (!b.rain.length) return;
+      for (const q of b.rain) {
+        q.age += dt; q.y = Math.max(q.ty, q.y - 300 * dt);
+        if (q.y - q.ty < 30 && Math.hypot(q.x - f.x, q.y - f.y) < 28) { q.age = Infinity; this.sparks++; this.events.push({ type: "spark", x: q.x, y: q.y }); }
+      }
+      b.rain = b.rain.filter((q) => q.age < TUNE.glow.rain && q.ty > this.here.y - 130);
+    }
+
     // ---- losing things
     _lose(id, by) {
       const w = this.wild, sore = id === "loser" ? w.powers.loser : this.has("loser"); if (!w.powers[id]) return;
@@ -273,6 +386,7 @@
       if (air && this.ready("home")) { w.charge.home = 0; w.homes++; this.events.push({ type: "homesick", x: f.x, y: f.y }); const n = this.has("home"); if (n > 1) this._blast(f.x, f.y, 100 + 40 * n, "home"); if (this.both("house")) { this.events.push({ type: "house", x: f.x, y: f.y }); this._all("house"); } return this._goBack(); }
       // Low down, the three forgiven misses come first: they cost no power.
       if (this.saves > 0 && this.climbed < SAFE) { w.twin = w.rocket = null; w.turned = 0; w.safe = 1; this._fresh(); super._end(why); if (why === "out") { this.fly.left = Math.max(2.5, this.here.burn); for (const m of w.foes.slice()) if (m.sits) this._kill(m); } return; }
+      if (air && this.burst.forgive) { this.burst.forgive = 0; this.events.push({ type: "forgiven", x: f.x, y: f.y }); return this._goBack(); } // Old Days
       if (!this._saved(why)) { const ate = why === "out" && w.foes.some((m) => m.sits); super._end(why); if (ate) this.events[this.events.length - 1].by = "moth"; return; }
       if (air) return this._goBack();
       this.here.lit = true; this.here.dead = false; f.left = Math.max(2.5, this.here.burn); this._fresh();
@@ -299,7 +413,9 @@
         if (why) return { lands: false, near, when, which, why };
       }
     }
-    get bounces() { const own = this.kit.bounce || 0, n = this.has("rubber"), more = [0, 1, 3][Math.min(2, n)]; return Math.max(0, (this.both("pinball") ? Math.max(6, own + more + 3) : own + more) - this.wear); }
+    // Lanterns from one pick to the next; high up they lie further apart.
+    get every() { return (this.kit.every || TUNE.every) + Math.floor(Math.max(0, this.at - 30) / 12); }
+    get bounces() { if (this.burst?.t > 0 && this.burst.kind === "love") return Math.max(0, TUNE.glow.walls - this.wear); const own = this.kit.bounce || 0, n = this.has("rubber"), more = [0, 1, 3][Math.min(2, n)]; return Math.max(0, (this.both("pinball") ? Math.max(6, own + more + 3) : own + more) - this.wear); }
     // Very high up, walls and lanterns grow hard: each step takes away a bounce and a lantern flown through. So no build lasts for ever.
     get wear() { return Math.max(0, Math.floor((this.at - TUNE.far) / TUNE.wear) + 1); }
     _ahead() {
@@ -368,21 +484,25 @@
     }
 
     step() {
-      const w = this.wild, f = this.fly, dt = STEP; if (!w) return super.step(); if (this.over) return;
+      const w = this.wild, f = this.fly, dt = STEP, had = this.sparks, greedy = this.opts.lamp === "greedy";
+      if (!w) { super.step(); if (greedy) this._feed(this.sparks - had); return; } if (this.over) return;
       if (this.choice) { this.choice.wait = Math.max(0, this.choice.wait - dt); return; }
-      w.t += dt; w.safe -= dt;
+      const busy = this.bursting(); w.t += dt; w.safe -= dt; this._glowStep(dt);
       if (f.mode === "air") {
         this.time += dt; f.px = f.x; f.py = f.y; f.air += dt; for (const l of this.lanterns) { l.px = l.x; l.x = this._swing(l, this.time); }
         if (w.rocket) this._rocketStep(); else this._airStep();
       } else {
         w.tick = (w.tick || 0) + 1; if (w.way < TUNE.way && !f.home && w.tick % 3 === 0) this._look(3 * dt);
         if (w.way < TUNE.way) f.left = Math.max(f.left, 2.5 * dt); // the last glow holds until there was a way off
-        super.step();
+        const l = this.here, turn = l.turn, slow = this.slowed;
+        if (slow < 1) { l.turn = turn * slow; if (this.burst.kind === "snap") f.left += dt; } // Cold Snap: nothing burns down
+        super.step(); l.turn = turn;
       }
+      if (greedy && !busy) this._feed(this.sparks - had);
       if (this.over || this.choice) return; this._world(); if (this.over) return;
       if (f.mode !== "orbit" || f.home) return;
       const due = this.at >= w.due, more = (w.gift || w.meter >= w.need) && w.t >= w.cardsAt; if (!due && !more) return; // a pick every few lanterns, and one more for breaking a lot
-      const every = (this.kit.every || TUNE.every) + Math.floor(Math.max(0, this.at - 30) / 12); w.due = due ? this.at + every : Math.max(w.due, this.at + 3); // high up they lie further apart
+      w.due = due ? this.at + this.every : Math.max(w.due, this.at + 3);
       if (!due && !w.gift) { const k = ++w.bonus; w.need = TUNE.need[0] + TUNE.need[1] * k + TUNE.need[2] * k * k; }
       const g = w.gift; w.gift = false; this._offer(g);
     }
@@ -391,7 +511,7 @@
       const x = l.x + (last ? (f.x < l.x ? -1 : 1) * l.orbit : 0) - f.x, y = l.y - f.y, d = Math.hypot(x, y) || 1;
       f.vx = x / d * 1000; f.vy = y / d * 1000; f.x += x / d * Math.min(v, d); f.y += y / d * Math.min(v, d); this._brush(f.x, f.y, 60 + 40 * Math.max(0, this.has("rocket") - 2)); this._sparks();
       if (last && (d <= v || Math.hypot(l.x - f.x, l.y - f.y) < l.reach + GRACE)) { f.vx *= l.speed / 1000; f.vy *= l.speed / 1000; w.rocket = null; return this._catch(l); } // far up a ring can be smaller than the circle it is flown to: arriving counts
-      if (!last && d <= v) { this._crackLantern(l, true); this._passed(l); w.rocket.i++; }
+      if (!last && d <= v) { this._crackLantern(l, true); this._passed(l); if (w.rocket.rush) this._blast(l.x, l.y, TUNE.glow.lunch, "rush", 0); w.rocket.i++; }
     }
     _passed(l) { const c = this.has("cut"); if (c && !l.sulks) { l.sulks = true; this._blast(l.x, l.y, grow(TUNE.cut, c), "cut"); } }
     _sparks() { const f = this.fly; for (const b of this.bits) if (!b.taken && Math.hypot(b.x - f.x, b.y - f.y) < 24) { b.taken = true; this.sparks++; this.events.push({ type: "spark", x: b.x, y: b.y }); } }
@@ -399,6 +519,7 @@
       if (!(b.bounces > 0 && ((b.x < 4 && b.vx < 0) || (b.x > W - 4 && b.vx > 0)))) return;
       b.vx = -b.vx; b.bounces--; b.arm = TUNE.sprung; this.events.push({ type: "bounce", x: b.x, y: b.y, who }); this._smash("wall", b.x, b.y);
       const n = this.has("rubber"), r = this.both("pinball") ? TUNE.pinball + 30 * n : n > 1 && grow(TUNE.wall, n); if (r) this._blast(b.x, b.y, r, "rubber");
+      const u = this.burst; if (u.t > 0 && u.kind === "love") this._blast(b.x, b.y, TUNE.glow.love * Math.sqrt(u.long / TUNE.glow.time.love), "love");
     }
     _airStep() {
       const w = this.wild, f = this.fly, dt = STEP, t = w.twin, low = this.here.y - 230;
@@ -429,9 +550,10 @@
       this._catch(l);
     }
     _catch(l) {
-      const w = this.wild, from = this.at, passed = this.lanterns.filter((q) => q.i > from && q.i < l.i); super._catch(l);
-      if (!w) { if (this.at >= (this.kit.every || TUNE.first)) this._open(); return; }
+      const w = this.wild, from = this.at, passed = this.lanterns.filter((q) => q.i > from && q.i < l.i), busy = this.bursting(); super._catch(l);
       const e = this.events[this.events.length - 1];
+      this.burst.rush = false; if (!busy) this._feed(e.isBullseye ? 2 : this.opts.lamp === "greedy" ? 0 : 1); // the glow
+      if (!w) { if (this.at >= (this.kit.every || TUNE.first)) this._open(); return; }
       w.twin = null; this._fresh(TUNE.late); w.turned = 0; if (w.moon && e.isBullseye && (w.moon.left -= TUNE.eye) <= 0) this._moonBreaks(); // dead center cracks a big piece off: the whole of the first moon
       for (const q of passed) { this._crackLantern(q, true); this._passed(q); }
       const bird = w.foes.find((m) => m.kind === "magpie" && m.id && m.i <= l.i); if (bird && (bird.i === l.i)) this._kill(bird); // she sits here
@@ -456,7 +578,7 @@
         const l = this.lanterns.find((q) => q.i > this.at && !q.bare && Math.hypot(q.x - s.x, q.y - s.y) < 30); if (l) { s.life = 0; this._crackLantern(l); }
       }
       w.splinters = w.splinters.filter((s) => s.life > 0);
-      for (const h of w.hits.filter((q) => q.at <= this.time)) { if (h.o.kind) this._kill(h.o); else if (h.o.reach) { if (h.o.i > this.at) this._crackLantern(h.o); } else this._breakStar(h.o); } w.hits = w.hits.filter((q) => q.at > this.time);
+      for (const h of w.hits.filter((q) => q.at <= this.time)) { if (h.o.kind) this._kill(h.o); else if (h.o.reach) { if (h.o.i > this.at) { const burn = h.o.burn; this._crackLantern(h.o); if (h.soft) h.o.burn = burn; } } else this._breakStar(h.o); } w.hits = w.hits.filter((q) => q.at > this.time);
       const due = w.blasts.filter((b) => b.at <= this.time); if (due.length) { w.blasts = w.blasts.filter((b) => b.at > this.time); for (const b of due) this._bang(b); }
       if (w.stars.length > 90) w.stars = w.stars.filter((s) => !s.gone && s.y > here.y - 230);
       this._moonStep();
@@ -520,10 +642,10 @@
 
     // The second chance: with every power still there, a new crack, and the trouble gone.
     revive() {
-      if (!super.revive()) return false; const w = this.wild; if (!w) return true;
+      if (!super.revive()) return false; const w = this.wild; Object.assign(this.burst, { t: 0, echo: 0, rush: false, rain: [], forgive: 0, shine: w && w.gift ? this.burst.shine : 0 }); if (!w) return true; // a Gold Rush pick still to come stays shiny
       Object.assign(w, { foes: [], blasts: [], splinters: [], hits: [], twin: null, rocket: null, stolen: null, turned: 0, safe: 1.5, next: 3 }); this._fresh(); if (w.moon) w.moon.wait = Math.max(w.moon.wait, 6);
       this._crackOne(); return true;
     }
   }
-  return { Wild, POWERS, COMBOS, THREATS, KITS, HARD, TUNE, SEE };
+  return { Wild, POWERS, COMBOS, THREATS, KITS, BURSTS, LAMPS, HARD, TUNE, SEE };
 });

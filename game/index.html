@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Duskfly</title>
-<meta name="claude:search" content="A one-tap arcade game for phones. A firefly circles glowing paper lanterns above a fir forest at dusk; tap to let go and fly to the next lantern, pick a power card every few lanterns, climb through night, northern lights and dawn, and collect sparks to unlock other fireflies. Endless jumper, casual timing game.">
+<meta name="claude:search" content="A one-tap arcade game for phones. A firefly circles glowing paper lanterns above a fir forest at dusk; tap to let go and fly to the next lantern, pick a power card every few lanterns, fill a glow meter and burst, climb through night, northern lights and dawn, and collect sparks to unlock other fireflies and lamps. Daily gift and today's sky. Endless jumper, casual timing game.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap" media="print" onload="this.media='all'">
 <style>
@@ -44,6 +44,28 @@ button:focus-visible{outline:3px solid #fff;outline-offset:4px;border-radius:12p
 .pile{display:flex;margin:3px 0 0 -2px}.pile i{position:relative;flex:1;max-width:24px;aspect-ratio:1}.pile svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
 .paper{color:var(--dark);--face:var(--cream);--rim:#fffaf0;--side:#b9a67f;--empty:#d3c197}
 
+/* the burst: a round piece of paper that fills, in the corner a thumb reaches */
+#burst{position:fixed;right:calc(var(--safe-r) + 10px);bottom:calc(var(--safe-b) + 14px);width:80px;height:80px;display:grid;place-items:center;align-content:center;color:#fff1d2;pointer-events:none;--face:#0f3b44;--rim:#3d7f80;--side:#051c23;opacity:.88;border-radius:50%;touch-action:none;transition:opacity .2s}
+#burst .gauge{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);fill:none;stroke-width:8}#burst .gauge circle{stroke:#061f26}#burst .gauge .fill{stroke:#ffd98a;stroke-dasharray:100;stroke-dashoffset:100}
+#burst i{display:block;width:38px;height:38px;position:relative}#burst i svg{display:block;width:100%;height:100%;overflow:visible}
+#burst b{display:none;position:relative;font-size:21px;line-height:.9;font-weight:900}
+#burst.full.armed{pointer-events:auto}#burst.full{opacity:1;--face:var(--leaf);--rim:#f6ffc9;--side:#7f9a28;color:var(--dark)}#burst.full .gauge{display:none}#burst.full b{display:block}#burst.full i{width:34px;height:34px;margin-top:-2px}
+#burst.full:active{transform:translate(1px,3px)}
+#burst.running .gauge .fill{stroke:#a8ecff}#burst.held .gauge .fill{stroke:var(--leaf)}
+#burst-tip{display:none;pointer-events:none;position:absolute;right:0;bottom:calc(100% + 12px);padding:6px 12px 8px;font-size:19px;font-weight:500;line-height:1.15;text-align:center;white-space:nowrap;color:#ffb084;background:#0d0713d9;clip-path:polygon(0 6%,40% 0,99% 5%,100% 92%,55% 100%,1% 95%)}#burst.full.new #burst-tip{display:block}
+/* the daily gift */
+#gift .page{display:grid;justify-items:center;gap:10px;padding:22px 22px 24px;text-align:center;width:min(310px,100%)}
+#gift h2{margin:0;font-size:36px;line-height:1;--back:#cdb98f}#gift .word .thick{stroke-width:0;transform:translate(3px,5px)}#gift .word .fall{display:none}
+#gift p{margin:0;font-size:18px;position:relative}
+.gift-sum{display:flex;align-items:center;gap:10px;margin:2px 0 6px!important}.gift-sum .spark{width:54px;height:54px}.gift-sum b{font-size:58px!important;line-height:1;font-weight:900}
+#gift .btn.gift{margin-top:8px}
+/* the lamps, under the fireflies */
+#lamps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:10px;position:relative}
+#lamps button{display:grid;place-items:center;height:46px;border-radius:9px 12px 8px 11px;background:#e0d0a8;box-shadow:2px 3px 0 #b9a67f}
+#lamps button svg{width:34px;height:36px;overflow:visible}#lamps button.shut svg{opacity:.38;filter:grayscale(1)}#lamps button.shut{background:none;box-shadow:none;border:2px dashed #a8966e}
+#lamps button[aria-pressed=true]{background:#2f706e;box-shadow:2px 3px 0 #12303a}#lamps button.front{outline:3px solid #a63c18}
+#lamp-text{margin:7px 0 0!important;min-height:1.25em;font-size:15.5px;line-height:1.2;text-align:center;position:relative}
+
 /* over the flight */
 #hud{position:fixed;inset:calc(var(--safe-t) + 12px) calc(var(--safe-r) + 14px) auto calc(var(--safe-l) + 14px);display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
 .purse{display:inline-flex;align-items:center;gap:6px;min-height:42px;padding:2px 13px 0 9px;font-weight:900;font-size:20px;font-variant-numeric:tabular-nums}
@@ -59,7 +81,7 @@ button:focus-visible{outline:3px solid #fff;outline-offset:4px;border-radius:12p
 
 /* with cards: the powers hang under the score, and the sky may turn to glass */
 #top.glass{top:calc(var(--safe-t) + 16px)}#top.glass #score{font-size:58px}
-#top.glass #note{width:max-content;margin:7px auto 0;padding:5px 12px 7px;font-size:21px;white-space:nowrap;background:#0d0713c7;clip-path:polygon(0 6%,40% 0,99% 5%,100% 92%,55% 100%,1% 95%)}#top.glass #note.loud{font-size:27px;color:#ffb084}#top.glass #note.two{width:min(340px,96vw);font-size:20px;white-space:normal}#top.glass #note.low{position:fixed;left:50%;top:var(--low);margin:0;transform:translateX(-50%)}#top.flip #score{visibility:hidden}#top.glass #note:not(.on){transition:opacity .08s}#top.dealing #note{visibility:hidden}
+#top.glass #note{width:max-content;margin:7px auto 0;padding:5px 12px 7px;font-size:21px;white-space:nowrap;background:#0d0713c7;clip-path:polygon(0 6%,40% 0,99% 5%,100% 92%,55% 100%,1% 95%)}#top.glass #note.loud{font-size:27px;color:#ffb084}#top.glass #note.two{width:min(340px,96vw);font-size:20px;white-space:normal}#top.glass #note.low{position:fixed;left:50%;top:var(--low);margin:0;transform:translateX(calc(-50% - var(--shift,0px)))}#top.flip #score{visibility:hidden}#top.glass #note:not(.on){transition:opacity .08s}#top.dealing #note{visibility:hidden}
 #kit{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 3px;width:max-content;max-width:276px;margin:2px auto 0;padding:4px 9px 9px;background:#0d0713b8;clip-path:polygon(0 5%,46% 0,99% 4%,100% 93%,60% 100%,1% 96%)}
 #kit.bare{background:#b3301d}
 .duo{display:flex;gap:1px;padding:0 1px;background:linear-gradient(#0000 34%,#fff1d2 34% 66%,#0000 66%)}
@@ -120,6 +142,9 @@ h1{margin:0;font-size:0}
 #open-book{position:relative;display:grid;justify-items:center;align-content:center;gap:0;width:76px;min-height:76px;padding:6px 4px 4px;font-weight:700;line-height:1.05;pointer-events:auto;transition:transform .06s;rotate:2.2deg}
 #open-book b{font-size:19px}#open-book small{font-size:14px}#open-book svg.icon{width:28px;height:28px}#open-book:active{transform:translate(1px,3px)}
 #open-book.ready{--face:var(--leaf);--rim:#f4ffc0;--side:#7f9a28}
+#open-sky{position:absolute;top:calc(var(--safe-t) + 11px);left:50%;translate:-50% 0;display:grid;justify-items:center;align-content:center;min-height:46px;max-width:calc(100vw - 180px);padding:3px 16px 2px;line-height:1.05;white-space:nowrap;pointer-events:auto;rotate:1.2deg;transition:transform .06s}
+#open-sky b{font-size:18px}#open-sky small{font-size:14px}#open-sky:active{transform:translate(1px,3px)}
+@media(max-height:520px) and (orientation:landscape){#open-sky{left:auto;right:calc(var(--safe-r) + 80px);translate:none}} /* a phone on its side: the title stands where this was */
 #fresh-run{position:absolute;bottom:calc(var(--safe-b) + 116px);left:50%;translate:-50% 0;min-height:46px;padding:4px 20px 2px;font-size:19px;white-space:nowrap;pointer-events:auto;rotate:-1.6deg}
 #home.gone #fresh-run{visibility:hidden}
 
@@ -151,6 +176,7 @@ h1{margin:0;font-size:0}
 /* what pushes luck about, under the cards */
 #luck{display:flex;justify-content:center;gap:9px;width:min(372px,100%);margin-top:11px}
 #luck button{flex:1;min-height:48px;padding:3px 6px 2px;font-size:17px;line-height:1.05;color:#fff1d2;background:#4a2453;border-radius:7px 11px 6px 10px;box-shadow:3px 4px 0 #14081a;pointer-events:auto}
+#luck button[data-luck=ad]{color:#33160c;background:#ffbe8c;box-shadow:3px 4px 0 #5e2412}#luck button[data-luck=ad] span{display:block}#luck button[data-luck=ad] b,#luck button[data-luck=ad] small{display:block}#luck button[data-luck=ad] small{display:flex;align-items:center;justify-content:center;gap:4px;font-size:14px;font-weight:500}#luck button[data-luck=ad] .icon{width:12px;height:12px}
 #luck button:nth-child(2){rotate:1.2deg}#luck button:nth-child(odd){rotate:-1deg}#luck i{font-style:normal;margin-left:5px;color:var(--leaf)}#luck button[aria-pressed=true]{color:#12303a;background:var(--leaf)}
 #cards.down #luck{opacity:.4}#cards.gone #luck{visibility:hidden}#cards.arming .card{outline:3px dashed var(--leaf);outline-offset:2px}
 .deck .card:nth-child(1){rotate:-.9deg}.deck .card:nth-child(2){rotate:.7deg}.deck .card:nth-child(3){rotate:-.4deg}
@@ -217,7 +243,7 @@ h1{margin:0;font-size:0}
 .head{display:flex;justify-content:space-between;align-items:center}
 .count{display:flex;align-items:center;gap:4px;font-weight:900;font-size:21px;font-variant-numeric:tabular-nums}
 #shop .word .thick{stroke-width:0;transform:translate(3px,5px)}#shop .word .fall,#ad .word .fall{display:none}#ad .word .thick{stroke-width:0;transform:translate(3px,5px)}
-#hero{display:block;width:100%;height:clamp(0px,calc(100vh - 602px - var(--safe-t) - var(--safe-b)),270px);margin:9px 0 8px}
+#hero{display:block;width:100%;height:clamp(0px,calc(100vh - 727px - var(--safe-t) - var(--safe-b)),250px);margin:9px 0 8px}
 .label{display:flex;align-items:center;justify-content:space-between;gap:10px}
 #hero-name{font-size:31px;line-height:1}
 #shop-text{font-size:16px;line-height:1.25}
@@ -225,7 +251,7 @@ h1{margin:0;font-size:0}
 #flies{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:9px -4px 0}
 #flies button{display:grid;justify-items:center;align-content:start;padding:4px 4px 5px;font-size:15px;line-height:1.15;transition:transform .06s}
 #flies button:active{transform:translateY(2px)}
-#flies canvas{width:100%;height:clamp(38px,7.6vh,70px)}
+#flies canvas{width:100%;height:clamp(38px,6.6vh,70px)}
 #flies strong{margin-top:4px;font-size:17px;font-weight:900}
 #flies b{display:inline-flex;align-items:center;gap:2px;min-height:18px;font-weight:700}#flies b .spark{width:18px;height:18px;margin-top:-2px}
 #flies b.mine{color:#33505a}
@@ -248,11 +274,12 @@ h1{margin:0;font-size:0}
 @media(max-width:374px){#home .row{gap:9px}#open-shop{gap:9px;padding:8px 12px 7px 7px}#open-shop canvas{width:60px}#open-shop .pile{width:128px}#open-book{width:62px}.card strong{font-size:23px}.card em{font-size:15.500px}.in{grid-template-columns:70px minmax(0,1fr);gap:10px}.card .pic svg{width:70px;height:72px}#deal{font-size:28px}.page{--in:6px}.sheet{padding-inline:10px 12px}#said{font-size:15px}#said p:first-child{font-size:17px}}
 @media(max-height:700px){#top.glass{top:calc(var(--safe-t) + 10px)}#top.glass #score{font-size:50px}#deal{margin-bottom:7px}.pw{width:27px;height:27px}#kit{max-width:min(304px,96vw);gap:3px;padding:4px 7px 8px}#top.dealing .pw{width:25px;height:25px}#top.dealing #kit{max-width:98vw;padding-inline:3px;gap:2px}#top.glass #note{margin-top:4px;padding:3px 10px 5px;font-size:19px}#top.glass #note.loud{font-size:23px}#top.glass #note.two{font-size:18px}.deck{gap:9px}#haul{margin-top:5px}#haul i{width:25px;height:26px}#haul.short{height:26px}#combo{top:24vh}
 .ground{gap:8px;padding-bottom:calc(var(--in) + 9px)}.btn.main{min-height:62px;font-size:32px}.btn.gift{min-height:48px;margin-bottom:2px}.btn.gift small{font-size:14px}.quiet{margin-top:15px;gap:8px}.quiet button{min-height:48px}
+#burst{width:72px;height:72px}#burst i{width:34px;height:34px}#burst.full i{width:30px;height:30px}#burst b{font-size:19px}
 #home>div:first-child{top:calc(27vh + var(--safe-t)/2)}#start{top:calc(53vh + var(--safe-t)/2);font-size:35px}#score{font-size:68px}#top{top:calc(var(--safe-t) + 22px)}
 .tale{padding-top:calc(var(--in) + 11px)}#headline{font-size:28px}#headline.long{font-size:25px}#final{font-size:98px;margin-bottom:6px}#final.long{font-size:80px}#final.wide{font-size:62px}
 .record #headline{font-size:24px}.record #final{font-size:84px;margin:10px 0 18px 20px}.record #final.long{font-size:66px;margin:10px 0 20px 10px}.record #final.wide{font-size:54px}
 #next{min-height:48px;grid-template-columns:54px 1fr}#next canvas{width:54px;height:44px}#unlock{min-height:48px}
-#shop .page{padding:14px 16px 15px}#shop h2{font-size:29px}#hero{height:clamp(0px,calc(100vh - 500px - var(--safe-t) - var(--safe-b)),150px);margin:6px 0 5px}#hero-name{font-size:27px}#hero-bar{width:124px}#flies{gap:3px;margin-top:4px}#flies button{padding:3px 4px 4px}#flies strong{font-size:16px;margin-top:3px}#shop-text{font-size:15px}#close-shop{min-height:50px}.pair{gap:24px;margin-top:7px}}
+#shop .page{padding:10px 16px 11px}#shop h2{font-size:29px}#hero{height:clamp(0px,calc(100vh - 610px - var(--safe-t) - var(--safe-b)),120px);margin:4px 0 3px}#lamps{margin-top:4px;gap:5px}#lamps button{height:34px}#lamps button svg{width:28px;height:29px}#lamp-text{margin-top:3px!important;font-size:14px}#earn{min-height:42px}#hero-name{font-size:27px}#hero-bar{width:124px}#flies{gap:3px;margin-top:4px}#flies button{padding:3px 4px 4px}#flies strong{font-size:16px;margin-top:3px}#shop-text{font-size:14.5px;line-height:1.18}#close-shop{min-height:46px}.pair{gap:24px;margin-top:7px}}
 @media(max-height:600px){#end .page{height:min(95%,640px)}}
 @media(max-height:460px){#top{top:calc(var(--safe-t) + 6px)}#score{font-size:58px}#note{font-size:21px}#note.loud{font-size:28px}
 #home>div:first-child{top:26vh;width:min(320px,56vh)}#best{left:112%;top:84%}#start{top:52vh;font-size:31px}#home .row{position:absolute;left:calc(var(--safe-l) + 18px);bottom:calc(var(--safe-b) + 16px)}#fresh-run{left:auto;translate:none;right:calc(var(--safe-r) + 20px);bottom:calc(var(--safe-b) + 22px)}
@@ -293,16 +320,23 @@ h1{margin:0;font-size:0}
 <div id="hud"><span class="purse" id="purse" data-cut="chip"><svg class="spark" id="purse-spark" viewBox="0 0 28 28" aria-hidden="true"><use href="#i-spark"/></svg><span id="sparks">0</span></span><button class="round" id="sound" data-cut="disc" aria-pressed="true" aria-label="Sound"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.800l4.600-.300L13 3.800l.400 16.400-6.200-4.600-4.700-.200z"/><path class="wave" d="M16.400 8.600l1.600 3.300-1.500 3.500M19.400 5.600l2.600 6.200-2.400 6.600"/><path class="off" d="M16 8.800l6 6.600M22 8.600l-6 6.800"/></svg></button><button class="round" id="pause" data-cut="disc" aria-label="Pause" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pause"/></svg></button></div>
 <div id="top" hidden><div id="score">0</div><div id="kit" role="img" hidden></div><div id="meter" aria-hidden="true" hidden><i></i></div><div id="note" role="status"></div></div>
 <div id="combo" role="status" hidden></div>
-<div id="cards" role="group" aria-label="Pick one power" hidden><h2 id="deal"></h2><div class="deck"><button class="card" data-cut="slab"><span class="in"><i class="pic"></i><span><strong></strong><em></em><small></small></span></span><span class="back"></span></button><button class="card" data-cut="slab"><span class="in"><i class="pic"></i><span><strong></strong><em></em><small></small></span></span><span class="back"></span></button><button class="card" data-cut="slab"><span class="in"><i class="pic"></i><span><strong></strong><em></em><small></small></span></span><span class="back"></span></button></div><div id="luck" hidden><button type="button" data-luck="reroll"><b></b><i></i></button><button type="button" data-luck="hold"><b></b><i></i></button><button type="button" data-luck="toss"><b></b><i></i></button></div></div>
+<button id="burst" type="button" data-cut="disc" aria-label="Burst" hidden><svg class="gauge" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="43"/><circle class="fill" cx="50" cy="50" r="43" pathLength="100"/></svg><i id="burst-lamp"></i><b>Burst!</b><span id="burst-tip">Full glow!<br>Tap to burst.</span></button>
+<div id="cards" role="group" aria-label="Pick one power" hidden><h2 id="deal"></h2><div class="deck"><button class="card" data-cut="slab"><span class="in"><i class="pic"></i><span><strong></strong><em></em><small></small></span></span><span class="back"></span></button><button class="card" data-cut="slab"><span class="in"><i class="pic"></i><span><strong></strong><em></em><small></small></span></span><span class="back"></span></button><button class="card" data-cut="slab"><span class="in"><i class="pic"></i><span><strong></strong><em></em><small></small></span></span><span class="back"></span></button></div><div id="luck" hidden><button type="button" data-luck="reroll"><b></b><i></i></button><button type="button" data-luck="hold"><b></b><i></i></button><button type="button" data-luck="toss"><b></b><i></i></button><button type="button" data-luck="ad"><span><b>New cards</b><small><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg>Watch an ad</small></span></button></div></div>
 <div id="home">
   <div><h1><span class="said">Duskfly</span><span id="logo"></span></h1><i id="lamp"></i><canvas id="logo-fly" aria-hidden="true"></canvas><p id="best" class="paper" data-cut="chip"><span></span></p></div>
+  <button id="open-sky" class="paper" data-cut="chip"><b>Today's sky</b> <small></small></button>
   <p id="start"><span id="start-text"></span></p>
   <div class="row"><button id="open-shop" class="paper" data-cut="chip"><canvas id="tag-fly" aria-hidden="true"></canvas><span><b id="tag-name"></b> <small id="tag-more"></small><span class="pile" id="tag-bar" aria-hidden="true"></span></span></button><button id="open-book" class="paper" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.4 5.3Q7 3.2 11.5 5.8L11.7 20.6Q7.2 18 2.9 19.6zM12.8 5.7Q17 3 21.8 4.7L21.3 19.2Q16.8 18.2 12.9 20.7z"/></svg><b>Book</b><small></small></button></div>
   <button id="fresh-run" class="paper" data-cut="chip" hidden><span>New run</span></button>
 </div>
+<div id="gift" class="sheet" hidden><div class="page paper" data-cut="page" role="dialog" aria-labelledby="gift-title">
+  <h2 id="gift-title"></h2><p id="gift-days"></p>
+  <p class="gift-sum"><svg class="spark" viewBox="0 0 28 28" aria-hidden="true"><use href="#i-spark"/></svg><b id="gift-sum"></b><span class="said"> sparks</span></p>
+  <button class="btn main flat" id="gift-take" data-cut="slab" data-say="Take"></button>
+  <button class="btn gift" id="gift-double" data-cut="ticket"><i><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg></i><span><b>Double it</b><small>Watch an ad</small></span></button></div></div>
 <div id="paused" class="sheet" hidden><div class="page" data-cut="page" role="dialog" aria-label="Paused"><canvas class="scene" id="rest" aria-hidden="true"></canvas>
   <div class="tale"><h2 id="paused-title"></h2><p id="paused-text"></p></div>
-  <div class="ground"><button class="btn main flat" id="resume" data-cut="slab" data-say="Keep playing"></button><div class="quiet"><button id="quit" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></button><button data-switch="sound" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.800l4.600-.300L13 3.800l.400 16.400-6.200-4.600-4.700-.200z"/><path class="wave" d="M16.400 8.600l1.600 3.300-1.500 3.500M19.400 5.600l2.600 6.200-2.400 6.600"/><path class="off" d="M16 8.800l6 6.600M22 8.600l-6 6.800"/></svg><span></span></button><button data-switch="buzz" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M8 2.500l8.200-.300.900 1.100.200 17.300-1 1-8.300.200-1-1L6.900 3.600zM9 5l.100 11.600 6-.200L15 4.800zM11 18.200l.100 1.700 2-.100-.100-1.700z"/><path class="wave" d="M4 8.200Q2.400 12 4.100 15.800M1.500 6.200Q-.800 12 1.600 17.800M20.200 8.200Q21.800 12 20.300 15.800M22.600 6.200Q24.900 12 22.700 17.800"/><path class="off" d="M2.500 3.500l19 17.400"/></svg><span></span></button></div></div></div></div>
+  <div class="ground"><button class="btn main flat" id="resume" data-cut="slab" data-say="Keep playing"></button><div class="quiet"><button id="quit" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></button><button data-switch="sound" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.800l4.600-.300L13 3.800l.400 16.400-6.200-4.600-4.700-.200z"/><path class="wave" d="M16.400 8.600l1.600 3.300-1.500 3.500M19.400 5.600l2.600 6.200-2.400 6.600"/><path class="off" d="M16 8.800l6 6.600M22 8.600l-6 6.800"/></svg><span></span></button><button data-switch="music" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.300 5.200L20.400 2.600l.100 13.600a3.300 2.800-15 1 1-2.200-2.700l-.100-6.900-7.700 1.700.1 10.200a3.300 2.800-15 1 1-2.200-2.700z"/><path class="off" d="M3 3.500l18 17"/></svg><span></span></button><button data-switch="buzz" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M8 2.500l8.200-.300.900 1.100.200 17.300-1 1-8.300.200-1-1L6.900 3.600zM9 5l.100 11.600 6-.200L15 4.800zM11 18.200l.100 1.700 2-.100-.100-1.700z"/><path class="wave" d="M4 8.200Q2.400 12 4.100 15.800M1.500 6.200Q-.800 12 1.600 17.800M20.200 8.200Q21.800 12 20.300 15.800M22.600 6.200Q24.900 12 22.700 17.800"/><path class="off" d="M2.500 3.500l19 17.400"/></svg><span></span></button></div></div></div></div>
 <div id="end" class="sheet" hidden><div class="page" data-cut="page" role="dialog" aria-labelledby="headline"><canvas class="scene" id="climb" role="img" aria-label="How high you climbed"></canvas>
   <div class="tale"><div id="stamp" data-cut="ribbon"><h2 id="headline"></h2></div><div id="final"></div><div id="said"><p><span id="end-best"></span> <span id="points"></span></p><p id="reached"></p><p id="why"></p></div><div id="haul" role="img"></div></div>
   <div class="ground">
@@ -310,12 +344,13 @@ h1{margin:0;font-size:0}
     <div id="next"><canvas aria-hidden="true"></canvas><div><b id="next-name"></b> <i class="plus" id="next-plus"></i><span id="next-text"></span><div class="pile" id="next-bar" aria-hidden="true"></div></div></div>
     <button class="btn paper" id="unlock" data-cut="slab"><canvas aria-hidden="true"></canvas><span></span></button>
     <button class="btn main flat" id="again" data-cut="slab" data-say="Play again"></button>
-    <div class="quiet"><button id="to-home" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></button><button data-switch="sound" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.800l4.600-.300L13 3.800l.400 16.400-6.200-4.600-4.700-.200z"/><path class="wave" d="M16.400 8.600l1.600 3.300-1.500 3.500M19.400 5.600l2.600 6.200-2.400 6.600"/><path class="off" d="M16 8.800l6 6.600M22 8.600l-6 6.800"/></svg><span></span></button><button data-switch="buzz" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M8 2.500l8.200-.300.900 1.100.200 17.300-1 1-8.300.200-1-1L6.900 3.600zM9 5l.100 11.600 6-.200L15 4.800zM11 18.200l.100 1.700 2-.100-.100-1.700z"/><path class="wave" d="M4 8.200Q2.400 12 4.100 15.800M1.500 6.200Q-.800 12 1.600 17.800M20.200 8.200Q21.800 12 20.300 15.800M22.600 6.200Q24.900 12 22.700 17.800"/><path class="off" d="M2.500 3.500l19 17.400"/></svg><span></span></button></div>
+    <div class="quiet"><button id="to-home" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></button><button data-switch="sound" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.800l4.600-.300L13 3.800l.400 16.400-6.200-4.600-4.700-.200z"/><path class="wave" d="M16.400 8.600l1.600 3.300-1.500 3.500M19.400 5.600l2.600 6.200-2.400 6.600"/><path class="off" d="M16 8.800l6 6.600M22 8.600l-6 6.800"/></svg><span></span></button><button data-switch="music" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.300 5.200L20.400 2.600l.100 13.600a3.300 2.800-15 1 1-2.200-2.700l-.100-6.900-7.700 1.700.1 10.200a3.300 2.800-15 1 1-2.200-2.700z"/><path class="off" d="M3 3.500l18 17"/></svg><span></span></button><button data-switch="buzz" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M8 2.500l8.200-.300.900 1.100.200 17.300-1 1-8.300.200-1-1L6.900 3.600zM9 5l.100 11.600 6-.200L15 4.800zM11 18.200l.100 1.700 2-.100-.100-1.700z"/><path class="wave" d="M4 8.200Q2.400 12 4.100 15.800M1.500 6.200Q-.800 12 1.600 17.800M20.200 8.200Q21.800 12 20.300 15.800M22.600 6.200Q24.900 12 22.700 17.800"/><path class="off" d="M2.500 3.500l19 17.400"/></svg><span></span></button></div>
   </div></div><div id="scraps" aria-hidden="true"></div></div>
 <div id="shop" class="sheet" hidden><div class="page paper" data-cut="page" role="dialog" aria-labelledby="shop-title">
   <div class="show"><div class="head"><h2 id="shop-title"></h2><span class="count"><svg class="spark" viewBox="0 0 28 28" aria-hidden="true"><use href="#i-spark"/></svg><span id="shop-sparks"></span><span class="said"> sparks</span></span></div><canvas id="hero" aria-hidden="true"></canvas>
     <div class="label"><div id="hero-name"></div><div class="pile" id="hero-bar" aria-hidden="true"></div></div><p id="shop-text" role="status"></p></div>
   <div><div id="flies"></div>
+    <div id="lamps" role="group" aria-label="Lamps"></div><p id="lamp-text" role="status"></p>
     <div class="pair"><button class="btn gift" id="earn" data-cut="ticket"><i><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg></i><span><b>Get 10 sparks</b><small>Watch an ad</small></span></button><button class="btn main flat" id="close-shop" data-cut="slab" data-say="Done"></button></div></div></div></div>
 <div id="book" class="sheet" hidden><div class="page paper" data-cut="page" role="dialog" aria-labelledby="book-title">
   <h2 id="book-title"></h2>

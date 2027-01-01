@@ -5,6 +5,7 @@ import { build, transform } from "esbuild";
 const from = process.env.GAME || "../game", FONTS = { "Patrick Hand": ["patrick-hand", 400] };
 rmSync("www", { recursive: true, force: true }); mkdirSync("www/fonts", { recursive: true });
 for (const f of readdirSync(from)) if (/\.js$/.test(f) && f !== "ads.js") writeFileSync(`www/${f}`, (await transform(readFileSync(`${from}/${f}`, "utf8"), { minifyWhitespace: true, legalComments: "none", target: "chrome100" })).code); // smaller, without notes; names stay, the files share them
+cpSync(`${from}/assets`, "www/assets", { recursive: true }); // the recorded sounds, and who made them
 await build({ entryPoints: ["src/ads-app.js"], bundle: true, minify: true, format: "iife", target: "chrome100", outfile: "www/ads.js" });
 
 let css = "";

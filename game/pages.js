@@ -58,6 +58,7 @@ const Pages = (() => {
     head(list, "Luck");
     for (const id of of("luck").sort((x, y) => !!b.got[y] - !!b.got[x])) { const box = entry(list, id); if (b.got[id] && id === "start") starting(box); if (b.got[id] && id === "hard") harder(list); }
     head(list, "Twists"); for (const id of of("twist")) entry(list, id);
+    head(list, "Lamps"); list.append(el("p", "hint", "Pick one in Fireflies.")); for (const id of of("lamp")) entry(list, id);
     pairs(list);
   }
 

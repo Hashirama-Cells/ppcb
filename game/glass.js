@@ -84,7 +84,9 @@ const Glass = (() => {
   function dodge() {
     const on = $("note").classList; if (!on.contains("on") || on.contains("low") || !noteBox) return; const { game, scale: s } = S, l = game.lantern(game.at + 1); if (!l) return;
     const x = S.X(l.x), y = S.Y(l.y); if (y + 36 * s < noteBox.top || y - 40 * s > noteBox.bottom || x + 26 * s < noteBox.left || x - 26 * s > noteBox.right) return;
-    $("note").style.setProperty("--low", `${Math.min(S.high * 0.7 + 124 * s, S.high - 36)}px`); on.add("low");
+    let low = Math.min(S.high * 0.7 + 124 * s, S.high - 36), shift = 0; const wide = noteBox.width; // down there it keeps clear of the Burst button: to one side, or, if it is too wide for that, a little higher
+    if (S.high - low < 150) { const over = wide / 2 + 100 - S.wide / 2; shift = Math.max(0, Math.min(over, (S.wide - wide) / 2 - 4)); if (over - shift > 12) low = Math.min(low, S.high - 100 - noteBox.height); }
+    $("note").style.setProperty("--low", `${low}px`); $("note").style.setProperty("--shift", `${shift}px`); on.add("low");
   }
   // How far down the score, the powers and the meter reach in the middle of the screen. Whoever wants to be seen stays below.
   function measure() { free = Math.max(0, ...["score", "kit", "meter"].map((id) => { const r = $(id).getBoundingClientRect(); return r.width && r.left < S.wide / 2 && r.right > S.wide / 2 ? r.bottom : 0; })); }
@@ -238,12 +240,15 @@ const Glass = (() => {
   // The buttons that push luck about, only those the run still has.
   function tellLuck() {
     const { game } = S; let any = false;
-    for (const b of $("luck").children) { const how = b.dataset.luck, n = game.left[how]; b.hidden = !n; any ||= n > 0; b.querySelector("b").textContent = armed === how ? "Which card?" : { reroll: "Deal again", hold: "Keep one", toss: "Throw out" }[how]; b.querySelector("i").textContent = armed === how ? "" : n > 1 ? `x${n}` : ""; b.setAttribute("aria-pressed", armed === how); }
+    for (const b of $("luck").children) {
+      const how = b.dataset.luck; if (how === "ad") { b.hidden = !game.canRedeal(); any ||= !b.hidden; continue; } // the one that costs an ad, only when no reroll is left
+      const n = game.left[how]; b.hidden = !n; any ||= n > 0; b.querySelector("b").textContent = armed === how ? "Which card?" : { reroll: "Deal again", hold: "Keep one", toss: "Throw out" }[how]; b.querySelector("i").textContent = armed === how ? "" : n > 1 ? `x${n}` : ""; b.setAttribute("aria-pressed", armed === how); }
     $("luck").hidden = !any; $("top").classList.toggle("lucky", any); $("cards").classList.toggle("lucky", any); $("cards").classList.toggle("arming", !!armed);
   }
   function push(how) {
     const { game } = S; if (!open || !game.choice || game.choice.wait > 0) return;
     if (how === "reroll") { if (game.reroll()) { open = false; S.hearAll(); } return; }
+    if (how === "ad") { armed = ""; tellLuck(); S.newCards(); return; }
     armed = armed === how ? "" : how; Sound.pick(); tellLuck(); $("cards").classList.toggle("arming", !!armed);
   }
   function take(n) {
@@ -379,7 +384,7 @@ const Glass = (() => {
       const by = {}; for (const b of bits) (by[b.colour] ||= []).push(b);
       for (const colour in by) { c.fillStyle = colour; c.beginPath(); for (const b of by[colour]) { const k = s * Math.min(1, (b.long - b.t) * 5), q = Math.cos(b.a) * k, z = Math.sin(b.a) * k, x = X(b.x), y = Y(b.y), p = b.p; c.moveTo(x + p[0] * q - p[1] * z, y + p[0] * z + p[1] * q); c.lineTo(x + p[2] * q - p[3] * z, y + p[2] * z + p[3] * q); c.lineTo(x + p[4] * q - p[5] * z, y + p[4] * z + p[5] * q); c.closePath(); } c.fill(); }
     }
-    if (chain && !open) { const l = game.here, k = Math.min(1, 0.62 + chain.n / 70) * (calm ? 1 : 1 + 0.35 * Math.max(0, 1 - chain.t * 7)); number(`x${chain.n}`, X(chain.x), isLow() ? high * 0.7 + 62 * s : Math.min(Y(l.y) + 148 * s, high - 30 * s), 46 * s * k, chain.n >= 25 ? "#ff8a4c" : CREAM, 1, 62 * s); }
+    if (chain && !open && !S.shouting) { /* the name of a burst has the place to itself */ const l = game.here, k = Math.min(1, 0.62 + chain.n / 70) * (calm ? 1 : 1 + 0.35 * Math.max(0, 1 - chain.t * 7)); number(`x${chain.n}`, X(chain.x), isLow() ? high * 0.7 + 62 * s : Math.min(Y(l.y) + 148 * s, high - (X(chain.x) > S.wide - 160 ? ($("burst").classList.contains("new") ? 190 : 124) : 30 * s)), 46 * s * k, chain.n >= 25 ? "#ff8a4c" : CREAM, 1, 62 * s); }
   }
   // Over everything on the canvas: the old sky coming down, the big number, and the dark behind the cards.
   function top() {
