@@ -1,0 +1,7 @@
+{
+  "appId": "com.spinwreck.game",
+  "appName": "Spinwreck",
+  "webDir": "www",
+  "backgroundColor": "#0d0806",
+  "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": false }
+}
