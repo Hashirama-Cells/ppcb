@@ -1,0 +1,19 @@
+{
+  "name": "duskfly-app",
+  "private": true,
+  "description": "Duskfly as an Android app: the game from ../game in a Capacitor shell with AdMob",
+  "scripts": {
+    "web": "node make-web.mjs",
+    "sync": "node make-web.mjs && cap sync android"
+  },
+  "dependencies": {
+    "@capacitor-community/admob": "^9.1.2",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@fontsource/patrick-hand": "^6.0.2"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^9.2.1",
+    "esbuild": "^0.28.2"
+  }
+}

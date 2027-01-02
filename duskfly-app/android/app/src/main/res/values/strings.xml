@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Duskfly</string>
+    <string name="title_activity_main">Duskfly</string>
+    <string name="package_name">com.duskfly.game</string>
+    <string name="custom_url_scheme">com.duskfly.game</string>
+    <string name="admob_app_id" translatable="false">ca-app-pub-3940256099942544~3347511713</string>
+</resources>

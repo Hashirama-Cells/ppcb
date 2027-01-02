@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Duskfly</title>
+<meta name="claude:search" content="A one-tap arcade game for phones. A firefly circles glowing paper lanterns above a fir forest at dusk; tap to let go and fly to the next lantern, pick a power card every few lanterns, fill a glow meter and burst, climb through night, northern lights and dawn, and collect sparks to unlock other fireflies and lamps. Daily gift and today's sky. Endless jumper, casual timing game.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Patrick+Hand&display=swap" media="print" onload="this.media='all'">
+<style>
+/* A night picture book: everything that is not the flight is cut from paper. paper.js cuts the pieces, here they get colours and places.
+   The light comes from the upper left, so every shadow is hard and falls down to the right. */
+:root{color-scheme:dark;--deep:#0b2a31;--leaf:#d8f56a;--ink:#f7f3df;--cream:#f3e6c8;--dark:#12303a;--coral:#ff7d52;--safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);--safe-l:env(safe-area-inset-left,0px);--safe-r:env(safe-area-inset-right,0px)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none;background:var(--deep);color:var(--ink);font:500 17px/1.3 "Patrick Hand",casual,"Trebuchet MS",sans-serif;font-size-adjust:.53;user-select:none;-webkit-user-select:none;touch-action:none}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+button{font:inherit;font-weight:700;color:inherit;border:0;padding:0;background:none;cursor:pointer;touch-action:manipulation}
+button:focus-visible{outline:3px solid #fff;outline-offset:4px;border-radius:12px}
+#shop button:focus-visible,#ad button:focus-visible{outline-color:#12303a}
+.said{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.icon{width:24px;height:24px;flex:none;fill:currentColor;stroke:currentColor;stroke-width:0}
+.icon .wave{fill:none;stroke-width:2.6}.icon .off{fill:none;stroke-width:3}
+[aria-pressed=true] .off,[aria-pressed=false] .wave{display:none}
+.spark{width:26px;height:26px;flex:none}
+
+/* pieces of paper */
+[data-cut]{position:relative;isolation:isolate}
+.cut{position:absolute;inset:0;z-index:-1;width:100%;height:100%;overflow:visible;pointer-events:none}
+.cut .shade{fill:#03151b;opacity:.4;transform:translate(4px,6px)}
+.cut .side{fill:var(--side,#06202a);transform:translate(1.2px,2.6px)}
+.cut .rim{fill:var(--rim,#2b666a);transform:translate(-.9px,-1.1px)}
+.cut .face{fill:var(--face,#0f3b44)}
+.cut .under{transform:translate(2px,5px) rotate(.8deg);transform-origin:20% 100%;--side:#b9a67f}
+.cut .under .side{transform:none}
+/* letters cut from paper: thick ones for names and scores, flat ones on the buttons */
+.word{height:1.13em;overflow:visible;vertical-align:-.33em;margin-right:.2em}
+.word:not(:has(+.word)){margin-right:0}
+.word .top{fill:currentColor}.word .thick{fill:var(--back,#0b2f36);stroke:var(--back,#0b2f36);stroke-width:13;stroke-linejoin:round;transform:translate(3px,6px)}.word .fall{fill:#03151b;opacity:.4;transform:translate(12px,18px)}
+.flat .thick{fill:var(--rim);stroke:none;transform:translate(2.5px,3.5px)}.flat .fall{display:none}
+/* a dark edge all round, for words that stand in the open sky */
+#score .thick,#note .thick,#start .thick,#final .thick{stroke-width:24;transform:translate(2px,5px)}
+/* sparks that pile up */
+.pile{display:flex;margin:3px 0 0 -2px}.pile i{position:relative;flex:1;max-width:24px;aspect-ratio:1}.pile svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.paper{color:var(--dark);--face:var(--cream);--rim:#fffaf0;--side:#b9a67f;--empty:#d3c197}
+
+/* the burst: a round piece of paper that fills, in the corner a thumb reaches */
+#burst{position:fixed;right:calc(var(--safe-r) + 10px);bottom:calc(var(--safe-b) + 14px);width:80px;height:80px;display:grid;place-items:center;align-content:center;color:#fff1d2;pointer-events:none;--face:#0f3b44;--rim:#3d7f80;--side:#051c23;opacity:.88;border-radius:50%;touch-action:none;transition:opacity .2s}
+#burst .gauge{position:absolute;inset:0;width:100%;height:100%;transform:rotate(-90deg);fill:none;stroke-width:8}#burst .gauge circle{stroke:#061f26}#burst .gauge .fill{stroke:#ffd98a;stroke-dasharray:100;stroke-dashoffset:100}
+#burst i{display:block;width:38px;height:38px;position:relative}#burst i svg{display:block;width:100%;height:100%;overflow:visible}
+#burst b{display:none;position:relative;font-size:21px;line-height:.9;font-weight:900}
+#burst.full.armed{pointer-events:auto}#burst.full{opacity:1;--face:var(--leaf);--rim:#f6ffc9;--side:#7f9a28;color:var(--dark)}#burst.full .gauge{display:none}#burst.full b{display:block}#burst.full i{width:34px;height:34px;margin-top:-2px}
+#burst.full:active{transform:translate(1px,3px)}
+#burst.running .gauge .fill{stroke:#a8ecff}#burst.held .gauge .fill{stroke:var(--leaf)}
+#burst-tip{display:none;pointer-events:none;position:absolute;right:0;bottom:calc(100% + 12px);padding:6px 12px 8px;font-size:19px;font-weight:500;line-height:1.15;text-align:center;white-space:nowrap;color:#ffb084;background:#0d0713d9;clip-path:polygon(0 6%,40% 0,99% 5%,100% 92%,55% 100%,1% 95%)}#burst.full.new #burst-tip{display:block}
+/* the daily gift */
+#gift .page{display:grid;justify-items:center;gap:10px;padding:22px 22px 24px;text-align:center;width:min(310px,100%)}
+#gift h2{margin:0;font-size:36px;line-height:1;--back:#cdb98f}#gift .word .thick{stroke-width:0;transform:translate(3px,5px)}#gift .word .fall{display:none}
+#gift p{margin:0;font-size:18px;position:relative}
+.gift-sum{display:flex;align-items:center;gap:10px;margin:2px 0 6px!important}.gift-sum .spark{width:54px;height:54px}.gift-sum b{font-size:58px!important;line-height:1;font-weight:900}
+#gift .btn.gift{margin-top:8px}
+/* the lamps, under the fireflies */
+#lamps{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px;margin-top:10px;position:relative}
+#lamps button{display:grid;place-items:center;height:46px;border-radius:9px 12px 8px 11px;background:#e0d0a8;box-shadow:2px 3px 0 #b9a67f}
+#lamps button svg{width:34px;height:36px;overflow:visible}#lamps button.shut svg{opacity:.38;filter:grayscale(1)}#lamps button.shut{background:none;box-shadow:none;border:2px dashed #a8966e}
+#lamps button[aria-pressed=true]{background:#2f706e;box-shadow:2px 3px 0 #12303a}#lamps button.front{outline:3px solid #a63c18}
+#lamp-text{margin:7px 0 0!important;min-height:1.25em;font-size:15.5px;line-height:1.2;text-align:center;position:relative}
+
+/* over the flight */
+#hud{position:fixed;inset:calc(var(--safe-t) + 12px) calc(var(--safe-r) + 14px) auto calc(var(--safe-l) + 14px);display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+.purse{display:inline-flex;align-items:center;gap:6px;min-height:42px;padding:2px 13px 0 9px;font-weight:900;font-size:20px;font-variant-numeric:tabular-nums}
+.purse .spark{margin-top:-2px}
+.round{display:grid;place-items:center;width:46px;height:46px;pointer-events:auto}
+.mote,.mote svg{position:fixed;left:0;top:0;pointer-events:none}.mote .spark{width:26px;height:26px}
+#top{position:fixed;top:calc(var(--safe-t) + 34px);left:0;right:0;text-align:center;pointer-events:none}
+#score{font-size:84px;line-height:1;color:#fff1d2;transform-origin:50% 60%}
+#score.best{color:var(--leaf)}
+#note{margin-top:4px;font-size:24px;line-height:1.1;color:#fff1d2;opacity:0;transition:opacity .4s}
+#note.on{opacity:1;transition:opacity .15s}
+#note.loud{font-size:36px;color:var(--leaf)}
+
+/* with cards: the powers hang under the score, and the sky may turn to glass */
+#top.glass{top:calc(var(--safe-t) + 16px)}#top.glass #score{font-size:58px}
+#top.glass #note{width:max-content;margin:7px auto 0;padding:5px 12px 7px;font-size:21px;white-space:nowrap;background:#0d0713c7;clip-path:polygon(0 6%,40% 0,99% 5%,100% 92%,55% 100%,1% 95%)}#top.glass #note.loud{font-size:27px;color:#ffb084}#top.glass #note.two{width:min(340px,96vw);font-size:20px;white-space:normal}#top.glass #note.low{position:fixed;left:50%;top:var(--low);margin:0;transform:translateX(calc(-50% - var(--shift,0px)))}#top.flip #score{visibility:hidden}#top.glass #note:not(.on){transition:opacity .08s}#top.dealing #note{visibility:hidden}
+#kit{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 3px;width:max-content;max-width:276px;margin:2px auto 0;padding:4px 9px 9px;background:#0d0713b8;clip-path:polygon(0 5%,46% 0,99% 4%,100% 93%,60% 100%,1% 96%)}
+#kit.bare{background:#b3301d}
+.duo{display:flex;gap:1px;padding:0 1px;background:linear-gradient(#0000 34%,#fff1d2 34% 66%,#0000 66%)}
+.pw{position:relative;display:block;width:33px;height:33px}.pw svg,.gone-pw svg,#haul svg{display:block;width:100%;height:100%;overflow:visible}
+.pw.crack svg{animation:crackle 1.3s ease-in-out infinite}@keyframes crackle{50%{transform:rotate(-7deg) scale(1.05)}}
+.pw u{position:absolute;left:1px;right:1px;bottom:-5px;height:4px;background:#000}.pw u b{display:block;height:100%;background:#fff1d2;transform-origin:0 0}.pw.full u b{background:var(--leaf)}.pw.off svg{opacity:.4;filter:grayscale(1)}
+.gone-pw{position:fixed;z-index:3;pointer-events:none}
+#meter{width:158px;height:8px;margin:5px auto 0;padding:1.5px;background:#0d0713c7;clip-path:polygon(0 12%,30% 0,72% 8%,100% 0,99% 88%,66% 100%,24% 92%,1% 100%)}#meter i{display:block;height:100%;background:#ffb35c;transform:scaleX(0);transform-origin:0 0}#meter.full i{background:#d8f56a}
+#cards{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding:0 calc(var(--safe-r) + 14px) calc(var(--safe-b) + clamp(10px,3.4vh,40px)) calc(var(--safe-l) + 12px);pointer-events:none}
+#deal{margin:0 0 10px;font-size:31px;line-height:1.05;text-align:center;color:#fff1d2;--back:#1d1226}#deal .thick{stroke-width:22}
+.deck{display:grid;gap:12px;width:min(372px,100%)}
+.card{display:block;width:100%;min-height:clamp(96px,14.2vh,122px);padding:9px 12px 8px 10px;color:var(--dark);text-align:left;pointer-events:auto;--face:var(--cream);--rim:#fffaf0;--side:#9c855f;transition:transform .06s}
+.card:active{transform:translate(1px,3px)}
+.in{display:grid;grid-template-columns:90px minmax(0,1fr);gap:13px;align-items:center;height:100%}.card .pic svg{display:block;width:90px;height:91px;overflow:visible}
+.card strong{display:block;font-size:26px;line-height:1.05;--back:#cdb98f}.card strong .thick{stroke-width:0;transform:translate(3px,5px)}.card strong .fall{display:none}
+.card em{display:block;margin-top:1px;font-style:normal;font-weight:600;font-size:16.5px;line-height:1.18}
+.card small{display:flex;align-items:center;gap:5px;font-weight:700;font-size:14.5px;line-height:1.15;color:#8a2f12}.card small:empty{display:none}.card small svg{flex:none;width:23px;height:23px;margin:1px 0;overflow:visible}
+.card.shiny{--face:#ffe9a8;--rim:#fffbe0;--side:#a9761a}.card.shiny .face{stroke:#f2b632;stroke-width:5}
+.back{position:absolute;inset:0;display:none;background:#3a1c42;clip-path:polygon(1% 4%,50% 1%,99% 3%,98.500% 50%,100% 96%,52% 99%,1% 97%,.5% 50%)}.back::before{content:"";position:absolute;left:50%;top:50%;width:66px;height:66px;margin:-33px;background:#e9cdd9;opacity:.6;clip-path:polygon(46% 2%,64% 34%,97% 52%,63% 66%,51% 98%,35% 65%,3% 47%,36% 33%)}
+.down .card{pointer-events:none}.down .back{display:block}.down .in{visibility:hidden}.card .in{transition:opacity .15s}.shut .in{opacity:.55}
+#cards:not(.still) .card{animation:slide .26s cubic-bezier(.2,1.2,.4,1) backwards;animation-delay:calc(var(--n)*50ms)}@keyframes slide{from{transform:translateY(70vh) rotate(7deg)}}
+#cards:not(.still):not(.down):not(.gone) .card{animation:turn .2s ease-out backwards;animation-delay:calc(var(--n)*35ms)}@keyframes turn{from{transform:scaleX(.03)}}
+#cards.gone #deal{visibility:hidden}#cards.gone .card{pointer-events:none;animation:none;transition:transform .22s ease-in,opacity .22s;transform:translateY(60vh) rotate(9deg)}#cards.gone .card.taken{transform:translateY(-34vh) scale(.3);opacity:.2}#cards.gone.still .card{transform:none;opacity:0}
+#combo{position:fixed;left:0;right:0;top:27vh;display:grid;justify-items:center;text-align:center;padding:0 14px;pointer-events:none}
+#combo h2{margin:12px 0 0;font-size:min(72px,16.500vw);line-height:.95;color:#ff9a4d;--back:#1d1226}#combo .thick{stroke-width:24}#combo p{margin:10px 0 0;max-width:330px;font-weight:700;font-size:20px;line-height:1.2;color:#fff1d2}
+.one{position:relative;width:128px;height:130px}.one i{position:absolute;inset:0}.one svg{display:block;width:100%;height:100%;overflow:visible}.one i:last-child{animation:crack .5s .3s steps(1,end) backwards}@keyframes crack{from{visibility:hidden}20%{transform:rotate(-7deg) scale(1.12)}50%{transform:rotate(5deg) scale(1.05)}75%{transform:rotate(-2deg)}}
+.two{display:flex}.two i{width:92px;height:94px}.two svg{display:block;width:100%;height:100%;overflow:visible}.two i:first-child{animation:left .2s cubic-bezier(.5,0,1,.6)}.two i:last-child{animation:right .2s cubic-bezier(.5,0,1,.6)}@keyframes left{from{transform:translateX(-46vw) rotate(-30deg)}}@keyframes right{from{transform:translateX(46vw) rotate(30deg)}}
+#combo h2{animation:bump .22s .16s cubic-bezier(.2,1.6,.4,1) backwards}@keyframes bump{from{transform:scale(0)}}
+
+/* the title */
+#home{position:fixed;inset:0;pointer-events:none;display:flex;flex-direction:column;align-items:center;text-align:center;padding:20px 20px calc(var(--safe-b) + 22px);transition:opacity .22s}
+#home>div:first-child{position:absolute;top:calc(24.5vh + var(--safe-t)/2);left:50%;width:min(560px,95vw,46vh);transform:translate(-50%,-48%);transform-origin:50% 90%;transition:transform .24s cubic-bezier(.4,0,1,1)}
+#home.gone{opacity:0}#home.gone button{visibility:hidden}#home.gone>div:first-child{transform:translate(-50%,-48%) scaleY(.12)}
+h1{margin:0;font-size:0}
+#logo svg{display:block;width:100%;overflow:visible}
+#logo .mat{fill:#0b2f36;stroke:#0b2f36;stroke-width:15;stroke-linejoin:round;transform:translate(2.5px,4px)}
+#logo .lt{fill:#fff1d2;transform:translate(-1.3px,-1.6px)}#logo .hole{fill:#3b1710}
+#logo .way{fill:none;stroke:#fff1d2;stroke-width:3;stroke-linecap:round;stroke-dasharray:.1 8.5}#logo .dim{stroke:#0b2f36;stroke-width:6.5}
+.stand{transform-box:fill-box;transform-origin:50% 100%}
+#home:not(.gone) .stand{animation:stand .5s cubic-bezier(.25,1.5,.45,1) backwards;animation-delay:calc(var(--i)*45ms)}
+@keyframes stand{from{transform:scaleY(0)}}
+#lamp{position:absolute;left:9.6%;top:15.5%;width:18%;aspect-ratio:1;background:radial-gradient(closest-side,#fffbe6d9,#fff0a880 45%,transparent);animation:lamp 3.4s ease-in-out infinite}
+@keyframes lamp{50%{opacity:.35}}
+#logo-fly{position:absolute;left:3%;top:55%;width:27%;height:23%;animation:float 2.6s ease-in-out infinite}
+@keyframes float{50%{transform:translate(4px,-7px) rotate(4deg)}}
+#best{position:absolute;left:50%;top:102%;margin:0;padding:5px 15px 3px;font-weight:700;font-size:17px;white-space:nowrap;transform:translate(-50%,-50%) rotate(-2deg)}
+#best:empty,#best[data-none]{display:none}
+#start{position:absolute;top:49.5vh;left:0;right:0;margin:0;font-size:40px;line-height:1.1;color:#fff1d2}
+#start>span{display:inline-block;animation:breathe 1.4s step-end infinite}
+@keyframes breathe{0%{transform:rotate(-.8deg)}50%{transform:rotate(.8deg) translateY(-1px)}}
+#home .row{margin-top:auto}
+#open-shop{display:flex;align-items:center;gap:12px;min-height:76px;padding:8px 18px 7px 10px;text-align:left;pointer-events:auto;transition:transform .06s}
+#open-shop canvas{width:74px;height:60px}
+#open-shop b{display:block;font-weight:900;font-size:20px;line-height:1.1}#open-shop small{display:block;font-size:15px;line-height:1.2}
+#open-shop .pile{width:148px}
+#home .row{display:flex;align-items:flex-start;justify-content:center;gap:12px}
+/* the book, beside the fireflies */
+#open-book{position:relative;display:grid;justify-items:center;align-content:center;gap:0;width:76px;min-height:76px;padding:6px 4px 4px;font-weight:700;line-height:1.05;pointer-events:auto;transition:transform .06s;rotate:2.2deg}
+#open-book b{font-size:19px}#open-book small{font-size:14px}#open-book svg.icon{width:28px;height:28px}#open-book:active{transform:translate(1px,3px)}
+#open-book.ready{--face:var(--leaf);--rim:#f4ffc0;--side:#7f9a28}
+#open-sky{position:absolute;top:calc(var(--safe-t) + 11px);left:50%;translate:-50% 0;display:grid;justify-items:center;align-content:center;min-height:46px;max-width:calc(100vw - 180px);padding:3px 16px 2px;line-height:1.05;white-space:nowrap;pointer-events:auto;rotate:1.2deg;transition:transform .06s}
+#open-sky b{font-size:18px}#open-sky small{font-size:14px}#open-sky:active{transform:translate(1px,3px)}
+@media(max-height:520px) and (orientation:landscape){#open-sky{left:auto;right:calc(var(--safe-r) + 80px);translate:none}} /* a phone on its side: the title stands where this was */
+#fresh-run{position:absolute;bottom:calc(var(--safe-b) + 116px);left:50%;translate:-50% 0;min-height:46px;padding:4px 20px 2px;font-size:19px;white-space:nowrap;pointer-events:auto;rotate:-1.6deg}
+#home.gone #fresh-run{visibility:hidden}
+
+/* the pages of the book: paper slips, each stuck in a little askew */
+#book{grid-template-rows:minmax(0,1fr);overflow:hidden}
+#book .page{display:grid;grid-template-rows:auto auto minmax(0,1fr) auto;gap:10px;height:min(100%,760px);padding:18px 16px 18px}
+#book h2,#book h3{margin:0;line-height:1;--back:#cdb98f}#book h2{font-size:34px}#book h3{font-size:27px;margin:14px 0 4px}#book .word .thick{stroke-width:0;transform:translate(3px,5px)}#book .word .fall{display:none}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:10px;position:relative}.tabs button{min-height:46px;font-size:20px;--face:#e0d0a8}.tabs button[aria-pressed=true]{color:#fff;--face:#2f706e;--rim:#5d988c;--side:#12303a}
+#book-list{position:relative;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;padding:0 6px 8px 2px;font-size:17px;line-height:1.2}
+#book-list p{margin:2px 0 0}.hint{opacity:.8;font-size:16px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(52px,1fr));gap:6px;margin-top:8px}.grid button{display:grid;place-items:center;min-height:54px;border-radius:9px}.grid button.on{outline:3px solid #a63c18}.grid button:nth-child(3n){rotate:-3deg}.grid button:nth-child(3n+1){rotate:2deg}
+.tile{position:relative;display:block;flex:none;width:44px;height:45px;font-style:normal}.tile svg{display:block;width:100%;height:100%;overflow:visible}
+.tile.shut{display:grid;place-items:center;font-size:26px;font-weight:900;opacity:.55;border:2px dashed #7a6a45;border-radius:7px 10px 6px 9px}
+.tile s,.pw s{position:absolute;right:-4px;top:-5px;min-width:16px;padding:0 3px;font:900 12px/16px "Patrick Hand",casual,sans-serif;text-align:center;text-decoration:none;color:#12303a;background:#ffd25e;border-radius:8px 6px 9px 7px}
+.says{min-height:2.4em;margin-top:8px!important;font-weight:700}
+.item{display:flex;align-items:flex-start;gap:10px;margin-top:8px;padding:8px 10px 9px;background:#fbf4e0;box-shadow:2px 3px 0 #c9b586;rotate:-.5deg;border-radius:3px 9px 4px 7px}.item:nth-child(even){rotate:.6deg}.item>div{flex:1}
+.item b,.run b{display:block;font-size:20px;line-height:1.1}.item b em{display:inline-block;margin-left:8px;padding:0 7px;font-style:normal;font-size:15px;background:var(--leaf);rotate:-5deg}
+.item.dark{background:#e3d5b0;box-shadow:none;border:2px dashed #a8966e}
+.mark{flex:none;width:26px;height:26px;font-style:normal;font-weight:900;font-size:24px;line-height:26px;text-align:center}.item:not(.dark) .mark{background:#2f706e;border-radius:50% 46% 52% 44%;width:18px;height:18px;margin:2px 4px}
+.two-up{display:flex;gap:2px}.two-up .tile{width:34px;height:35px}.two-up .tile.shut{font-size:20px}
+.chosen{font-weight:700;margin-top:6px!important}
+.dare{display:grid;grid-template-columns:minmax(0,1fr) 44px 30px 44px;align-items:center;gap:4px;margin-top:8px}.dare span{display:contents}.dare b{grid-column:1;grid-row:1;font-size:18px}.dare small{grid-column:1/-1;grid-row:2;font-size:15px;line-height:1.15}.dare button,.dare i{grid-row:1}.dare i{font-style:normal;font-weight:900;font-size:22px;text-align:center}
+.step{min-height:44px;font-size:26px;background:#2f706e;color:#fff;border-radius:9px 12px 8px 11px}.step:disabled{opacity:.35}
+.run{display:grid;grid-template-columns:62px minmax(0,1fr);gap:10px;margin-top:8px;padding:8px 10px;background:#fbf4e0;box-shadow:2px 3px 0 #c9b586;rotate:.4deg;border-radius:6px 3px 8px 4px}.run:nth-child(even){rotate:-.5deg}
+.run .face{width:62px;height:52px}.held{display:flex;flex-wrap:wrap;gap:5px;margin-top:5px}.held .tile{width:28px;height:29px}
+#close-book{color:#fff1d2;min-height:56px;--face:#17474f;--rim:#4b8a8a;--side:#071f26}
+#book button:focus-visible{outline-color:#12303a}
+
+/* what pushes luck about, under the cards */
+#luck{display:flex;justify-content:center;gap:9px;width:min(372px,100%);margin-top:11px}
+#luck button{flex:1;min-height:48px;padding:3px 6px 2px;font-size:17px;line-height:1.05;color:#fff1d2;background:#4a2453;border-radius:7px 11px 6px 10px;box-shadow:3px 4px 0 #14081a;pointer-events:auto}
+#luck button[data-luck=ad]{color:#33160c;background:#ffbe8c;box-shadow:3px 4px 0 #5e2412}#luck button[data-luck=ad] span{display:block}#luck button[data-luck=ad] b,#luck button[data-luck=ad] small{display:block}#luck button[data-luck=ad] small{display:flex;align-items:center;justify-content:center;gap:4px;font-size:14px;font-weight:500}#luck button[data-luck=ad] .icon{width:12px;height:12px}
+#luck button:nth-child(2){rotate:1.2deg}#luck button:nth-child(odd){rotate:-1deg}#luck i{font-style:normal;margin-left:5px;color:var(--leaf)}#luck button[aria-pressed=true]{color:#12303a;background:var(--leaf)}
+#cards.down #luck{opacity:.4}#cards.gone #luck{visibility:hidden}#cards.arming .card{outline:3px dashed var(--leaf);outline-offset:2px}
+.deck .card:nth-child(1){rotate:-.9deg}.deck .card:nth-child(2){rotate:.7deg}.deck .card:nth-child(3){rotate:-.4deg}
+.card.gold{--face:#ffd96a;--rim:#fff3b8;--side:#8a5a14}
+#shop-text{white-space:pre-line}
+
+#open-shop.ready{--face:var(--leaf);--rim:#f4ffc0;--side:#7f9a28}
+
+/* pages */
+.sheet{position:fixed;inset:0;display:grid;place-items:center;padding:calc(var(--safe-t) + 14px) calc(var(--safe-r) + 14px) calc(var(--safe-b) + 14px) calc(var(--safe-l) + 14px);background:linear-gradient(#04161d80,#04161de0);overflow:auto;touch-action:pan-y;animation:dim .16s}
+@keyframes dim{from{opacity:0}}
+.page{width:min(376px,100%);translate:-2px;--in:9px;--face:var(--cream);--rim:#fffaf0;--side:#b9a67f;animation:leaf .36s cubic-bezier(.2,1.25,.4,1);transform-origin:0 100%}
+@keyframes leaf{from{transform:translate(18px,70px) rotate(5deg)}}
+.scene{position:absolute;inset:var(--in);width:calc(100% - 2*var(--in));height:calc(100% - 2*var(--in))}
+.page h2,.page p{margin:0;position:relative}
+.ground{position:relative;display:grid;gap:11px;padding:6px calc(var(--in) + 13px) calc(var(--in) + 12px)}
+.btn{position:relative;display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:52px;padding:5px 14px 3px;font-size:18px;line-height:1.15;transition:transform .06s}
+.btn:active,.round:active,#open-shop:active,.quiet button:active{transform:translate(1px,3px)}
+.btn:active .side,.round:active .side,.quiet button:active .side{transform:none}.btn:active .shade,.round:active .shade,.quiet button:active .shade{opacity:0}
+.btn.main{gap:0;min-height:74px;color:var(--dark);font-size:34px;--face:var(--leaf);--rim:#f6ffc9;--side:#7f9a28}
+.btn.main .side{transform:translate(2px,6px)}.btn.main .shade{transform:translate(6px,11px)}.btn.main:active .side{transform:translate(1px,3px)}
+/* An ad is a ticket, smaller than the main button and never next to it. */
+.btn.gift{justify-self:center;width:auto;max-width:100%;min-height:52px;padding:5px 24px 3px 16px;font-size:17px;text-align:left;white-space:nowrap;color:#33160c;--face:#ffbe8c;--rim:#ffe6cf;--side:#a4582f}
+.btn.gift>i{display:grid;place-items:center;flex:none;width:34px;height:34px;border-radius:50%;background:#5e2412;color:#ffe6cf}.btn.gift .icon{width:19px;height:19px}
+.btn.gift>span{display:block}.btn.gift small{display:block;font-size:15px;font-weight:500}
+.quiet{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:9px;margin-top:13px}
+.quiet button{display:grid;justify-items:center;align-content:center;gap:1px;min-height:50px;padding:5px 2px 2px;font-size:14px;line-height:1.15;--face:#17474f;--rim:#3d7f80;--side:#051c23}
+.quiet .cut .shade{transform:translate(2.5px,4px)}
+.quiet .icon{width:22px;height:22px}
+.quiet button[aria-pressed=false]{color:#ffb59a;--face:#0a2a32;--rim:#24535a}
+.quiet button[aria-pressed=false] .icon{fill:#8fb0b0;stroke:#ff8a63}
+
+/* the page after a flight: how high you climbed */
+#end,#paused{grid-template-rows:minmax(0,1fr);align-items:end;padding-bottom:calc(var(--safe-b) + clamp(12px,4vh,64px))}
+#end .page{display:grid;grid-template-rows:minmax(0,1fr) auto;height:min(89%,640px)}
+.tale{position:relative;padding:calc(var(--in) + 14px) 0 0 calc(var(--in) + 15px);color:#fff1d2}
+#stamp{position:relative;width:max-content;isolation:isolate}#stamp .cut{display:none}
+#headline{font-size:32px;line-height:1.05;white-space:nowrap}#headline.long{font-size:28px}
+#final{width:max-content;height:.8em;margin:7px 0 8px -5px;font-size:132px;line-height:.9;white-space:nowrap;transform-origin:50% 60%}
+#final.long{font-size:104px}#final.wide{font-size:80px}
+#said{width:49%;font-size:16px;line-height:1.25}#said p{white-space:nowrap}#said p:first-child{font-weight:700;font-size:18px}
+.record #stamp{z-index:1;margin:-3px 0 0 -4px;padding:8px 26px 4px 24px;transform:rotate(-4deg);--face:var(--leaf);--rim:#f6ffc9;--side:#7f9a28}.record #stamp .cut{display:block}
+.record #headline{font-size:28px;color:var(--dark)}.record #headline .thick,.record #headline .fall{display:none}
+.record #final{margin:14px 0 24px 26px;font-size:118px;color:var(--leaf)}.record #final.long{font-size:88px;margin:14px 0 26px 14px}.record #final.wide{font-size:72px}
+/* the page after a flight with cards */
+#end.glass .page{--face:#2a1530;--rim:#6e4268}#end.glass .quiet button{--face:#43203f;--rim:#7c4468;--side:#170a1c}#end.glass #next{--empty:#553050}
+#haul{display:flex;flex-wrap:wrap;gap:4px 3px;width:min(49%,172px);margin-top:7px}#haul:empty{display:none}#haul.short{height:30px;overflow:hidden}#haul i{width:29px;height:30px}
+#next{display:grid;grid-template-columns:62px 1fr;column-gap:11px;align-items:center;min-height:56px;--empty:#235a60}
+#next canvas{width:62px;height:52px}
+#next b{font-size:19px;font-weight:900;line-height:1.1}#next i.plus{display:inline-block;margin:0 0 0 3px;padding:1px 8px 0;font-style:normal;font-weight:900;font-size:15px;line-height:1.25;color:var(--dark);background:var(--leaf);clip-path:polygon(3% 6%,98% 0,100% 94%,0 100%);transform:rotate(-3deg)}
+#next-text{float:right;font-size:15px;line-height:1.5}
+#next.joy #next-text{float:none;display:block}#next .pile{clear:both;margin-top:1px}
+#unlock{min-height:56px;font-size:20px;font-weight:900}#unlock canvas{width:54px;height:44px;margin:-4px 0}
+#offer.alone{margin-bottom:26px}
+#scraps{position:fixed;inset:0;overflow:hidden;pointer-events:none}#scraps i{position:absolute;left:0;top:0}
+
+/* a rest */
+#paused .page{display:grid}
+#paused .tale{height:clamp(150px,34vh,270px)}#paused h2{font-size:42px;line-height:1}#paused .tale p{width:max-content;margin-top:8px;font-size:18px}
+
+/* the collector's page */
+#shop .page{padding:19px 20px 20px}
+#shop h2{font-size:34px;line-height:1;--back:#cdb98f}
+.head{display:flex;justify-content:space-between;align-items:center}
+.count{display:flex;align-items:center;gap:4px;font-weight:900;font-size:21px;font-variant-numeric:tabular-nums}
+#shop .word .thick{stroke-width:0;transform:translate(3px,5px)}#shop .word .fall,#ad .word .fall{display:none}#ad .word .thick{stroke-width:0;transform:translate(3px,5px)}
+#hero{display:block;width:100%;height:clamp(0px,calc(100vh - 727px - var(--safe-t) - var(--safe-b)),250px);margin:9px 0 8px}
+.label{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#hero-name{font-size:31px;line-height:1}
+#shop-text{font-size:16px;line-height:1.25}
+#hero-bar{width:140px;margin:0}#hero-bar.none{display:none}
+#flies{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:9px -4px 0}
+#flies button{display:grid;justify-items:center;align-content:start;padding:4px 4px 5px;font-size:15px;line-height:1.15;transition:transform .06s}
+#flies button:active{transform:translateY(2px)}
+#flies canvas{width:100%;height:clamp(38px,6.6vh,70px)}
+#flies strong{margin-top:4px;font-size:17px;font-weight:900}
+#flies b{display:inline-flex;align-items:center;gap:2px;min-height:18px;font-weight:700}#flies b .spark{width:18px;height:18px;margin-top:-2px}
+#flies b.mine{color:#33505a}
+#flies u{display:block;width:78%;height:7px;margin-top:2px;background:#c9b586;clip-path:polygon(0 12%,30% 0,72% 8%,100% 0,99% 88%,66% 100%,24% 92%,1% 100%)}#flies u i{display:block;height:100%;background:#2f706e;transform-origin:0 0}
+#flies .can b{padding:0 8px;background:var(--leaf);clip-path:polygon(0 6%,98% 0,100% 94%,2% 100%)}
+/* the one that flies stands on dark paper, the one you look at has a line round its window */
+#flies button[aria-pressed=true]{background:#2f706e;color:#fff;clip-path:polygon(1% 1%,52% 0,99% 2%,100% 60%,98.5% 99%,40% 100%,0 98.5%,1% 50%)}#flies button[aria-pressed=true] b.mine{color:#fff}
+#flies .front canvas{outline:3px solid #a63c18;outline-offset:0;border-radius:11px}#flies .front[aria-pressed=true] canvas{outline-color:#fff1d2}
+#flies button:focus-visible{clip-path:none;outline-offset:1px}
+.pair{display:grid;gap:26px;margin-top:12px}.pair:has([hidden]){margin-top:18px}
+#close-shop{color:#fff1d2;min-height:60px;--face:#17474f;--rim:#4b8a8a;--side:#071f26}
+
+/* the stand-in for an ad */
+#ad .page{width:min(330px,100%);padding:26px 24px 24px;text-align:center;color:var(--dark);--face:#fbf4e2}
+#ad h2{font-size:34px;line-height:1;--back:#cdb98f}#ad p{margin-top:8px;text-wrap:balance}
+/* ads.js writes a plain digit; the moon behind it and its edge are made here */
+#ad-left{display:grid;place-items:center;width:108px;height:104px;margin:16px auto 8px;padding-top:14px;font-weight:900;font-size:76px;line-height:1;text-shadow:3px 4px 0 #cda37a;background:#ffe6c4;clip-path:polygon(50% 0,67% 3%,82% 11%,93% 25%,99% 41%,99% 58%,94% 75%,84% 88%,69% 97%,51% 100%,33% 97%,17% 89%,6% 75%,1% 59%,1% 41%,7% 24%,18% 11%,33% 3%)}
+#ad .btn{margin-top:20px;--face:#e6d8b4;--rim:#fffaf0;--side:#a8966e}
+
+@media(max-width:374px){#home .row{gap:9px}#open-shop{gap:9px;padding:8px 12px 7px 7px}#open-shop canvas{width:60px}#open-shop .pile{width:128px}#open-book{width:62px}.card strong{font-size:23px}.card em{font-size:15.500px}.in{grid-template-columns:70px minmax(0,1fr);gap:10px}.card .pic svg{width:70px;height:72px}#deal{font-size:28px}.page{--in:6px}.sheet{padding-inline:10px 12px}#said{font-size:15px}#said p:first-child{font-size:17px}}
+@media(max-height:700px){#top.glass{top:calc(var(--safe-t) + 10px)}#top.glass #score{font-size:50px}#deal{margin-bottom:7px}.pw{width:27px;height:27px}#kit{max-width:min(304px,96vw);gap:3px;padding:4px 7px 8px}#top.dealing .pw{width:25px;height:25px}#top.dealing #kit{max-width:98vw;padding-inline:3px;gap:2px}#top.glass #note{margin-top:4px;padding:3px 10px 5px;font-size:19px}#top.glass #note.loud{font-size:23px}#top.glass #note.two{font-size:18px}.deck{gap:9px}#haul{margin-top:5px}#haul i{width:25px;height:26px}#haul.short{height:26px}#combo{top:24vh}
+.ground{gap:8px;padding-bottom:calc(var(--in) + 9px)}.btn.main{min-height:62px;font-size:32px}.btn.gift{min-height:48px;margin-bottom:2px}.btn.gift small{font-size:14px}.quiet{margin-top:15px;gap:8px}.quiet button{min-height:48px}
+#burst{width:72px;height:72px}#burst i{width:34px;height:34px}#burst.full i{width:30px;height:30px}#burst b{font-size:19px}
+#home>div:first-child{top:calc(27vh + var(--safe-t)/2)}#start{top:calc(53vh + var(--safe-t)/2);font-size:35px}#score{font-size:68px}#top{top:calc(var(--safe-t) + 22px)}
+.tale{padding-top:calc(var(--in) + 11px)}#headline{font-size:28px}#headline.long{font-size:25px}#final{font-size:98px;margin-bottom:6px}#final.long{font-size:80px}#final.wide{font-size:62px}
+.record #headline{font-size:24px}.record #final{font-size:84px;margin:10px 0 18px 20px}.record #final.long{font-size:66px;margin:10px 0 20px 10px}.record #final.wide{font-size:54px}
+#next{min-height:48px;grid-template-columns:54px 1fr}#next canvas{width:54px;height:44px}#unlock{min-height:48px}
+#shop .page{padding:10px 16px 11px}#shop h2{font-size:29px}#hero{height:clamp(0px,calc(100vh - 610px - var(--safe-t) - var(--safe-b)),120px);margin:4px 0 3px}#lamps{margin-top:4px;gap:5px}#lamps button{height:34px}#lamps button svg{width:28px;height:29px}#lamp-text{margin-top:3px!important;font-size:14px}#earn{min-height:42px}#hero-name{font-size:27px}#hero-bar{width:124px}#flies{gap:3px;margin-top:4px}#flies button{padding:3px 4px 4px}#flies strong{font-size:16px;margin-top:3px}#shop-text{font-size:14.5px;line-height:1.18}#close-shop{min-height:46px}.pair{gap:24px;margin-top:7px}}
+@media(max-height:600px){#end .page{height:min(95%,640px)}}
+@media(max-height:460px){#top{top:calc(var(--safe-t) + 6px)}#score{font-size:58px}#note{font-size:21px}#note.loud{font-size:28px}
+#home>div:first-child{top:26vh;width:min(320px,56vh)}#best{left:112%;top:84%}#start{top:52vh;font-size:31px}#home .row{position:absolute;left:calc(var(--safe-l) + 18px);bottom:calc(var(--safe-b) + 16px)}#fresh-run{left:auto;translate:none;right:calc(var(--safe-r) + 20px);bottom:calc(var(--safe-b) + 22px)}
+#end,#paused{align-items:center;padding-block:10px}
+#end .page,#paused .page{width:min(740px,100%);grid-template-columns:minmax(0,1fr) minmax(0,322px);grid-template-rows:minmax(0,1fr);height:min(100%,356px)}
+#end .tale,#paused .tale{height:auto}#end .ground,#paused .ground{align-content:center;padding:18px 24px 16px 14px}#final{font-size:112px}#final.long{font-size:92px}.record #final{font-size:100px}.record #final.long{font-size:80px}
+#top.glass #score{font-size:46px}#kit{position:fixed;left:max(calc(50vw - 186px),calc(var(--safe-l) + 104px));top:calc(var(--safe-t) + 74px);transform:translateX(-100%);max-width:92px;margin:0}#top.dealing #kit{left:50%;top:auto;bottom:calc(var(--safe-b) + 3px);transform:translateX(-50%);max-width:none;flex-wrap:nowrap}#top.dealing.lucky #kit{visibility:hidden}#top.dealing #meter{visibility:hidden}#meter{position:fixed;left:max(calc(50vw - 186px),calc(var(--safe-l) + 104px));top:calc(var(--safe-t) + 63px);transform:translateX(-100%);margin:0;width:92px}#top.glass #note{margin-top:2px;font-size:19px}#top.glass #note.loud{font-size:22px}
+#cards{justify-content:center;padding-top:50px;padding-bottom:calc(var(--safe-b) + 48px)}.deck{grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;width:min(720px,100%)}.card{min-height:min(200px,58vh);padding:8px 14px}.in{grid-template-columns:minmax(0,1fr);gap:7px;justify-items:center;align-content:center;text-align:center}.card small{justify-content:center}#luck{margin-top:8px}#luck button{min-height:44px}#book .page{width:min(720px,100%);height:100%;padding:10px 16px;grid-template-columns:auto minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) auto;column-gap:16px}#book h2{grid-column:1;font-size:26px}#book .tabs{grid-column:1;grid-template-columns:1fr;align-content:start;gap:8px}#book-list{grid-column:2;grid-row:1/4}#close-book{grid-column:1;width:150px}.card .pic svg{width:68px;height:69px}.in{gap:4px}#deal{margin-bottom:8px;font-size:27px}
+#combo{top:calc(var(--safe-t) + 56px)}#combo h2{font-size:48px;margin-top:6px}#combo p{margin-top:6px}.two i{width:66px;height:68px}
+#haul{width:49%}#shop .page{width:min(760px,100%);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);column-gap:22px}#shop .show{display:flex;flex-direction:column}#hero{flex:1;height:auto;min-height:110px}#flies{margin-top:-2px}#flies canvas{height:46px}
+.pair{grid-template-columns:minmax(0,1fr) 128px;gap:32px;align-items:center;margin-top:10px}.pair:has([hidden]){grid-template-columns:128px;justify-content:end}.pair .btn.gift{margin:0;justify-self:start}
+#ad .page{width:min(460px,100%);padding-block:16px}#ad p{margin-top:3px}#ad-left{width:78px;height:75px;padding-top:9px;font-size:54px;margin-block:8px 2px}#ad .btn{margin-top:10px}}
+@media(max-height:360px){#top.dealing #score{visibility:hidden}#cards{padding-top:10px;padding-bottom:calc(var(--safe-b) + 44px)}.card .pic svg{width:58px;height:59px}.card{min-height:0;padding:6px 10px}.in{gap:3px}.card strong{font-size:20px}.card em{font-size:14.500px}#combo{top:44px}.two i{width:54px;height:56px}}
+@media(max-height:600px) and (max-width:720px){#cards.lucky #deal{font-size:25px;margin-bottom:3px}#cards.lucky .card{min-height:0;padding-block:5px}#cards.lucky .card .pic svg{width:52px;height:53px}#cards.lucky .card strong{font-size:20px}#cards.lucky .card em{font-size:14px;line-height:1.15}#cards.lucky .card small{font-size:13px}#cards.lucky #luck{margin-top:6px}#cards.lucky #luck button{min-height:44px;font-size:15.5px}}
+@media(max-width:340px){.record #final.long{font-size:62px}.btn.gift{padding-inline:13px 18px;gap:8px;font-size:16px}.quiet button{font-size:13px}#headline.long{font-size:23px}#start{font-size:33px}#said p:first-child{font-size:16px}#next{grid-template-columns:46px 1fr;column-gap:8px}#next canvas{width:46px}#next b{font-size:17px}#next i.plus{padding-inline:6px;font-size:14px}#next-text{font-size:13px;line-height:1.7}}
+@media(max-height:460px) and (max-width:720px){#shop .page{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);column-gap:16px}#shop h2{font-size:25px}.pair{grid-template-columns:minmax(0,1fr) 100px;gap:14px}.pair:has([hidden]){grid-template-columns:100px}#close-shop{font-size:26px}}
+@media(min-width:700px) and (min-height:760px){.page{width:560px;--in:12px}#end .page{height:min(89%,860px)}.ground{gap:16px;padding:8px 34px 32px}.btn{font-size:23px}.btn.main{min-height:98px;font-size:46px}.btn.gift{min-height:68px;font-size:22px}.btn.gift small{font-size:18px}.btn.gift>i{width:44px;height:44px}.btn.gift .icon{width:25px;height:25px}
+.quiet{gap:14px;margin-top:16px}.quiet button{min-height:66px;font-size:18px}.quiet .icon{width:28px;height:28px}
+.tale{padding:34px 0 0 38px}#headline,#headline.long{font-size:44px}#final{font-size:190px;margin-block:12px 14px}#final.long{font-size:158px}#final.wide{font-size:124px}#said{font-size:22px}#said p:first-child{font-size:25px}
+.record #stamp{padding:12px 38px 6px 34px}.record #headline{font-size:40px}.record #final{font-size:172px;margin:22px 0 38px 24px}.record #final.long{font-size:136px;margin-bottom:44px}
+#next{grid-template-columns:96px 1fr;column-gap:16px}#next canvas{width:96px;height:80px}#next b{font-size:27px}#next i.plus{font-size:21px}#next-text{font-size:21px}#next .pile{margin-top:4px}.pile i{max-width:36px}#unlock{min-height:80px;font-size:28px}#unlock canvas{width:84px;height:66px}
+#paused .tale{height:340px}#paused h2{font-size:62px}#paused .tale p{font-size:25px}
+#shop .page{padding:30px 32px 32px}#shop h2{font-size:48px}.count{font-size:29px}.count .spark{width:36px;height:36px}#hero{height:clamp(120px,calc(100vh - 800px),330px);margin-block:14px 12px}#hero-name{font-size:42px}#hero-bar{width:230px}#shop-text{font-size:21px}#flies{gap:12px;margin-top:14px}#flies strong{font-size:22px}#flies button{font-size:19px}#flies b .spark{width:24px;height:24px}#flies canvas{height:84px}#flies u{height:9px}#close-shop{min-height:80px}
+#start{font-size:58px}#best{font-size:23px;padding:8px 20px 5px}#open-shop{min-height:102px;gap:17px;padding:11px 26px 10px 14px}#open-shop canvas{width:104px;height:80px}#open-shop b{font-size:28px}#open-shop small{font-size:20px}#open-shop .pile{width:215px}
+#score{font-size:124px}#note{font-size:34px}#note.loud{font-size:50px}.purse{min-height:54px;font-size:26px;padding-inline:13px 18px}.purse .spark{width:34px;height:34px}.round{width:60px;height:60px}.round .icon{width:31px;height:31px}#ad .page{width:430px;font-size:20px}}
+@media(prefers-reduced-motion:reduce){#start>span,.sheet,.page,.stand,#lamp,#logo-fly,.pw svg,#combo *{animation:none!important}#home,#home>div:first-child{transition:none}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<path id="i-none" fill="var(--empty,#235a60)" d="M14 2l2.300 5.700L21.500 4.600l-2.200 5.800 6 1.700-5.400 3.200 3.400 5.300-5.900-1.100-1 6.200-3.900-4.700L8 25l.200-6.200-6-.600 4.500-4.200L2.800 9.200l6 .600z"/>
+<g id="i-spark"><path fill="#12303a" stroke="#12303a" stroke-width="3" stroke-linejoin="round" d="M14.500 1.300l2.400 6 5.600-3.200-2.400 6.200 6.400 1.700-5.800 3.300 3.600 5.600-6.200-1.200-1 6.600-4.200-5-4.900 4.400.2-6.600-6.400-.6 4.800-4.400L2.500 8.700l6.300.8z"/><path fill="#d8f56a" d="M14 .8l2.4 6L22 3.600l-2.400 6.200 6.400 1.700-5.800 3.300 3.600 5.600-6.200-1.200-1 6.600-4.200-5L8 25.200l.2-6.600-6.400-.6 4.800-4.400L2.400 8.400l6.400.6z"/><path fill="#fbffe0" d="M13.800 8.200l4 1.600 1.600 4-2 3.800-4.200 1-3.600-2.400-.4-4.400z"/></g>
+<path id="i-pause" d="M5.200 4l5-.4.3 16.800-5 .2zM13.800 3.700l5 .2-.2 16.600-5-.2z"/>
+<path id="i-play" d="M6 3.400l14.200 8.400L6.400 21z"/>
+<path id="i-home" d="M12.100 2.400l10 9-2.700.3-.6 9.500-4.900.2-.3-6.300-3.500.1-.2 6.200-4.900-.3-.3-9.200-2.900-.2z"/>
+</defs></svg>
+<canvas id="view" role="img" aria-label="A firefly circling lanterns above a forest. Tap or press space to fly."></canvas>
+<div id="hud"><span class="purse" id="purse" data-cut="chip"><svg class="spark" id="purse-spark" viewBox="0 0 28 28" aria-hidden="true"><use href="#i-spark"/></svg><span id="sparks">0</span></span><button class="round" id="sound" data-cut="disc" aria-pressed="true" aria-label="Sound"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.800l4.600-.300L13 3.800l.400 16.400-6.200-4.600-4.700-.200z"/><path class="wave" d="M16.400 8.600l1.600 3.300-1.500 3.500M19.400 5.600l2.600 6.200-2.400 6.600"/><path class="off" d="M16 8.800l6 6.600M22 8.600l-6 6.800"/></svg></button><button class="round" id="pause" data-cut="disc" aria-label="Pause" hidden><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-pause"/></svg></button></div>
+<div id="top" hidden><div id="score">0</div><div id="kit" role="img" hidden></div><div id="meter" aria-hidden="true" hidden><i></i></div><div id="note" role="status"></div></div>
+<div id="combo" role="status" hidden></div>
+<button id="burst" type="button" data-cut="disc" aria-label="Burst" hidden><svg class="gauge" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="43"/><circle class="fill" cx="50" cy="50" r="43" pathLength="100"/></svg><i id="burst-lamp"></i><b>Burst!</b><span id="burst-tip">Full glow!<br>Tap to burst.</span></button>
+<div id="cards" role="group" aria-label="Pick one power" hidden><h2 id="deal"></h2><div class="deck"><button class="card" data-cut="slab"><span class="in"><i class="pic"></i><span><strong></strong><em></em><small></small></span></span><span class="back"></span></button><button class="card" data-cut="slab"><span class="in"><i class="pic"></i><span><strong></strong><em></em><small></small></span></span><span class="back"></span></button><button class="card" data-cut="slab"><span class="in"><i class="pic"></i><span><strong></strong><em></em><small></small></span></span><span class="back"></span></button></div><div id="luck" hidden><button type="button" data-luck="reroll"><b></b><i></i></button><button type="button" data-luck="hold"><b></b><i></i></button><button type="button" data-luck="toss"><b></b><i></i></button><button type="button" data-luck="ad"><span><b>New cards</b><small><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg>Watch an ad</small></span></button></div></div>
+<div id="home">
+  <div><h1><span class="said">Duskfly</span><span id="logo"></span></h1><i id="lamp"></i><canvas id="logo-fly" aria-hidden="true"></canvas><p id="best" class="paper" data-cut="chip"><span></span></p></div>
+  <button id="open-sky" class="paper" data-cut="chip"><b>Today's sky</b> <small></small></button>
+  <p id="start"><span id="start-text"></span></p>
+  <div class="row"><button id="open-shop" class="paper" data-cut="chip"><canvas id="tag-fly" aria-hidden="true"></canvas><span><b id="tag-name"></b> <small id="tag-more"></small><span class="pile" id="tag-bar" aria-hidden="true"></span></span></button><button id="open-book" class="paper" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.4 5.3Q7 3.2 11.5 5.8L11.7 20.6Q7.2 18 2.9 19.6zM12.8 5.7Q17 3 21.8 4.7L21.3 19.2Q16.8 18.2 12.9 20.7z"/></svg><b>Book</b><small></small></button></div>
+  <button id="fresh-run" class="paper" data-cut="chip" hidden><span>New run</span></button>
+</div>
+<div id="gift" class="sheet" hidden><div class="page paper" data-cut="page" role="dialog" aria-labelledby="gift-title">
+  <h2 id="gift-title"></h2><p id="gift-days"></p>
+  <p class="gift-sum"><svg class="spark" viewBox="0 0 28 28" aria-hidden="true"><use href="#i-spark"/></svg><b id="gift-sum"></b><span class="said"> sparks</span></p>
+  <button class="btn main flat" id="gift-take" data-cut="slab" data-say="Take"></button>
+  <button class="btn gift" id="gift-double" data-cut="ticket"><i><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg></i><span><b>Double it</b><small>Watch an ad</small></span></button></div></div>
+<div id="paused" class="sheet" hidden><div class="page" data-cut="page" role="dialog" aria-label="Paused"><canvas class="scene" id="rest" aria-hidden="true"></canvas>
+  <div class="tale"><h2 id="paused-title"></h2><p id="paused-text"></p></div>
+  <div class="ground"><button class="btn main flat" id="resume" data-cut="slab" data-say="Keep playing"></button><div class="quiet"><button id="quit" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></button><button data-switch="sound" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.800l4.600-.300L13 3.800l.400 16.400-6.200-4.600-4.700-.200z"/><path class="wave" d="M16.400 8.600l1.600 3.300-1.500 3.500M19.400 5.600l2.600 6.200-2.400 6.600"/><path class="off" d="M16 8.800l6 6.600M22 8.600l-6 6.800"/></svg><span></span></button><button data-switch="music" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.300 5.200L20.400 2.600l.100 13.600a3.300 2.800-15 1 1-2.200-2.700l-.100-6.900-7.700 1.700.1 10.200a3.300 2.800-15 1 1-2.200-2.700z"/><path class="off" d="M3 3.500l18 17"/></svg><span></span></button><button data-switch="buzz" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M8 2.500l8.200-.300.900 1.100.200 17.300-1 1-8.300.200-1-1L6.900 3.600zM9 5l.100 11.600 6-.200L15 4.800zM11 18.200l.100 1.700 2-.100-.100-1.700z"/><path class="wave" d="M4 8.200Q2.400 12 4.100 15.800M1.500 6.200Q-.800 12 1.600 17.800M20.200 8.200Q21.800 12 20.300 15.800M22.600 6.200Q24.900 12 22.700 17.800"/><path class="off" d="M2.500 3.500l19 17.400"/></svg><span></span></button></div></div></div></div>
+<div id="end" class="sheet" hidden><div class="page" data-cut="page" role="dialog" aria-labelledby="headline"><canvas class="scene" id="climb" role="img" aria-label="How high you climbed"></canvas>
+  <div class="tale"><div id="stamp" data-cut="ribbon"><h2 id="headline"></h2></div><div id="final"></div><div id="said"><p><span id="end-best"></span> <span id="points"></span></p><p id="reached"></p><p id="why"></p></div><div id="haul" role="img"></div></div>
+  <div class="ground">
+    <button class="btn gift" id="offer" data-cut="ticket"><i><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg></i><span><b></b><small></small></span></button>
+    <div id="next"><canvas aria-hidden="true"></canvas><div><b id="next-name"></b> <i class="plus" id="next-plus"></i><span id="next-text"></span><div class="pile" id="next-bar" aria-hidden="true"></div></div></div>
+    <button class="btn paper" id="unlock" data-cut="slab"><canvas aria-hidden="true"></canvas><span></span></button>
+    <button class="btn main flat" id="again" data-cut="slab" data-say="Play again"></button>
+    <div class="quiet"><button id="to-home" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-home"/></svg><span>Home</span></button><button data-switch="sound" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 8.800l4.600-.300L13 3.800l.400 16.400-6.200-4.600-4.700-.200z"/><path class="wave" d="M16.400 8.600l1.600 3.300-1.500 3.500M19.400 5.600l2.600 6.200-2.400 6.600"/><path class="off" d="M16 8.800l6 6.600M22 8.600l-6 6.800"/></svg><span></span></button><button data-switch="music" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.300 5.200L20.400 2.600l.100 13.600a3.300 2.800-15 1 1-2.200-2.700l-.100-6.900-7.700 1.700.1 10.200a3.300 2.800-15 1 1-2.200-2.700z"/><path class="off" d="M3 3.500l18 17"/></svg><span></span></button><button data-switch="buzz" data-cut="chip"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="M8 2.500l8.200-.300.900 1.100.200 17.300-1 1-8.300.200-1-1L6.900 3.600zM9 5l.100 11.600 6-.200L15 4.800zM11 18.200l.100 1.700 2-.100-.100-1.700z"/><path class="wave" d="M4 8.200Q2.400 12 4.100 15.800M1.500 6.200Q-.800 12 1.600 17.800M20.200 8.200Q21.800 12 20.300 15.800M22.600 6.200Q24.900 12 22.700 17.800"/><path class="off" d="M2.500 3.500l19 17.400"/></svg><span></span></button></div>
+  </div></div><div id="scraps" aria-hidden="true"></div></div>
+<div id="shop" class="sheet" hidden><div class="page paper" data-cut="page" role="dialog" aria-labelledby="shop-title">
+  <div class="show"><div class="head"><h2 id="shop-title"></h2><span class="count"><svg class="spark" viewBox="0 0 28 28" aria-hidden="true"><use href="#i-spark"/></svg><span id="shop-sparks"></span><span class="said"> sparks</span></span></div><canvas id="hero" aria-hidden="true"></canvas>
+    <div class="label"><div id="hero-name"></div><div class="pile" id="hero-bar" aria-hidden="true"></div></div><p id="shop-text" role="status"></p></div>
+  <div><div id="flies"></div>
+    <div id="lamps" role="group" aria-label="Lamps"></div><p id="lamp-text" role="status"></p>
+    <div class="pair"><button class="btn gift" id="earn" data-cut="ticket"><i><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-play"/></svg></i><span><b>Get 10 sparks</b><small>Watch an ad</small></span></button><button class="btn main flat" id="close-shop" data-cut="slab" data-say="Done"></button></div></div></div></div>
+<div id="book" class="sheet" hidden><div class="page paper" data-cut="page" role="dialog" aria-labelledby="book-title">
+  <h2 id="book-title"></h2>
+  <div class="tabs"><button id="tab-found" data-cut="chip">Found</button><button id="tab-runs" data-cut="chip">Runs</button></div>
+  <div id="book-list"></div>
+  <button class="btn main flat" id="close-book" data-cut="slab" data-say="Done"></button></div></div>
+<div id="ad" class="sheet" hidden><div class="page" data-cut="slip" role="dialog" aria-label="Ad"><h2 id="ad-title"></h2><p id="ad-text"></p><div id="ad-left"></div><p>This is only a test ad. Nobody gets paid.</p><button class="btn" id="ad-leave" data-cut="chip">Skip and get nothing</button></div></div>
+<script src="core.js"></script>
+<script src="wild.js"></script>
+<script src="book.js"></script>
+<script src="sound.js"></script>
+<script src="art.js"></script>
+<script src="paper.js"></script>
+<script src="glass.js"></script>
+<script src="ads.js"></script>
+<script src="pages.js"></script>
+<script src="game.js"></script>
+</body>
+</html>

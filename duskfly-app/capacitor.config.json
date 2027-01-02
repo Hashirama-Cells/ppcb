@@ -1,0 +1,7 @@
+{
+  "appId": "com.duskfly.game",
+  "appName": "Duskfly",
+  "webDir": "www",
+  "backgroundColor": "#113d44",
+  "android": { "allowMixedContent": false, "webContentsDebuggingEnabled": false }
+}
