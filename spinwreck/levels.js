@@ -1,7 +1,8 @@
 // The thirty-six levels, laid out by hand. Read by the page (window.LEVELS) and by Node (require).
 // The format is described at the top of physics.js. x runs 0..100 rightward, y runs 0..150 downward,
 // the top starts at (50, 132). "solution" is the most forgiving single shot that clears the level,
-// as found by tools/solve.cjs --full; it powers "Show me". Change a level and its solution must be
+// one that aims up the table where there is a fair one, as found by tools/solve.cjs --full; it
+// powers "Show me". Change a level and its solution must be
 // found again: node tools/solve.cjs --full --level <number>.
 (function (root, make) { if (typeof module === "object" && module.exports) module.exports = make(); else root.LEVELS = make(); })(typeof self !== "undefined" ? self : this, function () {
   "use strict";
@@ -76,7 +77,7 @@
       blocks: [[22, 40, 48, 6], [22, 70, 48, 6], [22, 46, 6, 24]],
       pots: [[40, 58], [54, 58]],
       bottles: [[86, 58]],
-      solution: { dir: 159, str: 12, spin: 0, hop: 0 },
+      solution: { dir: 195, str: 11, spin: 0, hop: 0 },
     },
     {
       id: "w1-11", name: "Hourglass", world: 1,
@@ -95,10 +96,11 @@
 
     // ------------------------------------------------------------ world 2: Curve (spin)
     {
+      // The first curve: a pit in the way and three bottles in a ring round it. Any bend will do.
       id: "w2-01", name: "Bend It", world: 2,
-      holes: [[50, 90, 12], [16, 32, 8]],
-      bottles: [[22, 77], [17, 47], [32, 16]],
-      solution: { dir: 219, str: 10, spin: -1, hop: 0 },
+      holes: [[50, 88, 12]],
+      bottles: [[28, 86, 3.5], [48, 29, 3.5], [72, 98, 3.5]],
+      solution: { dir: 14, str: 8, spin: 1, hop: 0 },
     },
     {
       // A spinning top bites the wall and comes off bent.
@@ -112,7 +114,7 @@
       id: "w2-03", name: "The Pit", world: 2,
       holes: [[50, 70, 12]],
       bottles: [[16, 75], [20, 30], [42, 21], [83, 55], [74, 87]],
-      solution: { dir: 120, str: 10, spin: -1, hop: 0 },
+      solution: { dir: 222, str: 11, spin: -1, hop: 0 },
     },
     {
       id: "w2-04", name: "Crescent", world: 2,
@@ -193,7 +195,7 @@
       id: "w3-02", name: "Stomp", world: 3,
       rails: [[36, 48, 64, 48], [64, 48, 64, 76], [64, 76, 36, 76], [36, 76, 36, 48]],
       pots: [[45, 57], [55, 57], [45, 67], [55, 67]],
-      solution: { dir: 92, str: 11, spin: 0, hop: 36 },
+      solution: { dir: 36, str: 10, spin: 0, hop: 24 },
     },
     {
       id: "w3-03", name: "Powder Keg", world: 3,
@@ -201,7 +203,7 @@
       blocks: [[38, 58, 24, 5]],
       kegs: [[50, 42]],
       pots: [[50, 22], [32, 38], [68, 38], [33, 54], [67, 54]],
-      solution: { dir: 105, str: 9, spin: 0, hop: 24 },
+      solution: { dir: 13, str: 6, spin: 1, hop: 24 },
     },
     {
       id: "w3-04", name: "Chain Reaction", world: 3,
@@ -227,7 +229,7 @@
       blocks: [[30, 26, 40, 4], [30, 50, 40, 4], [30, 30, 4, 20], [66, 30, 4, 20], [14, 50, 16, 4]],
       kegs: [[22, 40], [40, 40]],
       pots: [[52, 35], [52, 45], [61, 40]],
-      solution: { dir: 114, str: 11, spin: 1, hop: 24 },
+      solution: { dir: 232, str: 11, spin: 0, hop: 84 },
     },
     {
       id: "w3-07", name: "Mind the Gap", world: 3,
@@ -239,7 +241,7 @@
       id: "w3-08", name: "The Moat", world: 3,
       holes: [[72, 60, 8.5], [68, 73, 8.5], [57, 81, 8.5], [43, 81, 8.5], [32, 73, 8.5], [28, 60, 8.5], [32, 47, 8.5], [43, 39, 8.5], [57, 39, 8.5], [68, 47, 8.5]],
       pots: [[45, 55], [55, 55], [45, 65], [55, 65]],
-      solution: { dir: 120, str: 9, spin: 0, hop: 12 },
+      solution: { dir: 0, str: 5, spin: 0, hop: 12 },
     },
     {
       // A granite ball, four pins and a gutter on each side.
@@ -248,7 +250,7 @@
       stones: [[50, 72]],
       holes: [[10, 60, 8], [90, 60, 8]],
       pots: [[50, 46], [43, 35], [57, 35], [50, 24]],
-      solution: { dir: 101, str: 11, spin: 1, hop: 24 },
+      solution: { dir: 32, str: 11, spin: 1, hop: 12 },
     },
     {
       id: "w3-10", name: "Open Sesame", world: 3,
@@ -257,7 +259,7 @@
       gates: [[22, 52, 78, 52, "a"]],
       plates: [[50, 76, "a", 10]],
       bottles: [[42, 28], [58, 28], [50, 16]],
-      solution: { dir: 100, str: 11, spin: -1, hop: 24 },
+      solution: { dir: 17, str: 9, spin: -1, hop: 12 },
     },
     {
       // The plate opens the shutter. The stone can press it, and so can you.
@@ -268,7 +270,7 @@
       plates: [[50, 62, "a", 8]],
       stones: [[50, 82, 6]],
       pots: [[44, 24], [56, 24]],
-      solution: { dir: 109, str: 9, spin: -1, hop: 12 },
+      solution: { dir: 0, str: 11, spin: 0, hop: 60 },
     },
     {
       // Showpiece: hop the rail, stomp the middle, set off the ring.

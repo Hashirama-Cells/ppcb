@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0d0806">
+<title>Spinwreck</title>
+<link rel="icon" href="data:,">
+<link rel="preload" href="assets/font/fraunces-latin-800-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="table" aria-label="The workshop table"></canvas>
+
+<div id="hud" class="screen" hidden>
+  <button id="back" class="round" aria-label="Back"></button>
+  <div id="heading"><div id="lvl"></div><div id="lvl-name"></div><div id="shots"></div></div>
+  <button id="restart" class="round" aria-label="Start this level again"></button>
+  <div id="hint" class="pill" hidden></div>
+  <div id="tap" class="pill" hidden>Tap!</div>
+  <div id="bottom">
+    <button id="showme" class="wood ad-button" hidden></button>
+    <div id="spin" role="group" aria-label="Spin" hidden>
+      <button data-spin="-1" aria-pressed="false" aria-label="Spin left"></button>
+      <button data-spin="0" aria-pressed="true" aria-label="No spin"></button>
+      <button data-spin="1" aria-pressed="false" aria-label="Spin right"></button>
+    </div>
+    <button id="skip" class="wood ad-button" hidden></button>
+  </div>
+</div>
+
+<div id="title" class="screen" hidden>
+  <header>
+    <h1>Spinwreck</h1>
+    <p>Flick. Spin. Smash.</p>
+  </header>
+  <div id="total" class="plaque"></div>
+  <nav>
+    <button id="play" class="brass big"></button>
+    <div class="pair">
+      <button id="levels" class="wood"><svg viewBox="0 0 24 24" aria-hidden="true"><g fill="currentColor"><rect x="4" y="4" width="7" height="7" rx="1.8"/><rect x="13" y="4" width="7" height="7" rx="1.8"/><rect x="4" y="13" width="7" height="7" rx="1.8"/><rect x="13" y="13" width="7" height="7" rx="1.8"/></g></svg><span>Levels</span></button>
+      <button id="tops-button" class="wood"><canvas id="tops-icon"></canvas><span>Tops</span></button>
+    </div>
+    <button id="daily" class="wood" hidden></button>
+    <div id="title-toggles" class="toggles"></div>
+  </nav>
+</div>
+
+<div id="map" class="screen panel-screen" hidden>
+  <div class="bar"><button id="map-back" class="round" data-back aria-label="Back"></button><h2>Levels</h2><div id="map-stars" class="plaque"></div></div>
+  <div id="tabs" role="tablist"></div>
+  <div id="tiles"></div>
+  <div id="map-toggles" class="toggles"></div>
+</div>
+
+<div id="tops" class="screen panel-screen" hidden>
+  <div class="bar"><button id="tops-back" class="round" data-back aria-label="Back"></button><h2>Tops</h2><div id="tops-stars" class="plaque"></div></div>
+  <p class="lead">Stars open new paint. Every top flies the same.</p>
+  <div id="rack" class="scroll"></div>
+</div>
+
+<div id="card" hidden><div id="card-box" role="dialog" aria-modal="true"></div></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="gilt" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff3bd"/><stop offset=".48" stop-color="#ffc94a"/><stop offset="1" stop-color="#c47c12"/>
+    </linearGradient>
+  </defs>
+</svg>
+
+<script src="physics.js"></script>
+<script src="levels.js"></script>
+<script src="render.js"></script>
+<script src="sound.js"></script>
+<script src="ads.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>

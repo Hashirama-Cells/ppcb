@@ -191,7 +191,10 @@ const around = (x, solves) => { const b = block(x); return count(b, solves) / b.
 const rate = (x, solves) => ({ x, neighbours: count(neighbours(x), solves), around: around(x, solves) });
 
 // Full mode: everything is known, so look it up.
-function bestOfAll(total) {
+// A shot aimed up the table: what a player's thumb would try, and what looks natural when shown.
+const upTable = (dir) => dir < P.C.DIRS / 4 || dir > (P.C.DIRS * 3) / 4;
+// The most forgiving solution; of those aimed up the table, if one has at least "least" neighbours.
+function bestOfAll(total, least) {
   const tapped = new Uint8Array(P.C.DIRS * P.C.NOTCHES * 3 * SLOTS), clearAt = new Int32Array(P.C.DIRS * P.C.NOTCHES * 3);
   for (const [d, v, sp, slot] of total.solves) tapped[aimKey(d, v, sp) * SLOTS + slot] = 1;
   for (const [d, v, sp, tick] of total.baseClear) clearAt[aimKey(d, v, sp)] = tick;
@@ -200,14 +203,15 @@ function bestOfAll(total) {
     // A tap after the last target is already broken changes nothing.
     return slot < SLOTS && (tapped[a * SLOTS + slot] === 1 || (slot > 0 && clearAt[a] > 0 && slot * G >= clearAt[a]));
   };
-  let best = null;
+  let best = null, up = null;
   for (const x of total.solves) {
-    const n = count(neighbours(x), solves);
-    if (best && n < best.neighbours) continue;
+    const n = count(neighbours(x), solves), isUp = n >= least && upTable(x[0]);
+    if (best && n < best.neighbours && (!isUp || (up && n < up.neighbours))) continue;
     const c = { x, neighbours: n, around: around(x, solves) };
     if (!best || better(c, best) > 0) best = c;
+    if (isUp && (!up || better(c, up) > 0)) up = c;
   }
-  return best;
+  return up || best;
 }
 
 // Coarse mode: simulate round a spread of the solutions found, and climb towards the most forgiving.
@@ -298,7 +302,8 @@ async function solveLevel(def, { mode = "coarse", pool, three = true, number = 1
     const level = P.compile(def), key = `L${++keys}`, lattice = MODES[mode];
     const spins = level.spin ? [-1, 0, 1] : [0];
     const total = await sweep(pool, def, key, [], lattice, spins, false);
-    const best = mode === "full" ? bestOfAll(total) : bestNear(def, total, spins);
+    const least = level.world === 1 ? 3 : 2;
+    const best = mode === "full" ? bestOfAll(total, least) : bestNear(def, total, spins);
     const solvingAims = new Set(total.solves.map(([d, v, sp]) => aimKey(d, v, sp))).size;
     const bySpin = { left: 0, straight: 0, right: 0 };
     let noHop = 0;
@@ -314,7 +319,7 @@ async function solveLevel(def, { mode = "coarse", pool, three = true, number = 1
     if (three) report.three = await threeShots(pool, def, key, spins);
 
     const need = def.need !== undefined ? def.need : level.world === 2 ? "spin" : level.world === 3 ? "hop" : null;
-    const fails = [], warns = [], least = level.world === 1 ? 3 : 2;
+    const fails = [], warns = [];
     if (!best) fails.push(mode === "full" ? "no single shot clears it" : "no shot in the coarse pass clears it (--full tries them all)");
     else if (best.neighbours < least) fails.push(`pixel hunt: the best solution has ${best.neighbours} solving neighbours, needs ${least}`);
     if (need === "spin" && bySpin.straight > 0) fails.push(`spin is not needed: ${bySpin.straight} straight shots clear it`);
@@ -352,7 +357,7 @@ const SIDE = { "-1": "left", 0: "straight", 1: "right" };
 function print(r) {
   const lines = [`${r.level}. ${r.name || r.id || ""} (world ${r.world}, ${r.targets} targets, ${r.mode}, ${r.seconds.toFixed(1)} s)`];
   lines.push(`   single shots that clear: ${r.solves} of ${r.inputs} (${pct(r.share)}), ${r.solvingAims} of ${r.aims} aims; most broken by one shot: ${r.mostBroken}/${r.targets}`);
-  if (r.best) lines.push(`   most forgiving: dir ${r.best.dir}, strength ${r.best.str}, spin ${SIDE[r.best.spin]}, ${r.best.hop ? `tap at ${(r.best.hop / P.C.STEPS).toFixed(2)} s` : "no tap"}; ${r.best.neighbours} of ${r.best.of} neighbours solve   solution: ${JSON.stringify({ dir: r.best.dir, str: r.best.str, spin: r.best.spin, hop: r.best.hop })}`);
+  if (r.best) lines.push(`   to store (most forgiving, up the table if it can be): dir ${r.best.dir}, strength ${r.best.str}, spin ${SIDE[r.best.spin]}, ${r.best.hop ? `tap at ${(r.best.hop / P.C.STEPS).toFixed(2)} s` : "no tap"}; ${r.best.neighbours} of ${r.best.of} neighbours solve   solution: ${JSON.stringify({ dir: r.best.dir, str: r.best.str, spin: r.best.spin, hop: r.best.hop })}`);
   lines.push(`   without a tap: ${r.solvesWithoutHop}; left/straight/right: ${r.solvesBySpin.left}/${r.solvesBySpin.straight}/${r.solvesBySpin.right}; with no bounce: ${r.directSolves}`);
   if (r.three) {
     const t = r.three;
